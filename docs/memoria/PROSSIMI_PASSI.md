@@ -23,6 +23,8 @@ Prima di chiudere la 5g, eseguire i [criteri di accettazione](PIANO.md#criteri-d
 1. **[Codex] (F6, dopo la 5g)** Infrastruttura: pannelli Docker (sola lettura di default), porte locali e GPU/Ollama, con stati vuoti corretti quando Docker, GPU o Ollama mancano; test di integrazione con servizi simulati. Parte dall'inventario in sola lettura della 5d (ADR 0014). Comprende i log dei container Docker nello stesso scanner del terminale (`createTerminalErrorScanner`, origine `docker`) e i dev server rilevati dalle porte oltre che dai banner. Revisione: Claude `/code-review high` su socket Docker e processi. Prima: riallineare il worktree `control-center-codex` a `main`.
 2. **[Claude]** Riprendere `feat/revisione-frontend` (orchestratore, icone dei file, dock della sessione): verificare che esista sul computer dell'utente e aprire la PR.
 
+8. **[Claude] (revisione frontend)** Revisione del frontend (ADR 0019): commit e PR da `feat/revisione-frontend`, baseline visive di mappa e componenti dall'artifact della CI, verifica del budget dei 60 fps sul runner.
+
 ## Dopo
 
 3. ✅ **[Codex] (F4.1, revisione)** Seconda opinione di Astra sulla pipe fatta; correzioni di Claude su `fix/hooks-bridge-hardening` (vedi `STATO.md`). Resta la revisione incrociata di Codex sulla PR.
@@ -33,7 +35,7 @@ Prima di chiudere la 5g, eseguire i [criteri di accettazione](PIANO.md#criteri-d
 ## Quando capita
 
 - **(F3, test)** `e2e/app/dev.spec.ts` › "navigation to another loopback port is still blocked in dev" fallisce in locale il 2026-11-27: l'URL atteso è senza `#/live`. La navigazione resta bloccata; il test va aggiornato alla vista iniziale.
-
+- **(revisione frontend, visti durante il lavoro)** Il pannello Agents mostra a volte "Writing · 0s" quando la sessione è già finita e l'orchestratore dice "done"; un comando lunghissimo riempie la colonna Agents senza troncarlo; "Open workspace" compare due volte nella schermata senza workspace (Live e Session); la minimappa resta poco leggibile con l'orchestratore sopra la mappa.
 - **(F5b, dall'audit della 5e)** Con il dock del terminale aperto la mappa si rimpicciolisce e la legenda copre l'ultima cartella (`test`): rifare il Fit quando cambia l'altezza della mappa. Nei nodi stretti una nota d'errore lascia pochi caratteri al nome del file.
 
 - **(F4.2, dalla revisione)** Primo: filtrare l'ambiente passato al pty (oggi eredita tutto `process.env`, regola 3 sui segreti). Poi: i link dei Problems si risolvono rispetto alla cartella dell'app, quindi aprono solo se il workspace è il repo stesso; i link del terminale non coprono `file.ts(12,5):` né `file.ts:12:5:`; `chooseFolder` lancia un errore per una cartella non disponibile e finisce nei Problems (meglio un risultato esplicito); un `id` duplicato è segnalato come `limit` e il tetto di 8 terminali è globale; una voce dei recenti non più risolvibile non si può togliere; Notepad apre il percorso verificato come stringa (finestra TOCTOU, impatto basso); la regex su xterm in `apps/desktop/xterm-csp.ts` e l'ordine dei passi CI (il pacchetto ricompila node-pty prima dell'E2E) sono fragili.

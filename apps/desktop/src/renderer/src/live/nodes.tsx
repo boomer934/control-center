@@ -5,6 +5,7 @@ import { createContext, memo, useContext, type KeyboardEvent, type ReactNode } f
 import type { MiniMapNodeProps, Node, NodeProps } from '@xyflow/react';
 import { Glyph } from '../ui/icons';
 import type { MapState, NodeActivity } from './activity';
+import { Chevron, FileIcon, FolderIcon } from './fileIcons';
 import {
   useFileActivity,
   useFolderHeat,
@@ -18,6 +19,8 @@ export interface MapContextValue {
   store: MapStore;
   /** Opens a folder (a collapsed container, subfolder or "+N files" node). */
   expand(path: string): void;
+  /** Folds an open folder again (a container or a subfolder header), touched files included. */
+  collapse(path: string): void;
   /** The pointer entered (element) or left (null) a file node; wired on React Flow's node events. */
   hover(path: string | null, element?: HTMLElement): void;
   openDiff?(path: string): void;
@@ -119,16 +122,32 @@ export const FileNode = memo(function FileNode({ data }: NodeProps<ItemNode<'fil
         },
       })}
     >
-      {/* Remounted on every new read: one pulse per event, never a loop. */}
-      <span className="sign" key={a?.pulse ?? 'sign'}>
-        <Glyph name={`s-${state}`} />
+      <span className="sign">
+        <FileIcon name={data.name} />
       </span>
-      <span className="nm">{data.name}</span>
+      <Name name={data.name} />
       <Meta a={a} />
+      {state !== 'idle' && (
+        // Remounted on every new read: one pulse per event, never a loop.
+        <span className="stg" key={a?.pulse ?? 'stg'}>
+          <Glyph name={`s-${state}`} />
+        </span>
+      )}
       {state === 'running' && <span className="prog" />}
     </div>
   );
 });
+
+/** A file name inside its container: the subfolder part dimmed, the base name bright. */
+function Name({ name }: { name: string }) {
+  const cut = name.lastIndexOf('/') + 1;
+  return (
+    <span className="nm">
+      {cut > 0 && <i>{name.slice(0, cut)}</i>}
+      {name.slice(cut)}
+    </span>
+  );
+}
 
 /** A folder state shows on its node only when it calls for attention. */
 const folderState = (heat?: FolderHeat): MapState =>
@@ -143,16 +162,39 @@ export const FolderNode = memo(function FolderNode({ data }: NodeProps<ItemNode<
       className={`node folder s-${folderState(heat)}`}
       data-folder={data.path}
       title={`${data.path}/ · ${data.count} files · open`}
+      aria-expanded={false}
       onClick={() => expand(data.path)}
     >
       <span className="sign">
-        <Glyph name="i-folder" />
+        <FolderIcon />
       </span>
       <span className="nm">{data.name}</span>
       <span className="meta">
         <HeatBars heat={heat} />
-        {data.count.toLocaleString('en-US')}
+        <span className="ct">{data.count.toLocaleString('en-US')}</span>
       </span>
+      <Chevron open={false} />
+    </button>
+  );
+});
+
+/** Header of an open subfolder: its files follow it in the grid; a click folds it again. */
+export const DirNode = memo(function DirNode({ data }: NodeProps<ItemNode<'dir'>>) {
+  const { collapse } = useMap();
+  return (
+    <button
+      type="button"
+      className="node dir"
+      data-dir={data.path}
+      title={`${data.path}/ · ${data.count} files · fold`}
+      aria-expanded={true}
+      onClick={() => collapse(data.path)}
+    >
+      <span className="sign">
+        <FolderIcon open />
+      </span>
+      <span className="nm">{data.name}</span>
+      <Chevron open />
     </button>
   );
 });
@@ -170,6 +212,7 @@ export const GhostNode = memo(function GhostNode({ data }: NodeProps<ItemNode<'g
         <Glyph name="i-plus" />
       </span>
       <span className="nm">{data.name}</span>
+      <span className="meta">show</span>
     </button>
   );
 });
@@ -177,16 +220,26 @@ export const GhostNode = memo(function GhostNode({ data }: NodeProps<ItemNode<'g
 export const GroupNode = memo(function GroupNode({
   data,
 }: NodeProps<Node<{ group: MapGroup }, 'ctr'>>) {
-  const { store, expand } = useMap();
+  const { store, expand, collapse } = useMap();
   const { group } = data;
   const heat = useFolderHeat(store, group.collapsed ? group.path : '\0');
   const count = group.count.toLocaleString('en-US');
   if (!group.collapsed)
     return (
-      <div className="ctr" data-folder={group.path}>
-        <span className="lg">
-          {group.label} <i>· {count}</i>
-        </span>
+      <div className="ctr open" data-folder={group.path}>
+        <button
+          type="button"
+          className="lg"
+          title={`Fold ${group.label}`}
+          aria-expanded={true}
+          aria-label={`${group.label}, ${count} files, fold`}
+          onClick={() => collapse(group.path)}
+        >
+          <Chevron open />
+          <FolderIcon open />
+          <span className="lgn">{group.label}</span>
+          <i>{count}</i>
+        </button>
       </div>
     );
   return (
@@ -195,11 +248,13 @@ export const GroupNode = memo(function GroupNode({
       className={`ctr collapsed s-${folderState(heat)}`}
       data-folder={group.path}
       title={`${group.label}/ · ${count} files · open`}
+      aria-expanded={false}
       onClick={() => expand(group.path)}
     >
-      <span className="lg">
-        {group.label} <i>· {count}</i>
-      </span>
+      <Chevron open={false} />
+      <FolderIcon />
+      <span className="lgn">{group.label}</span>
+      <span className="ct">{count}</span>
       <HeatBars heat={heat} />
     </button>
   );
@@ -239,6 +294,7 @@ export const TempNode = memo(function TempNode({ data }: NodeProps<Node<{ id: st
 
 export const nodeTypes = {
   ctr: GroupNode,
+  dir: DirNode,
   file: FileNode,
   folder: FolderNode,
   ghost: GhostNode,
@@ -260,7 +316,7 @@ export const MiniNode = memo(function MiniNode({ id, x, y, width, height }: Mini
   const a = useFileActivity(store, isFile ? id.slice(2) : '\0');
   const heat = useFolderHeat(
     store,
-    id.startsWith('d:') || id.startsWith('c:') ? id.slice(2) : '\0',
+    id.startsWith('d:') || id.startsWith('c:') || id.startsWith('o:') ? id.slice(2) : '\0',
   );
   const touched = isFile ? a && (a.writes ? 'mm-w' : a.reads ? 'mm-r' : undefined) : undefined;
   const warm = heat && (heat.written ? 'mm-w' : heat.read ? 'mm-r' : undefined);

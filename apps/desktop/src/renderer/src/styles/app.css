@@ -449,3 +449,12 @@ body {
 .gallery .breathe {
   animation: none;
 }
+
+/* Browser surfaces in the palette: selection, scrollbars (ADR 0019). */
+::selection {
+  background: color-mix(in oklab, var(--orch, var(--accent)) 32%, transparent);
+}
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--line-2) transparent;
+}

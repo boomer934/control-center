@@ -15,6 +15,8 @@ export type MapItem =
   | { kind: 'file'; id: string; path: string; name: string }
   /** A collapsed subfolder: `count` files below it. */
   | { kind: 'folder'; id: string; path: string; name: string; count: number }
+  /** Header of an open subfolder, before its files: clicking folds it again. */
+  | { kind: 'dir'; id: string; path: string; name: string; count: number }
   /** Hidden files or folders of `path`: clicking expands that folder. */
   | { kind: 'ghost'; id: string; path: string; name: string; count: number };
 
@@ -40,6 +42,8 @@ export interface VisibleMap {
 export interface VisibleOptions {
   /** Folders the user opened. */
   expanded: ReadonlySet<string>;
+  /** Folders the user folded: they stay closed even with touched files inside (their heat shows). */
+  collapsed?: ReadonlySet<string>;
   showAll: boolean;
 }
 
@@ -144,6 +148,7 @@ export function buildVisibleMap(
       visible.delete(path);
     }
 
+  const closed = options.collapsed ?? new Set<string>();
   const open = new Set(options.expanded);
   for (const dir of open) for (const path of project.dirs.get(dir)?.files ?? []) visible.add(path);
   if (options.showAll) {
@@ -194,7 +199,14 @@ export function buildVisibleMap(
     let mergedFiles = 0;
     let merged = 0;
     for (const sub of entry.dirs) {
-      if (hasVisible(sub) || open.has(sub)) {
+      if ((hasVisible(sub) || open.has(sub)) && !closed.has(sub)) {
+        out.push({
+          kind: 'dir',
+          id: `o:${sub}`,
+          path: sub,
+          name: `${relativeTo(container, sub)}/`,
+          count: project.dirs.get(sub)?.total ?? 0,
+        });
         items(container, sub, out);
         continue;
       }
@@ -226,19 +238,20 @@ export function buildVisibleMap(
   const groups: MapGroup[] = [];
   const root = project.dirs.get('')!;
   if (root.files.length) {
+    const collapsed = closed.has('');
     const list: MapItem[] = [];
-    items('', '', list);
+    if (!collapsed) items('', '', list);
     groups.push({
       id: 'c:',
       path: '',
       label: './',
       count: root.files.length,
-      collapsed: false,
+      collapsed,
       items: list,
     });
   }
   for (const top of root.dirs) {
-    const collapsed = !hasVisible(top) && !open.has(top);
+    const collapsed = closed.has(top) || (!hasVisible(top) && !open.has(top));
     const list: MapItem[] = [];
     if (!collapsed) items(top, top, list);
     groups.push({

@@ -81,6 +81,7 @@ function LiveView({
   onErrorDraft,
   reviewDisabled,
   openGit,
+  chooseWorkspace,
 }: {
   state: InfoState;
   workspaceId?: string;
@@ -92,6 +93,7 @@ function LiveView({
   onErrorDraft(text: string): void;
   reviewDisabled: boolean;
   openGit(): void;
+  chooseWorkspace(): void;
 }) {
   // Deltas re-render this view only, not the whole shell.
   const project = useProjectModel(workspaceId);
@@ -171,17 +173,25 @@ function LiveView({
                   </span>
                   <span className="r">{about}</span>
                 </div>
-                <div className="map">
-                  <div className="empty lmap-empty">
-                    <Icon name={project.kind === 'idle' ? 'folder' : 'live'} className="g" />
+                <div className="map lmap-blank">
+                  <div className="lmap-welcome">
+                    <span className="lmap-welcome-mark" aria-hidden="true">
+                      <Icon name={project.kind === 'idle' ? 'folder' : 'live'} />
+                    </span>
                     <h2>
                       {project.kind === 'idle' ? 'No workspace open' : describeProject(project)}
                     </h2>
                     <p>
                       {project.kind === 'idle'
-                        ? 'Open a folder to see its files and what the agents do to them.'
+                        ? 'Open a folder to see its files, and watch the agents light up what they read and edit.'
                         : 'The map appears as soon as the file list is read.'}
                     </p>
+                    {project.kind === 'idle' && (
+                      <Button variant="primary" onClick={chooseWorkspace}>
+                        <Icon name="folder" />
+                        Open workspace
+                      </Button>
+                    )}
                   </div>
                 </div>
               </>
@@ -491,6 +501,7 @@ function AppShell({
           }}
           reviewDisabled={chat.status === 'running' || chat.pending}
           openGit={() => go('git')}
+          chooseWorkspace={toggleWorkspaces}
         />
       </>
     ) : route === 'components' ? (

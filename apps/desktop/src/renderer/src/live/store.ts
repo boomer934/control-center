@@ -52,6 +52,12 @@ function sameHeat(a: FolderHeat | undefined, b: FolderHeat | undefined): boolean
   return a.written === b.written && a.read === b.read && a.total === b.total && a.state === b.state;
 }
 
+function sameFiles(a: AgentPresence['files'], b: AgentPresence['files']): boolean {
+  return (
+    a.length === b.length && a.every((f, i) => f.path === b[i]!.path && f.write === b[i]!.write)
+  );
+}
+
 function samePresence(a: readonly AgentPresence[], b: readonly AgentPresence[]): boolean {
   if (a.length !== b.length) return false;
   return a.every((x, i) => {
@@ -64,7 +70,8 @@ function samePresence(a: readonly AgentPresence[], b: readonly AgentPresence[]):
       x.target === y.target &&
       x.name === y.name &&
       x.code === y.code &&
-      x.calls === y.calls
+      x.calls === y.calls &&
+      sameFiles(x.files, y.files)
     );
   });
 }

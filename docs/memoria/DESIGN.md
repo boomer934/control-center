@@ -135,3 +135,40 @@ Regole:
 - la mappa apre con `Fit` (massimo 100%) e resta inquadrata finché nessuno la muove;
 - `F` segue l'agente, `0` inquadra, `Esc` chiude la pillola "Following stopped";
 - l'anteprima del diff compare dopo 350 ms sopra un file con modifiche.
+
+## Revisione del frontend (2026-11-27)
+
+Decisa con l'utente: si **evolve** `precisione fluida`, senza cambiare mondo visivo. Restano palette, stati e token; cambiano la cura dei dettagli e il movimento. Implementazione e prestazioni nell'[ADR 0019](../adr/0019-revisione-frontend-e-motion.md).
+
+**Orchestratore** (`live/orchestrator.tsx`, `orchestrator.css`):
+
+- l'agente principale sta sopra la mappa, centrato. Mostra la scintilla (glifo originale, `ui/Spark.tsx`), il nome, cosa fa adesso ("reading cart.js", "waits for you") e quanti file ha toccato;
+- un **ramo** per ogni file letto o scritto nella sessione parte dall'orchestratore e scende sotto i nodi (si vede attraverso i contenitori aperti). Il ramo di una scrittura è più spesso e ha la punta piena, quello di una lettura ha la punta ad anello. Un file in una cartella chiusa manda il ramo alla cartella;
+- il **colore** dell'orchestratore e dei rami è dell'utente: sei token `--orch-*` (violet predefinito = tinta di Claude, coral, mint, sky, rose, ivory). Si sceglie con "Branches" nella toolbar della mappa e si salva con tema e densità. Il ramo dell'azione in corso usa invece il colore dello **stato** (lettura, scrittura, attesa, errore), come ogni collegamento della mappa;
+- i subagenti attivi sono satelliti accanto all'orchestratore, con rami tratteggiati;
+- senza sessione l'orchestratore è tratteggiato e dice "no session yet · start a task in Session": prende il posto della vecchia nota "No session yet".
+
+**Nodi e cartelle:**
+
+- icona per tipo di file (forma = tipo, tinta = famiglia, token `--ft-*`; i file di test hanno la provetta). Lo stato resta su bordo, fondo tinto (`color-mix` del colore dello stato con `bg-2`) e glifo a destra;
+- ogni contenitore aperto ha un'intestazione a pillola sul bordo (chevron, cartella, nome, conteggio) che lo **richiude**. Ogni sottocartella aperta ha il suo nodo intestazione. Una cartella richiusa resta chiusa anche se l'agente vi tocca dei file, e mostra il calore;
+- "Fold all" / "Unfold" nella toolbar.
+
+**Chat (dock Session):**
+
+- intestazione con la scintilla (gira mentre Claude lavora) e lo stato in una riga ("Ready", "Working", "Waits for you (1)");
+- i tuoi messaggi sono bolle a destra; Claude risponde come testo sotto la sua scintilla. Ogni strumento è una riga (glifo di stato, nome, bersaglio) che si apre sugli argomenti e sul motivo di un fallimento;
+- stato vuoto con tre suggerimenti, che riempiono il campo senza inviare;
+- il composer cresce col testo fino a un terzo del dock. Invio invia, Maiusc+Invio va a capo. Il focus è un anello morbido nel colore dell'orchestratore attorno al riquadro, mai il riquadro del browser sulla textarea.
+
+**Movimento** (aggiorna la sezione sopra):
+
+- la scintilla dell'orchestratore ruota mentre l'agente lavora: è l'unico movimento continuo della mappa. Il segmento d'attesa della barra di stato resta l'unico impulso;
+- molle interrompibili (`motion`) per le entrate di orchestratore, satelliti, permessi e messaggi;
+- un ramo nuovo cresce una volta; un nodo che passa a writing lampeggia una volta;
+- sopra 120 file visibili la mappa toglie il movimento decorativo (`data-dense`);
+- con il movimento ridotto tutto è statico.
+
+**Superfici del browser:** selezione e barre di scorrimento seguono la palette (`styles/app.css`).
+
+**Nuovi token:** `--ft-*` (13 tinte per tipo di file), `--orch-*` (6), `--shadow-raise`. Quest'ultima è la sola ombra fuori dagli overlay: orchestratore, nodo sotto il puntatore, permesso e composer.

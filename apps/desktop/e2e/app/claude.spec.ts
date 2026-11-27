@@ -93,10 +93,14 @@ test.describe('chat dock', () => {
     await expect(page.getByRole('region', { name: 'Session timeline' })).toContainText(
       'Turn completed',
     );
-    const tool = dock.locator('details').filter({ hasText: 'echo refused' });
-    await expect(tool).not.toHaveAttribute('open');
-    await tool.locator('summary').click();
-    await expect(tool).toHaveAttribute('open', '');
+    // A tool call is one row that opens on its arguments and, when it failed, the reason.
+    const tool = dock.getByRole('button', { name: /echo refused/ });
+    await expect(tool).toHaveAttribute('aria-expanded', 'false');
+    await tool.click();
+    await expect(tool).toHaveAttribute('aria-expanded', 'true');
+    await expect(
+      dock.locator('.session-tool-body pre').filter({ hasText: 'echo refused' }),
+    ).toBeVisible();
     await expect(dock.getByRole('button', { name: 'New chat' })).toBeEnabled();
 
     const history = join(fixture, 'user-data', 'claude-history');

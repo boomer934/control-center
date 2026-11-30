@@ -1,5 +1,11 @@
 # Storia del progetto
 
+## 2026-11-30 — Revisione della PR #96 e consegna della 5g.2
+
+- **Fatto.** Revisione incrociata della [PR #96](https://github.com/boomer934/control-center/pull/96) dopo il verde della CI sul commit `3285287`. Handoff 5g.2 nel branch [`feat/5g2-live-sessions`](https://github.com/boomer934/control-center/tree/feat/5g2-live-sessions), con fixture e test al commit `18cda36`. `pnpm verify` locale con 647 test passati e 5 saltati.
+- **Decisioni.** Collegare chat, Vista Live e replay al contratto `worktree` dopo il merge della 5g.1 su `main`.
+- **Problemi.** La review richiede di correggere l'esclusione tra scritture Git e turni da sottocartelle e di verificare la chiave del worktree prima di ogni turno.
+
 ## 2026-11-30 — Prima verifica delle fixture per sessioni simultanee (5g.2)
 
 - **Fatto.** Le CLI finte chiedono approvazione prima di scrivere `src/index.ts`. Una prova con due worktree verifica approvazioni sovrapposte, risposta tardiva dopo Stop, file distinti ed eventi attribuiti alla sessione. `pnpm verify` con 647 test passati e 5 saltati. Suite Claude e Codex in Electron con 13 E2E passati e 1 prova con la CLI reale saltata.

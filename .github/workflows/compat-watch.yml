@@ -60,9 +60,14 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
         with:
           node-version-file: .nvmrc
+          cache: pnpm
+      # The probe imports the workspace package @control-center/agent-compat. Lockfile only, no
+      # install scripts: the probe does not need Electron or native builds.
+      - run: pnpm install --frozen-lockfile --ignore-scripts
       - name: Run the probe
         shell: bash
         env:
@@ -79,10 +84,22 @@ jobs:
           # 0 compatible, 1 changed, 2 broken: all are reports. Anything else is a probe failure.
           if [ "$code" -gt 2 ]; then exit "$code"; fi
           cat "$RUNNER_TEMP/report.json"
+      # An empty or malformed report fails here, before the upload, instead of in the publish job.
+      - name: Check the report
+        shell: bash
+        env:
+          CLAUDE: ${{ needs.plan.outputs.claude }}
+          CODEX: ${{ needs.plan.outputs.codex }}
+        run: |
+          args=()
+          if [ -n "$CLAUDE" ]; then args+=(--claude "$CLAUDE"); fi
+          if [ -n "$CODEX" ]; then args+=(--codex "$CODEX"); fi
+          node scripts/compat/watch.mjs check --report "$RUNNER_TEMP/report.json" "${args[@]}"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: compat-report
           path: ${{ runner.temp }}/report.json
+          if-no-files-found: error
           retention-days: 14
 
   publish:

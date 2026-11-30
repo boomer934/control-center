@@ -10,6 +10,10 @@
 //     packages/agent-compat/compat.json in place and described in <dir>/pr.json; the others get an
 //     issue body in <dir>/issues.json. The report comes from a job that ran freshly published CLIs,
 //     so it is validated again here and compatibility is derived from its fields, not its status.
+//
+//   node scripts/compat/watch.mjs check --report <report.json> [--claude V] [--codex V]
+//     Fails when the report is empty or does not match the plan, so the probe job stops before
+//     uploading it.
 /* eslint-disable security/detect-non-literal-fs-filename, security/detect-object-injection -- Paths come from the workflow arguments and the repository; keys are the fixed provider names. */
 import { mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -93,6 +97,7 @@ export function parseReport(text, requested) {
   if (typeof text !== 'string' || Buffer.byteLength(text) > MAX_REPORT_BYTES) {
     throw new Error('report exceeds limit');
   }
+  if (text.trim() === '') throw new Error('report is empty');
   const report = JSON.parse(text);
   if (!isObject(report) || !isObject(report.providers)) throw new Error('unexpected report');
   const reported = Object.keys(report.providers).sort();
@@ -220,7 +225,8 @@ async function plan(args) {
   }
 }
 
-async function apply(args) {
+/** The report path, the --out directory if any, and the planned versions from the arguments. */
+function reportArgs(args) {
   const { values } = parseArgs({
     args,
     options: {
@@ -230,7 +236,7 @@ async function apply(args) {
       codex: { type: 'string' },
     },
   });
-  if (!values.report || !values.out) throw new Error('--report and --out are required');
+  if (!values.report) throw new Error('--report is required');
   const requested = Object.fromEntries(
     Object.keys(providers)
       .filter((provider) => values[provider])
@@ -242,8 +248,20 @@ async function apply(args) {
   ) {
     throw new Error('pass the planned exact versions');
   }
+  return { report: values.report, out: values.out, requested };
+}
+
+function check(args) {
+  const { report, requested } = reportArgs(args);
+  parseReport(readJson(report, MAX_REPORT_BYTES), requested);
+  process.stdout.write('report matches the plan\n');
+}
+
+async function apply(args) {
+  const { report, out: outDir, requested } = reportArgs(args);
+  if (!outDir) throw new Error('--out is required');
   const compat = JSON.parse(readFileSync(compatPath, 'utf8'));
-  const results = parseReport(readJson(values.report, MAX_REPORT_BYTES), requested);
+  const results = parseReport(readJson(report, MAX_REPORT_BYTES), requested);
   const compatible = {};
   const issues = [];
   for (const [provider, result] of Object.entries(results)) {
@@ -254,7 +272,7 @@ async function apply(args) {
         body: issueBody(provider, result),
       });
   }
-  const out = resolve(values.out);
+  const out = resolve(outDir);
   mkdirSync(out, { recursive: true });
   issues.forEach((issue, index) => {
     issue.file = join(out, `issue-${index}.md`);
@@ -281,7 +299,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
   try {
     if (command === 'plan') await plan(args);
     else if (command === 'apply') await apply(args);
-    else throw new Error('Usage: watch.mjs plan|apply …');
+    else if (command === 'check') check(args);
+    else throw new Error('Usage: watch.mjs plan|apply|check …');
   } catch (error) {
     process.stderr.write(`${error instanceof Error ? error.message : 'failed'}\n`);
     process.exitCode = 1;

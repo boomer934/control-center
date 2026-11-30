@@ -769,6 +769,7 @@ function MapInner(props: LiveMapProps) {
                 selected={Boolean(
                   hubs.mainAgent && inspection?.selectedAgent === hubs.mainAgent.id,
                 )}
+                quiet={!showEmpty}
                 {...(inspection ? { onInspect: inspection.inspectAgent } : {})}
               />
             )}

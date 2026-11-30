@@ -266,6 +266,8 @@ interface HubProps {
   agent?: AgentPresence;
   box: Box;
   selected?: boolean;
+  /** No session, but the terminals already found an error: skip the "no session yet" note. */
+  quiet?: boolean;
   onInspect?(id: string): void;
 }
 
@@ -274,6 +276,7 @@ export const OrchestratorHub = memo(function OrchestratorHub({
   agent,
   box,
   selected,
+  quiet,
   onInspect,
 }: HubProps) {
   const reduce = useReducedMotion();
@@ -281,7 +284,11 @@ export const OrchestratorHub = memo(function OrchestratorHub({
   const working = Boolean(agent?.alive) && (WORKING.has(state) || agent?.label === 'thinking');
   const files = agent?.files.length ?? 0;
   const written = agent?.files.filter((f) => f.write).length ?? 0;
-  const line = agent ? doing(agent) : 'no session yet · start a task in Session';
+  const line = agent
+    ? doing(agent)
+    : quiet
+      ? 'start a task in Session'
+      : 'no session yet · start a task in Session';
   const inspect =
     agent && onInspect
       ? {
@@ -303,7 +310,7 @@ export const OrchestratorHub = memo(function OrchestratorHub({
       style={{ left: box.x, top: box.y, width: box.w, height: box.h }}
       data-agent={agent?.code}
       data-state={state}
-      {...(agent ? {} : { 'data-testid': 'map-empty' })}
+      {...(agent || quiet ? {} : { 'data-testid': 'map-empty' })}
       initial={reduce ? false : { opacity: 0, y: -10, scale: 0.96 }}
       animate={{ opacity: 1, y: 0, scale: 1 }}
       transition={{ type: 'spring', stiffness: 380, damping: 30 }}

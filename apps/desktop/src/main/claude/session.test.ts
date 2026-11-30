@@ -278,6 +278,61 @@ describe('Claude session with the fake claude', () => {
     expect(h.events).toEqual([]);
   });
 
+  it('a close() after the status is closed still waits for the files to be removed', async () => {
+    const ref: { session?: ClaudeSession } = {};
+    let second: Promise<void> | undefined;
+    const h = await open('sessione-05', {
+      // runs while close() publishes 'closed', before the bridge and the files are removed
+      onStatus: (s) => {
+        if (s === 'closed') second = ref.session?.close();
+      },
+    });
+    ref.session = h.session;
+    const dir = join(h.dataDir, SESSIONS_DIR, h.session.id);
+    const first = h.session.close();
+    await first;
+    expect(second).toBe(first);
+    expect(existsSync(dir)).toBe(false);
+  });
+
+  it('ends a run whose pipes a process it started still holds', async () => {
+    const file = join(tempDir('cc-orphan-'), 'pid');
+    const h = await open('sessione-01', {
+      hooks: undefined,
+      fakeEnv: { FAKE_CLAUDE_ORPHAN_PIPE: file },
+    });
+    const alive = (pid: number) => {
+      try {
+        process.kill(pid, 0);
+        return true;
+      } catch {
+        return false;
+      }
+    };
+    let orphan = 0;
+    let seenEnded = false;
+    cleanups.push(() => {
+      // only a PID whose end was not seen: once ended it may name another process
+      const pid = orphan || (existsSync(file) ? Number(readFileSync(file, 'utf8')) : 0);
+      if (pid && !seenEnded && alive(pid)) process.kill(pid);
+    });
+    h.session.send('go');
+    // `close` of the run waits for the orphan's copy of the pipes: the app closes them
+    await h.idle();
+    expect(h.session.status).toBe('idle');
+    expect(h.events.at(-1)).toMatchObject({ type: 'session.ended', ok: true });
+    orphan = Number(readFileSync(file, 'utf8'));
+    // a server the run left keeps running between messages
+    expect(alive(orphan)).toBe(true);
+    if (process.platform === 'win32') {
+      await h.session.close(); // and ends with the session, in its Job Object
+      const end = Date.now() + 5000;
+      while (alive(orphan) && Date.now() < end) await new Promise((r) => setTimeout(r, 50));
+      seenEnded = !alive(orphan);
+      expect(seenEnded).toBe(true);
+    }
+  }, 20_000);
+
   it('runs on the stream alone when hooks are off', async () => {
     const h = await open('sessione-01', { hooks: undefined });
     expect(h.session.hooks).toBe(false);

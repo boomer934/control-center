@@ -1,5 +1,12 @@
 # Storia del progetto
 
+## 2026-11-30 — Revisione di Codex a posteriori sul Job Object
+
+- **Fatto.** La #98 era stata unita prima della revisione finale di Codex; l'utente l'ha tenuta e Codex ha rivisto `5dfec3f`: "serve una correzione". [P2] Un discendente che eredita stdout del server Codex teneva aperte le pipe: `close` non arrivava e la pulizia non partiva. Ora il job termina su `exit` (promessa condivisa con `close()`) e le pipe rimaste si chiudono dopo 1 s. [P3] Adozione: ora di creazione anche non successiva allo snapshot (PID riciclato tra snapshot e `OpenProcess`); i limiti rimasti sono nell'ADR. [P3] Una seconda `close()` di Claude dopo `closed` aspettava meno della prima.
+- **Verifiche.** Nuovo test `[orphan-pipe]` (fallisce senza la correzione); 683 test su 3 esecuzioni; E2E 29 verdi; `CC_REAL_CODEX=1` verde.
+- **Revisione della PR #100.** Codex: "unire con correzioni". Il limite con l'orologio non bastava (un PID riciclato prima della lettura dell'ora passava ancora): ora l'adozione elenca i figli, li apre e li elenca di nuovo con gli handle aperti. Il timer delle pipe non si arma più se `close` è già arrivato (helper `agents/child-pipes.ts`). Le run Claude restavano `running` se un discendente teneva le pipe: ora si chiudono un secondo dopo l'uscita, il discendente resta nel job fino alla chiusura della sessione (test con `FAKE_CLAUDE_ORPHAN_PIPE`, fallisce senza la correzione). 688 test su 3 esecuzioni, E2E verdi (un fallimento isolato non ripetuto), CLI reali verdi.
+- **Verifica mirata di Codex (`9179d12`).** "Unire con correzioni". [P2] Con l'orologio portato indietro, un orfano vecchio con il PID del genitore riciclato può superare il confronto delle ore: ora l'adozione accetta solo processi nati entro 10 s dall'avvio del figlio, il resto è rischio residuo documentato (servirebbe `PROC_THREAD_ATTRIBUTE_JOB_LIST`, non disponibile in `child_process`). [P3] Intermediario uscito tra i due elenchi: ramo saltato, documentato. [P3] `first()` che lancia in modo sincrono: ora dentro la catena. [P3] I test dei timer non vedevano un timer armato dopo `close`: ora usano timer finti; entrambe le correzioni verificate con controprove. Le cartelle temporanee di revisione di Codex non si cancellano dalla sua sandbox (policy): le rimuove Claude.
+
 ## 2026-11-30 — Job Object unito
 
 - **Fatto.** La [PR #98](https://github.com/boomer934/control-center/pull/98) è unita su `main` (`5dfec3f`) con la CI verde. Branch locale `feat/job-object-kill` cancellato.

@@ -32,6 +32,7 @@ import { z } from 'zod';
 import { superviseChild } from '../errors/children';
 import { TESTED_CLAUDE_VERSIONS, type Program } from './cli';
 import { killTree, type Teardown } from './kill-tree';
+import { closePipesAfterExit } from '../agents/child-pipes';
 import { createProcessGroup, DRAIN_MS } from '../agents/process-group';
 import { ClaudeNativeSessionId } from './history';
 import { parseClaudeInitLine } from './catalog';
@@ -402,6 +403,8 @@ export async function openClaudeSession(options: ClaudeSessionOptions): Promise<
         report: options.report,
       });
       processes.contain(state.child);
+      // a process the run started may hold its pipes: the run still ends (it stays in the job)
+      closePipesAfterExit(state.child);
       state.child.on('close', (code) => {
         if (state.buffer) onLine(state.buffer);
         clearPreview();
@@ -469,8 +472,8 @@ export async function openClaudeSession(options: ClaudeSessionOptions): Promise<
       processes.close();
     },
     close() {
-      if (status === 'closed') return Promise.resolve();
-      // a second close() waits for the first instead of running the teardown again
+      // a second close() waits for the first, also once the status is 'closed' and the bridge and
+      // the files are still being removed, instead of running the teardown again
       closing ??= (async () => {
         const current = run;
         if (current) {

@@ -29,6 +29,7 @@ import type { AgentOpenOptions, AgentSession, AgentSessionStatus } from '../agen
 import type { Program } from '../claude/cli';
 import { ClaudeNativeSessionId } from '../claude/history';
 import { killTree, type KillTreeOptions, type Teardown } from '../claude/kill-tree';
+import { closePipesAfterExit } from '../agents/child-pipes';
 import { createProcessGroup, DRAIN_MS } from '../agents/process-group';
 import { superviseChild } from '../errors/children';
 import { codexVersion, TESTED_CODEX_VERSIONS } from './cli';
@@ -381,6 +382,16 @@ export async function openCodexSession(options: CodexSessionOptions): Promise<Co
       }),
   });
   processes.contain(child);
+  let ending: Promise<void> | undefined;
+  /**
+   * Ends what the server left in its job and closes the job, once, for the server's exit, its
+   * `close` and close(). It starts on `exit`, not on `close`: `close` waits for every copy of the
+   * server's pipes, and a process it started that inherited stdout would hold it open for good.
+   */
+  const endProcesses = () =>
+    (ending ??= processes.drain(DRAIN_MS).finally(() => processes.close()));
+  // after the job ended, what still holds the pipes is outside any job (no addon): let them go
+  closePipesAfterExit(child, { first: endProcesses });
   const rpc: RpcClient = createRpcClient(
     (line) => {
       const input = child.stdin;
@@ -441,9 +452,9 @@ export async function openCodexSession(options: CodexSessionOptions): Promise<Co
           name: 'CodexServerExited',
           message: 'The Codex server stopped: reopen the session',
         });
-      // the server is gone: what it left in the job ends now, whatever the session state (close()
-      // and terminate() skip a closed session); close() below also waits for the same drain
-      void processes.drain(DRAIN_MS).finally(() => processes.close());
+      // the server is gone: what it left in the job ends, whatever the session state (close() and
+      // terminate() skip a closed session); started on `exit` already, close() joins it
+      void endProcesses();
       setStatus('closed');
       resolve();
     });
@@ -695,8 +706,7 @@ export async function openCodexSession(options: CodexSessionOptions): Promise<Co
       clearTimeout(timer);
       // nothing of the teardown outlives close(): a late taskkill could name a reused PID
       teardown.abandon();
-      await processes.drain(DRAIN_MS);
-      processes.close();
+      await endProcesses();
       rpc.close();
     },
   };

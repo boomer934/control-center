@@ -19,6 +19,8 @@
 //   [fail]       the turn fails with an error
 //   [orphan]     starts a detached process that outlives this one, then like [hang]
 //   [orphan-exit] starts a detached process, then the server exits
+//   [orphan-pipe] like [orphan-exit], but the process inherits stdout and stderr: the server's
+//                 pipes stay open after its exit
 //
 // Environment:
 //   FAKE_CODEX_VERSION     version in the `initialize` user agent (default 0.171.0-alpha.13.2)
@@ -26,7 +28,7 @@
 //   FAKE_CODEX_ACCOUNT_REPLY  empty: `account/read` answers without an `account` field
 //   FAKE_CODEX_REVIEWER    approvals reviewer reported for the thread, whatever the app asked
 //   FAKE_CODEX_LOG         file to which every request the app sent is appended, one JSON per line
-//   FAKE_CODEX_ORPHAN      file to which [orphan] and [orphan-exit] write the detached process's PID
+//   FAKE_CODEX_ORPHAN      file to which the [orphan…] directives write the detached process's PID
 import { spawn } from 'node:child_process';
 import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
@@ -123,10 +125,10 @@ const item = (method, turnId, value) =>
   });
 
 /** A process that outlives the server: detached, so `taskkill /T` cannot find it once we exit. */
-function startOrphan() {
+function startOrphan(stdio = 'ignore') {
   const orphan = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], {
     detached: true,
-    stdio: 'ignore',
+    stdio,
     windowsHide: true,
   });
   orphan.unref();
@@ -136,6 +138,10 @@ function startOrphan() {
 
 async function playTurn(turnId, text) {
   const ok = (when) => current?.id === turnId && !current.interrupted && when !== false;
+  if (text.includes('[orphan-pipe]')) {
+    startOrphan(['ignore', 'inherit', 'inherit']);
+    process.exit(1);
+  }
   if (text.includes('[orphan-exit]')) {
     startOrphan();
     process.exit(1);

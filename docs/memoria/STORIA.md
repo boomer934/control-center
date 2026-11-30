@@ -1,5 +1,10 @@
 # Storia del progetto
 
+## 2026-11-30 — Job Object unito
+
+- **Fatto.** La [PR #98](https://github.com/boomer934/control-center/pull/98) è unita su `main` (`5dfec3f`) con la CI verde. Branch locale `feat/job-object-kill` cancellato.
+- **Prossimo.** Codex fa rebase della 5g.2 su `main` al rientro; poi revisione della PR 5g.2 (`/code-review high`) e criteri della 5g con le due CLI reali.
+
 ## 2026-11-30 — Job Object per le CLI degli agenti (ADR 0022)
 
 - **Fatto.** `packages/job-object`: addon N-API in C (`create`, `assign`, `activeProcesses`, `terminate`, `close`), compilato da `node-gyp` all'installazione e da `@electron/rebuild` nel pacchetto. `agents/process-group.ts` mette in un job ogni run Claude e l'app-server Codex; `killTree` termina il job e usa `taskkill /T` solo come ripiego. Un processo rimasto senza genitore non sfugge più, e se l'app muore Windows termina tutto il job.

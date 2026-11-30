@@ -29,6 +29,7 @@ import type { AgentOpenOptions, AgentSession, AgentSessionStatus } from '../agen
 import type { Program } from '../claude/cli';
 import { ClaudeNativeSessionId } from '../claude/history';
 import { killTree, type KillTreeOptions, type Teardown } from '../claude/kill-tree';
+import { closePipesAfterExit } from '../agents/child-pipes';
 import { createProcessGroup, DRAIN_MS } from '../agents/process-group';
 import { superviseChild } from '../errors/children';
 import { codexVersion, TESTED_CODEX_VERSIONS } from './cli';
@@ -80,8 +81,6 @@ const CODEX_TURN_POLICY = {
 } as const;
 export const MAX_MESSAGE_CHARS = 100_000;
 const MAX_MODEL_PAGES = 4;
-/** After the server exited and its job ended, how long its pipes may stay open before we close them. */
-export const PIPE_GRACE_MS = 1000;
 
 const threadResponse = z.looseObject({
   thread: z.looseObject({ id: ClaudeNativeSessionId }),
@@ -383,7 +382,6 @@ export async function openCodexSession(options: CodexSessionOptions): Promise<Co
       }),
   });
   processes.contain(child);
-  let pipesClosed = false;
   let ending: Promise<void> | undefined;
   /**
    * Ends what the server left in its job and closes the job, once, for the server's exit, its
@@ -392,17 +390,8 @@ export async function openCodexSession(options: CodexSessionOptions): Promise<Co
    */
   const endProcesses = () =>
     (ending ??= processes.drain(DRAIN_MS).finally(() => processes.close()));
-  child.once('exit', () => {
-    void endProcesses().then(() => {
-      // what holds the pipes is gone, or outside any job (no addon): let them go after a moment
-      // given to the server's last output
-      const timer = setTimeout(() => {
-        if (pipesClosed) return;
-        for (const stream of [child.stdin, child.stdout, child.stderr]) stream?.destroy();
-      }, PIPE_GRACE_MS);
-      timer.unref?.();
-    });
-  });
+  // after the job ended, what still holds the pipes is outside any job (no addon): let them go
+  closePipesAfterExit(child, { first: endProcesses });
   const rpc: RpcClient = createRpcClient(
     (line) => {
       const input = child.stdin;
@@ -465,7 +454,6 @@ export async function openCodexSession(options: CodexSessionOptions): Promise<Co
         });
       // the server is gone: what it left in the job ends, whatever the session state (close() and
       // terminate() skip a closed session); started on `exit` already, close() joins it
-      pipesClosed = true;
       void endProcesses();
       setStatus('closed');
       resolve();

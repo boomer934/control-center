@@ -17,11 +17,13 @@
 //   FAKE_CLAUDE_ARGV_LOG  file to which the received arguments are appended, one JSON per run
 //   FAKE_CLAUDE_INIT      answer to an `initialize` control request: a recording in ../sanitized
 //                         (default `claude-initialize.control`) or `silent` (no answer)
+//   FAKE_CLAUDE_ORPHAN_PIPE  file: the run first starts a detached process that inherits stdout
+//                         and stderr and outlives it (the run's pipes stay open), and writes its PID
 //
 // A run whose first input line is the `initialize` control request (the app's catalog probe)
 // answers it and waits for the end of the input, without a fixture and without a turn.
 import { spawn } from 'node:child_process';
-import { appendFileSync, readFileSync } from 'node:fs';
+import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 
 const RECORDED_CWD = 'C:\\fixtures\\workspace';
@@ -252,6 +254,15 @@ async function main() {
   if (message?.type !== 'user') {
     process.stderr.write('fake-claude: expected a stream-json user message on stdin\n');
     process.exit(2);
+  }
+  if (process.env.FAKE_CLAUDE_ORPHAN_PIPE) {
+    const orphan = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], {
+      detached: true,
+      stdio: ['ignore', 'inherit', 'inherit'],
+      windowsHide: true,
+    });
+    orphan.unref();
+    writeFileSync(process.env.FAKE_CLAUDE_ORPHAN_PIPE, String(orphan.pid));
   }
   if (mode === 'permissions') {
     await permissionTurn(lines, message, resume);

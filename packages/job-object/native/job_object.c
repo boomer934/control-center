@@ -167,7 +167,9 @@ static uint32_t adopt_descendants(HANDLE job, DWORD parent, ULONGLONG parent_cre
                                  FALSE, entry.th32ProcessID);
     if (process == NULL) continue;
     ULONGLONG created = creation_time(process);
-    // older than its recorded parent: a stale parent PID, not a child of this one
+    // older than its recorded parent: a stale parent PID, not a child of this one. Equal times are
+    // kept: the clock may give a child the same time as its parent, and a stale PID would need its
+    // old owner to exit and the PID to be reused within that same instant.
     if (created != 0 && created >= parent_created) {
       (*budget)--;
       BOOL in_job = FALSE;

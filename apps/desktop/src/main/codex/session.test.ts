@@ -414,7 +414,8 @@ describe('openCodexSession', () => {
     const orphans: number[] = [];
     const ended = (pid: number) => {
       const gone = !alive(pid);
-      if (gone) orphans.splice(orphans.indexOf(pid), 1);
+      // splice(-1, 1) would drop another PID from the list
+      if (gone && orphans.includes(pid)) orphans.splice(orphans.indexOf(pid), 1);
       return gone;
     };
     afterEach(() => {

@@ -267,6 +267,17 @@ describe('Claude session with the fake claude', () => {
     expect(h.session.send('late')).toBe('closed');
   });
 
+  it('starts no run while it is closing', async () => {
+    const h = await open('sessione-05');
+    // close() awaits before the status is 'closed' (the drain of the Job Objects)
+    const closing = h.session.close();
+    expect(h.session.send('late')).toBe('closed');
+    expect(h.session.close()).toBe(closing);
+    await closing;
+    expect(h.session.status).toBe('closed');
+    expect(h.events).toEqual([]);
+  });
+
   it('runs on the stream alone when hooks are off', async () => {
     const h = await open('sessione-01', { hooks: undefined });
     expect(h.session.hooks).toBe(false);

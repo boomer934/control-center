@@ -159,6 +159,8 @@ export async function openClaudeSession(options: ClaudeSessionOptions): Promise<
     options.report({ origin: 'child', source: 'child:claude', ...input });
 
   let status: ClaudeSessionStatus = 'idle';
+  /** Set when close() starts: it awaits before the status is 'closed', no run may start meanwhile. */
+  let closing: Promise<void> | undefined;
   let claudeSessionId = ClaudeNativeSessionId.safeParse(options.resume).data;
   let run:
     | {
@@ -438,7 +440,7 @@ export async function openClaudeSession(options: ClaudeSessionOptions): Promise<
       return claudeSessionId;
     },
     send(text, config = DEFAULT_CONFIG) {
-      if (status === 'closed') return 'closed';
+      if (status === 'closed' || closing) return 'closed';
       if (run) return 'busy';
       start(text.length > MAX_MESSAGE_CHARS ? text.slice(0, MAX_MESSAGE_CHARS) : text, config);
       return 'started';
@@ -466,25 +468,29 @@ export async function openClaudeSession(options: ClaudeSessionOptions): Promise<
       }
       processes.close();
     },
-    async close() {
-      if (status === 'closed') return;
-      const current = run;
-      if (current) {
-        const teardown = stopRun(current);
-        let timer: NodeJS.Timeout | undefined;
-        await Promise.race([
-          Promise.all([current.done, teardown.done]),
-          new Promise((r) => (timer = setTimeout(r, CLOSE_WAIT_MS))),
-        ]);
-        clearTimeout(timer);
-        // nothing of the teardown outlives close(): a late taskkill could name a reused PID
-        teardown.abandon();
-      }
-      await processes.drain(DRAIN_MS);
-      processes.close();
-      setStatus('closed');
-      await server?.close();
-      await files.remove();
+    close() {
+      if (status === 'closed') return Promise.resolve();
+      // a second close() waits for the first instead of running the teardown again
+      closing ??= (async () => {
+        const current = run;
+        if (current) {
+          const teardown = stopRun(current);
+          let timer: NodeJS.Timeout | undefined;
+          await Promise.race([
+            Promise.all([current.done, teardown.done]),
+            new Promise((r) => (timer = setTimeout(r, CLOSE_WAIT_MS))),
+          ]);
+          clearTimeout(timer);
+          // nothing of the teardown outlives close(): a late taskkill could name a reused PID
+          teardown.abandon();
+        }
+        await processes.drain(DRAIN_MS);
+        processes.close();
+        setStatus('closed');
+        await server?.close();
+        await files.remove();
+      })();
+      return closing;
     },
   };
 }

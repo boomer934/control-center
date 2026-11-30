@@ -19,7 +19,7 @@ In ordine. Il riferimento tra parentesi è alla fase di `PIANO.md`. Le voci fatt
 - ✅ **[Codex] (5h.5)** Vista «Novità e capacità» unita con la [PR #87](https://github.com/boomer934/control-center/pull/87).
 - ✅ **[Codex] (5f.2)** Unita con la [PR #78](https://github.com/boomer934/control-center/pull/78) (`43d5e72`): chat Codex, scelta di modello ed effort per entrambi i provider, avviso al cambio modello, eventi in Vista Live e replay.
 - ✅ **[Claude] (5g.1)** Unita su `main` con la [PR #96](https://github.com/boomer934/control-center/pull/96) (`a12525f`, ADR 0021) dopo la revisione incrociata di Codex (due rilievi corretti).
-- **[Claude] (F4.1, ADR 0022)** Job Object per le run di `claude` e l'app-server `codex` implementato su `feat/job-object-kill` (addon N-API `packages/job-object`). Restano la revisione incrociata di Codex sulla PR (processi, codice nativo: `gpt-6.2-sol` high) e il merge.
+- **[Claude] (F4.1, ADR 0022)** Job Object per le run di `claude` e l'app-server `codex` implementato su `feat/job-object-kill` (addon N-API `packages/job-object`). Revisioni fatte (la seconda da Claude per crediti Codex esauriti): resta il merge.
 - **[Claude] (5g.2, revisione)** Alla PR della 5g.2: `/code-review high` e prova dei criteri della 5g con le due CLI reali su Windows.
 - **[Codex] (5g.2)** Dopo il merge della 5g.1: Vista Live con corsie per sessione, etichette di worktree e branch dall'aggiornamento `worktree` (in `useAgentChat` è già salvato in `chat.worktree`) e dal record di cronologia, ripresa dalla cronologia, verifica con le due CLI. Prima riallineare il worktree `control-center-codex` (oggi su `codex/5f2-integration`, già unito).
 

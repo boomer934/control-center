@@ -167,12 +167,12 @@ Test: **R** = `apps/desktop/src/main/codex/rpc.test.ts`, **N** = `codex/inventor
 - **Riga `init` di Claude:** tool, server MCP, plugin e skill della prima riga `system/init` di una sessione entrano come lettura additiva: si aggiungono o aggiornano, non si rimuovono, e non cambiano la versione né l'ora dell'ultima lettura dell'agente, così non sostituiscono la sonda. Una lettura senza novità non crea una revisione (C, I).
 - **Console:** `deprecationNotice` di Codex va in Console (`CodexDeprecationNotice`), ripulito, una volta per sessione e al più 20 avvisi.
 
-### Aggiornamenti Windows (5h.7, ADR 0019)
+### Aggiornamenti Windows (5h.7, ADR 0020)
 
 - Solo il main esegue l'updater e usa il feed GitHub pubblico incorporato nel pacchetto. Il renderer può leggere lo stato, impostare un booleano e chiedere l'installazione già scaricata. Il gate IPC verifica il mittente e zod scarta payload estranei. Il push contiene solo uno stato e, quando serve, la versione stabile.
-- Le richieste HTTPS sono quelle per trovare e scaricare la release. Non si trasmettono dati del workspace o della sessione. I messaggi remoti e i percorsi della cache restano fuori da UI e log. La preferenza locale blocca le verifiche successive, interrompe i download in corso e revoca l'installazione alla chiusura.
+- Le richieste HTTPS sono quelle per trovare e scaricare la release. Non si trasmettono dati del workspace o della sessione. I messaggi remoti e i percorsi della cache restano fuori da UI e log. La preferenza locale è una directory vuota. Blocca le verifiche successive, interrompe i download in corso e revoca l'installazione alla chiusura. Con il riavvio esplicito il main chiude le sessioni e attende il salvataggio della cronologia prima di invocare NSIS.
 - Il download richiede SHA-512 nel manifesto e l'updater verifica il contenuto prima di usarlo. Installer web, downgrade e prerelease sono disabilitati. Con un installer senza firma, SHA-512 rileva una differenza rispetto al manifesto e la fiducia resta nel repository e nel workflow che pubblicano anche il manifesto. La verifica dell'identità dell'editore dipende dalla firma in Fase 10.
-- Il job che costruisce gli artefatti da un commit di release ha solo `contents: read`. Il job di pubblicazione allega gli artefatti alla bozza e la pubblica dopo il caricamento completo.
+- Il workflow fissa le azioni a SHA e verifica che il tag punti al commit di release su `main`. La build ha solo `contents: read`. La pubblicazione ricontrolla tag e bozza, allega gli artefatti e pubblica dopo il caricamento completo. L’avvio manuale da `main` riprende una bozza esistente a partire dal suo tag.
 
 ## Privacy
 
@@ -189,4 +189,4 @@ Test: **R** = `apps/desktop/src/main/codex/rpc.test.ts`, **N** = `codex/inventor
 
 ## Da fare
 
-- Fissare le GitHub Actions a SHA di commit invece che a tag (prima di rendere pubblica la repo).
+- Fissare a SHA di commit le azioni del workflow CI. Il workflow di rilascio usa già SHA.

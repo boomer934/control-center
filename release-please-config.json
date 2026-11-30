@@ -6,6 +6,7 @@
       "package-name": "control-center",
       "changelog-path": "CHANGELOG.md",
       "draft": true,
+      "force-tag-creation": true,
       "bump-minor-pre-major": true,
       "bump-patch-for-minor-pre-major": false
     }

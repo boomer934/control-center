@@ -1,4 +1,4 @@
-# 0019 — Aggiornamenti Windows da GitHub Releases
+# 0020 — Aggiornamenti Windows da GitHub Releases
 
 - **Stato:** accettata
 - **Data:** 2026-11-27
@@ -10,7 +10,7 @@ Per distribuire gli aggiornamenti della 5h.7 servono un installer Windows e un f
 ## Decisione
 
 - `pnpm dist` produce un installer NSIS x64, il blockmap e `latest.yml` con la versione del `package.json` radice, governata da release-please.
-- Release Please crea una bozza. GitHub Actions costruisce dal commit della release con accesso in sola lettura. Un job con permessi di scrittura allega i tre file e pubblica la bozza completa.
+- Release Please crea la bozza e il tag. Il workflow verifica che il tag punti al commit restituito da Release Please. GitHub Actions costruisce da quel commit con accesso in sola lettura. Un job con permessi di scrittura allega i tre file e pubblica la bozza completa. Per riprendere una bozza con tag, avviare il workflow Release Please da `main` passando il tag esistente nell’input `tag`.
 - `electron-updater` controlla GitHub Releases all'avvio e ogni sei ore. È configurato per release stabili, con downgrade e installer web disabilitati. Scarica in background, installa alla normale chiusura e riapre l'app solo con il comando esplicito di riavvio.
 - La preferenza si applica nel main e si conserva nel profilo locale. Il renderer legge uno stato validato e può cambiare solo la preferenza o chiedere l'installazione già pronta. L'evento `app:update-status` usa il gate IPC esistente.
 

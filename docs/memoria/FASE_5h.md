@@ -4,7 +4,7 @@ _Piano approvato dall'utente il 2026-11-27. Si parte dopo il merge della PR #79 
 
 **Corsia:** Claude per architettura, IPC, processi e config di deploy · **Modello:** Opus 5.5 · **Effort:** high. Fixture, sonda del bot e vista vanno a Codex (vedi "Ripartizione per corsia").
 
-**Decisione per il Livello 3.** Con l'avvio della 5h.7 si anticipano l'installer NSIS x64 e le release con `latest.yml`. Firma e canale beta restano nel piano della Fase 10. Vedi [ADR 0019](../adr/0019-aggiornamenti-windows.md).
+**Decisione per il Livello 3.** Con l'avvio della 5h.7 si anticipano l'installer NSIS x64 e le release con `latest.yml`. Firma e canale beta restano nel piano della Fase 10. Vedi [ADR 0020](../adr/0020-aggiornamenti-windows.md).
 
 **Prove già fatte (passo 0, 2026-11-27):**
 

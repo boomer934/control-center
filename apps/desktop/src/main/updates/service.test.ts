@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { CancellationToken, type AppUpdater } from 'electron-updater';
@@ -38,13 +38,15 @@ function setup(available = true) {
   };
   const changed = vi.fn();
   const failed = vi.fn();
+  const prepareForInstall = vi.fn<() => Promise<void>>().mockResolvedValue(undefined);
   const service = createUpdateService({
     updater: available ? (updater as unknown as AppUpdater) : undefined,
     dataDir,
+    prepareForInstall,
     changed,
     failed,
   });
-  return { updater, service, changed, failed };
+  return { updater, service, changed, failed, prepareForInstall };
 }
 
 describe('app updates', () => {
@@ -60,10 +62,10 @@ describe('app updates', () => {
   });
 
   it('downloads a stable update and exposes an explicit restart only after it is ready', async () => {
-    const { updater, service, changed } = setup();
+    const { updater, service, changed, prepareForInstall } = setup();
     updater.checkForUpdates.mockResolvedValueOnce(update);
     service.start();
-    expect(service.restart()).toEqual({ restarting: false });
+    await expect(service.restart()).resolves.toEqual({ restarting: false });
     expect(updater).toMatchObject({
       allowPrerelease: false,
       allowDowngrade: false,
@@ -77,9 +79,33 @@ describe('app updates', () => {
       'ready',
     ]);
     expect(updater.autoInstallOnAppQuit).toBe(true);
-    expect(service.restart()).toEqual({ restarting: true });
-    expect(service.restart()).toEqual({ restarting: false });
+    let finishClosing!: () => void;
+    prepareForInstall.mockReturnValueOnce(
+      new Promise<void>((resolve) => {
+        finishClosing = resolve;
+      }),
+    );
+    const restart = service.restart();
+    expect(updater.autoInstallOnAppQuit).toBe(false);
+    expect(updater.quitAndInstall).not.toHaveBeenCalled();
+    await expect(service.restart()).resolves.toEqual({ restarting: false });
+    finishClosing();
+    await expect(restart).resolves.toEqual({ restarting: true });
     expect(updater.quitAndInstall).toHaveBeenCalledExactlyOnceWith(true, true);
+  });
+
+  it('leaves the app running when preparing for installation fails', async () => {
+    const { updater, service, failed, prepareForInstall } = setup();
+    updater.checkForUpdates.mockResolvedValueOnce(update);
+    prepareForInstall.mockRejectedValueOnce(new Error('could not flush history'));
+    service.start();
+    await vi.advanceTimersByTimeAsync(0);
+
+    await expect(service.restart()).resolves.toEqual({ restarting: false });
+    expect(updater.quitAndInstall).not.toHaveBeenCalled();
+    expect(updater.autoInstallOnAppQuit).toBe(false);
+    expect(service.getStatus()).toEqual({ phase: 'error' });
+    expect(failed).toHaveBeenCalledOnce();
   });
 
   it('rejects a manifest without an installer checksum and recovers on the next check', async () => {
@@ -126,11 +152,39 @@ describe('app updates', () => {
     expect(next.updater.checkForUpdates).toHaveBeenCalledTimes(1);
   });
 
-  it('leaves updating unavailable when there is no packaged updater', () => {
+  it.each(['file', 'non-empty directory'])(
+    'ignores a %s at the marker path without deleting it',
+    (kind) => {
+      const marker = join(dataDir, 'updates-disabled');
+      const unexpected = kind === 'file' ? marker : join(marker, 'keep.txt');
+      const putUnexpected = () => {
+        if (kind !== 'file') mkdirSync(marker);
+        writeFileSync(unexpected, 'keep this');
+      };
+
+      putUnexpected();
+      const first = setup();
+      expect(first.service.getStatus()).toEqual({ phase: 'idle' });
+      expect(() => first.service.setEnabled(false)).toThrow();
+      expect(first.service.getStatus()).toEqual({ phase: 'idle' });
+      expect(existsSync(unexpected)).toBe(true);
+
+      rmSync(unexpected);
+      if (kind !== 'file') rmdirSync(marker);
+      first.service.setEnabled(false);
+      rmdirSync(marker);
+      putUnexpected();
+      expect(first.service.setEnabled(true)).toEqual({ phase: 'checking' });
+      expect(first.updater.checkForUpdates).toHaveBeenCalledOnce();
+      expect(existsSync(unexpected)).toBe(true);
+    },
+  );
+
+  it('leaves updating unavailable when there is no packaged updater', async () => {
     const { updater, service } = setup(false);
     service.start();
     expect(service.setEnabled(true)).toEqual({ phase: 'unavailable' });
-    expect(service.restart()).toEqual({ restarting: false });
+    await expect(service.restart()).resolves.toEqual({ restarting: false });
     expect(updater.checkForUpdates).not.toHaveBeenCalled();
   });
 });

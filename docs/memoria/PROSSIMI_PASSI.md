@@ -11,7 +11,7 @@ In ordine. Il riferimento tra parentesi è alla fase di `PIANO.md`. Le voci fatt
 - ✅ **[Claude] (5f.1)** PR A unita (PR #77, ADR 0017). PR B, sessione Codex nel main: unita (PR #79, ADR 0018).
 - ✅ **[Claude] (5h.1)** Unita su `main` (PR #80, `b4ad79f`).
 - ✅ **[Claude] (5h.2)** Unita in [PR #81](https://github.com/boomer934/control-center/pull/81) (`59db811`), inventario Codex e sonde con metodi di sola lettura.
-- **[Codex] (5h.7)** Implementata in subentro per crediti Claude esauriti su `codex/5h7-auto-update` (ADR 0019). Restano revisione, CI e verifica della consegna tramite GitHub con le prime due release dotate di installer.
+- **[Codex] (5h.7)** Implementata in subentro per crediti Claude esauriti su `codex/5h7-auto-update` (ADR 0020). Rilievi Claude corretti nella PR #83. Restano CI, merge e verifica della consegna tramite GitHub con le prime due release dotate di installer.
 - **[Claude] (5h.6)** Dopo l'integrazione della sonda 5h.4, workflow `compat-watch` con auto-merge limitato a `compat.json` (serve un token dedicato e «Allow auto-merge» nella repo).
 - **[Codex] (5h.3)** Fixture e `fake-codex` in corso in `feat/5h3-codex-fixtures`. Verificare le risposte dell'inventario e completare i test di sonda e sessione (`deprecationNotice`, `skills/changed`).
 - **[Codex] (5h.4)** Sonda di compatibilità in [PR #82](https://github.com/boomer934/control-center/pull/82).

@@ -1,4 +1,4 @@
-import { lstatSync, mkdirSync, rmdirSync } from 'node:fs';
+import { lstatSync, mkdirSync, readdirSync, rmdirSync } from 'node:fs';
 import { join } from 'node:path';
 import type { AppUpdater } from 'electron-updater';
 import { StableVersionSchema, type AppUpdateStatus } from '@control-center/ipc-contract';
@@ -8,11 +8,18 @@ export const UPDATE_INTERVAL_MS = 6 * 60 * 60 * 1000;
 interface UpdateOptions {
   updater?: AppUpdater;
   dataDir: string;
+  prepareForInstall(): Promise<void>;
   changed(status: AppUpdateStatus): void;
   failed(): void;
 }
 
-export function createUpdateService({ updater, dataDir, changed, failed }: UpdateOptions) {
+export function createUpdateService({
+  updater,
+  dataDir,
+  prepareForInstall,
+  changed,
+  failed,
+}: UpdateOptions) {
   const disabledMarker = join(dataDir, 'updates-disabled');
   let status: AppUpdateStatus = { phase: 'unavailable' };
   let enabled = false;
@@ -29,12 +36,20 @@ export function createUpdateService({ updater, dataDir, changed, failed }: Updat
     return status;
   }
 
+  function hasDisabledMarker(): boolean {
+    try {
+      return lstatSync(disabledMarker).isDirectory() && readdirSync(disabledMarker).length === 0;
+    } catch (error) {
+      if (['ENOENT', 'ENOTDIR'].includes((error as NodeJS.ErrnoException).code ?? '')) return false;
+      throw error;
+    }
+  }
+
   if (updater) {
     try {
-      lstatSync(disabledMarker);
-    } catch (error) {
-      enabled = (error as NodeJS.ErrnoException).code === 'ENOENT';
-      if (!enabled) failed();
+      enabled = !hasDisabledMarker();
+    } catch {
+      failed();
     }
     status = { phase: enabled ? 'idle' : 'disabled' };
     updater.logger = null;
@@ -103,15 +118,27 @@ export function createUpdateService({ updater, dataDir, changed, failed }: Updat
   function setEnabled(next: boolean): AppUpdateStatus {
     if (!updater || closed || status.phase === 'installing' || enabled === next) return status;
     // The empty directory is a persistent opt-out marker. No preference payload is read from disk.
-    try {
-      if (next) {
+    if (next && hasDisabledMarker()) {
+      try {
         rmdirSync(disabledMarker);
-      } else {
-        mkdirSync(dataDir, { recursive: true });
-        mkdirSync(disabledMarker);
+      } catch (error) {
+        // It may have been removed or stopped being an empty directory after inspection.
+        if (
+          !['ENOENT', 'ENOTDIR', 'ENOTEMPTY', 'EEXIST'].includes(
+            (error as NodeJS.ErrnoException).code ?? '',
+          )
+        ) {
+          throw error;
+        }
       }
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== (next ? 'ENOENT' : 'EEXIST')) throw error;
+    }
+    if (!next) {
+      mkdirSync(dataDir, { recursive: true });
+      try {
+        mkdirSync(disabledMarker);
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'EEXIST' || !hasDisabledMarker()) throw error;
+      }
     }
     enabled = next;
     if (!enabled) {
@@ -125,11 +152,21 @@ export function createUpdateService({ updater, dataDir, changed, failed }: Updat
     return status;
   }
 
-  function restart(): { restarting: boolean } {
+  async function restart(): Promise<{ restarting: boolean }> {
     if (!updater || closed || status.phase !== 'ready') return { restarting: false };
+    // NSIS can close this process before Electron's will-quit work finishes.
+    updater.autoInstallOnAppQuit = false;
     publish({ phase: 'installing', version: status.version });
-    updater.quitAndInstall(true, true);
-    return { restarting: getStatus().phase === 'installing' };
+    try {
+      await prepareForInstall();
+      if (closed) return { restarting: false };
+      updater.quitAndInstall(true, true);
+      return { restarting: getStatus().phase === 'installing' };
+    } catch {
+      failed();
+      publish({ phase: 'error' });
+      return { restarting: false };
+    }
   }
 
   function dispose(): void {

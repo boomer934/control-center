@@ -3,6 +3,12 @@ name: Release Please
 on:
   push:
     branches: [main]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing draft release tag (for example control-center-v1.4.0)
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -13,33 +19,74 @@ concurrency:
 
 jobs:
   release-please:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
       contents: write
       pull-requests: write
     outputs:
-      created: ${{ steps.release.outputs.release_created }}
-      tag: ${{ steps.release.outputs.tag_name }}
-      sha: ${{ steps.release.outputs.sha }}
-      version: ${{ steps.release.outputs.version }}
+      tag: ${{ steps.draft.outputs.tag }}
+      sha: ${{ steps.draft.outputs.sha }}
+      version: ${{ steps.draft.outputs.version }}
     steps:
-      - uses: googleapis/release-please-action@v5
+      - uses: googleapis/release-please-action@45996ed1f6d02564a971a2fa1b5860e934307cf7 # v5
+        if: github.event_name == 'push'
         id: release
         with:
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
+      - name: Resolve and verify the draft release commit
+        if: github.event_name == 'workflow_dispatch' || steps.release.outputs.release_created == 'true'
+        id: draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || steps.release.outputs.tag_name }}
+          EXPECTED_SHA: ${{ steps.release.outputs.sha }}
+          EXPECTED_VERSION: ${{ steps.release.outputs.version }}
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          if [[ ! "$RELEASE_TAG" =~ ^(control-center-)?v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+            echo "::error::Expected a stable release tag."
+            exit 1
+          fi
+          version="${RELEASE_TAG##*v}"
+          draft="$(gh release view "$RELEASE_TAG" --json isDraft,isPrerelease --jq '.isDraft and (.isPrerelease | not)')"
+          if [[ "$draft" != true ]]; then
+            echo "::error::Expected an unpublished stable release draft."
+            exit 1
+          fi
+          sha="$(gh api "repos/$GH_REPO/commits/refs/tags/$RELEASE_TAG" --jq .sha)"
+          if [[ ! "$sha" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::The release tag did not resolve to a commit."
+            exit 1
+          fi
+          if [[ "$EVENT_NAME" == push && ( "$sha" != "$EXPECTED_SHA" || "$version" != "$EXPECTED_VERSION" ) ]]; then
+            echo "::error::The release tag does not match the Release Please commit and version."
+            exit 1
+          fi
+          relation="$(gh api "repos/$GH_REPO/compare/$sha...main" --jq .status)"
+          if [[ "$relation" != identical && "$relation" != ahead ]]; then
+            echo "::error::The release commit must be on main."
+            exit 1
+          fi
+          {
+            echo "tag=$RELEASE_TAG"
+            echo "sha=$sha"
+            echo "version=$version"
+          } >> "$GITHUB_OUTPUT"
 
   build-installer:
     needs: release-please
-    if: needs.release-please.outputs.created == 'true'
+    if: needs.release-please.outputs.sha != ''
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ needs.release-please.outputs.sha }}
           persist-credentials: false
-      - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v7
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
         with:
           node-version-file: .nvmrc
           cache: pnpm
@@ -54,7 +101,7 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $base = "apps/desktop/release/Control-Center-Setup-$env:RELEASE_VERSION-x64.exe"
           Get-Item -LiteralPath $base, "$base.blockmap", 'apps/desktop/release/latest.yml'
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: windows-installer
           if-no-files-found: error
@@ -69,7 +116,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: windows-installer
       - name: Attach installer and publish the complete draft
@@ -77,10 +124,13 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           RELEASE_TAG: ${{ needs.release-please.outputs.tag }}
+          RELEASE_SHA: ${{ needs.release-please.outputs.sha }}
           RELEASE_VERSION: ${{ needs.release-please.outputs.version }}
         run: |
-          draft="$(gh release view "$RELEASE_TAG" --json isDraft --jq .isDraft)"
+          draft="$(gh release view "$RELEASE_TAG" --json isDraft,isPrerelease --jq '.isDraft and (.isPrerelease | not)')"
+          sha="$(gh api "repos/$GH_REPO/commits/refs/tags/$RELEASE_TAG" --jq .sha)"
           test "$draft" = true
+          test "$sha" = "$RELEASE_SHA"
           installer="Control-Center-Setup-${RELEASE_VERSION}-x64.exe"
           gh release upload "$RELEASE_TAG" "$installer" "$installer.blockmap" latest.yml --clobber
           gh release edit "$RELEASE_TAG" --draft=false

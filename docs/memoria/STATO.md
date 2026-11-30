@@ -1,6 +1,6 @@
 # Stato attuale
 
-_Ultimo aggiornamento 2026-11-27. La 5h.2 è su `main` (PR #81). La 5h.7 è implementata su `codex/5h7-auto-update` in subentro per crediti Claude esauriti. La 5h.4 è in PR #82 e la 5f.2 in PR #78. La Fase 5 (5a–5e+) è chiusa, con sintesi in `STORIA.md`._
+_Ultimo aggiornamento 2026-11-30. La 5h.2 è su `main` (PR #81). La 5h.7 è nella PR #83 su `codex/5h7-auto-update`, con i rilievi Claude corretti. La 5h.4 è in PR #82 e la 5f.2 in PR #78. La Fase 5 (5a–5e+) è chiusa, con sintesi in `STORIA.md`._
 
 ## Fase
 
@@ -17,7 +17,7 @@ _Ultimo aggiornamento 2026-11-27. La 5h.2 è su `main` (PR #81). La 5h.7 è impl
 - **5f, specifica modello ed effort:** piano, corsie, prossimi passi e storia aggiornati; unita su `main` con la PR #67 (`c33838b`), CI verde. Prima dell'implementazione: contratto/processo in 5f.1 Claude, UI e replay in 5f.2 Codex.
 - **5f.1, PR A (contratto e Claude):** unita su `main` (PR #77, ADR 0017).
 - **5f.1, PR B (sessione Codex nel main):** unita su `main` (PR #79, `c9c38b9`, ADR 0018). Il commit del piano 5h (`e32f4e6`) era rimasto fuori dallo squash: riportato su `feat/capabilities-contract`.
-- **5h, capacità e aggiornamento automatico:** piano in `FASE_5h.md`. 5h.1 (catalogo Claude e contratto `capabilities:*`) unita (PR #80, `b4ad79f`). 5h.2 (inventario Codex, metodi ammessi, sonda senza chat, riga `init` di Claude) unita (PR #81, `59db811`). Per la 5h.7, installer NSIS x64, feed stabile e preferenza in Settings (ADR 0019).
+- **5h, capacità e aggiornamento automatico:** piano in `FASE_5h.md`. 5h.1 (catalogo Claude e contratto `capabilities:*`) unita (PR #80, `b4ad79f`). 5h.2 (inventario Codex, metodi ammessi, sonda senza chat, riga `init` di Claude) unita (PR #81, `59db811`). Per la 5h.7, installer NSIS x64, feed stabile e preferenza in Settings (ADR 0020).
 
 **Fase 4 — Prima versione usabile**: ✅ completata il 2026-11-18 (PR #35, #40, #42, #44, #47). Sintesi in `STORIA.md`, voce "Chiusura Fase 4"; il brief `FASE_4.md` è archiviato lì. Sotto-fasi: 4.0 (canale push, da `CORSIE.md`), 4.1 (bridge e sessione), 4.2 (workspace e terminale) e 4.3 (chat e permessi).
 
@@ -98,7 +98,7 @@ Dal 2026-11-17 il lavoro va su due corsie parallele, Claude e Codex (ripartizion
 
 ### Corsia Codex
 
-- **5h.7 (2026-11-27):** updater Windows su `codex/5h7-auto-update`. Handoff e revisione nel punto di ripresa della corsia Claude.
+- **5h.7 (2026-11-30):** corretti i rilievi Claude sulla PR #83. L’installer NSIS attende la chiusura delle sessioni e il salvataggio della cronologia prima del riavvio esplicito. Il workflow verifica tag e commit, e riprende una bozza con l’input `tag`. ADR 0020. Restano la CI sull’ultimo commit, il merge e il primo aggiornamento da GitHub Releases.
 
 - **Prossima priorità:** 5f, Codex in Vernier, poi 5g, uso simultaneo con Claude Code prima della Fase 6. La 5e+ è unita su `main` (PR #68 e #70, ADR 0016). La corsia Codex prepara fixture e verifiche e collega UI e normalizzatore dopo la consegna dei contratti su `main`. Il [collaudo 5g](PIANO.md#criteri-di-accettazione-per-le-sessioni-simultanee) richiede una prova parallela reale su Windows e una revisione Impeccable in Electron.
 - **Dopo la 5g (Fase 6):** pannelli Docker (sola lettura di default), porte locali e GPU/Ollama con stati vuoti corretti, a partire dall'inventario della 5d (ADR 0014). Goal in `PIANO.md`, modello ed effort in `CORSIE.md`. Prima riallineare il worktree a `main`.

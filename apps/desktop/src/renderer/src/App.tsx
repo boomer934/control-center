@@ -709,10 +709,13 @@ function AppShell({
         update={update}
         openUpdateSettings={() => go('settings')}
         restartToUpdate={() => {
-          void window.api.app.restartToUpdate().catch(() => {
+          const showRestartFailure = () => {
             setUpdateNotice('Could not restart to update. Try again.');
             go('settings');
-          });
+          };
+          void window.api.app.restartToUpdate().then(({ restarting }) => {
+            if (!restarting) showRestartFailure();
+          }, showRestartFailure);
         }}
       />
       <CommandPalette

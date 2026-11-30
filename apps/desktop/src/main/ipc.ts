@@ -178,6 +178,7 @@ export function registerIpc(
         ? autoUpdater
         : undefined,
     dataDir: app.getPath('userData'),
+    prepareForInstall: closeAgentSessions,
     changed: (status) => emit(contract.app.updateStatus, status),
     failed: () => errors.logger.warn('updater', 'update-operation-failed'),
   });
@@ -428,7 +429,8 @@ export function registerIpc(
       const owner = windowOwner(senderId);
       if (!owner) return 'workspace-unavailable';
       const cwd = await (await getWorkspaces()).activeRootFor(request.workspaceId);
-      if (!cwd || owners.get(senderId) !== owner) return 'workspace-unavailable';
+      if (!cwd || owners.get(senderId) !== owner || updates.getStatus().phase === 'installing')
+        return 'workspace-unavailable';
       return claudeSessions.start(senderId, request, cwd, (update) =>
         owner.emit(contract.claude.updated, update),
       );
@@ -466,7 +468,8 @@ export function registerIpc(
       const owner = windowOwner(senderId);
       if (!owner) return 'workspace-unavailable';
       const cwd = await (await getWorkspaces()).activeRootFor(request.workspaceId);
-      if (!cwd || owners.get(senderId) !== owner) return 'workspace-unavailable';
+      if (!cwd || owners.get(senderId) !== owner || updates.getStatus().phase === 'installing')
+        return 'workspace-unavailable';
       return codexSessions.start(senderId, request, cwd, (update) =>
         owner.emit(contract.codex.updated, update),
       );
@@ -603,6 +606,14 @@ export function registerIpc(
   const stopErrors = errors.store.onChange(errorsChanged.trigger);
   updates.start();
 
+  // Await both providers even if one fails. The update IPC stays available to report failures.
+  async function closeAgentSessions(): Promise<void> {
+    const results = await Promise.allSettled([claudeSessions.closeAll(), codexSessions.closeAll()]);
+    for (const result of results) {
+      if (result.status === 'rejected') throw result.reason;
+    }
+  }
+
   return () => {
     updates.dispose();
     claudeSessions.terminateAll();
@@ -614,8 +625,7 @@ export function registerIpc(
     capabilityChanged.cancel();
     disposeHandlers();
     return Promise.all([
-      claudeSessions.closeAll(),
-      codexSessions.closeAll(),
+      closeAgentSessions(),
       claudeDiscovery.close(),
       codexDiscovery.close(),
     ]).then(() => undefined);

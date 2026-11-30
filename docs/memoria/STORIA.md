@@ -8,7 +8,7 @@ Diario delle sessioni, con la voce più recente in alto. Ogni voce: cosa è stat
 
 - **Fatto.** Rebase dopo la #81. La sonda usa gli schemi Zod del pacchetto per dati, snapshot e versioni. I test coprono i dati inclusi nell’app, l’ordine dei passi, le CLI con launcher JavaScript, i fallimenti e l’isolamento delle credenziali.
 - **Decisioni.** Una pulizia fallita aggiunge `cleanup: failed` senza alterare l’esito della sonda. Su Windows, timeout e limite di output terminano l’albero dei processi con `taskkill /T /F`.
-- **Problemi.** Risolti due conflitti nella memoria di progetto conservando le voci delle due fasi. Sonda reale compatibile con Claude Code 2.1.322 e 2.1.326 e Codex 0.171.0-alpha.13.2. Il test Windows conferma la terminazione del processo avviato da un launcher JavaScript. `pnpm verify` verde (616 test passati, 5 saltati).
+- **Problemi.** Risolti due conflitti nella memoria di progetto conservando le voci delle due fasi. Sonda reale compatibile con Claude Code 2.1.322 e 2.1.326 e Codex 0.171.0-alpha.13.2. Il test Windows conferma la terminazione del processo avviato da un launcher JavaScript. `pnpm verify` verde (616 test passati, 5 saltati). Corretto il test Electron che attendeva la prima notifica dell’inventario: ora attende che Claude sia pronto, anche quando Codex pubblica una revisione per primo.
 
 ## 2026-11-27 — Sonda di compatibilità delle CLI (5h.4)
 

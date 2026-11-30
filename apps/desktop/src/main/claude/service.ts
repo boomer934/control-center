@@ -3,7 +3,7 @@
 import type { ErrorInput } from '@control-center/app-log';
 import type { AgentConfig, AgentModel, GitCheckpoint } from '@control-center/ipc-contract';
 import { MAX_CLAUDE_SESSIONS, type ClaudeStartResult } from '@control-center/ipc-contract/claude';
-import { createAgentService, type AgentSession } from '../agents/service';
+import { createAgentService, type AgentServiceDeps, type AgentSession } from '../agents/service';
 import type { Program } from './cli';
 import { claudeCatalog, readClaudeDefaults } from './models';
 import { openClaudeSession, type ClaudeSessionOptions } from './session';
@@ -30,6 +30,8 @@ export interface ClaudeServiceDeps {
     active: () => boolean,
     create: boolean,
   ) => Promise<GitCheckpoint | null>;
+  worktree?: AgentServiceDeps<Program>['worktree'];
+  verifyRoot?: AgentServiceDeps<Program>['verifyRoot'];
 }
 
 const NO_CONFIG: AgentConfig = { model: null, effort: null };
@@ -61,6 +63,8 @@ export function createClaudeService(deps: ClaudeServiceDeps) {
     maxSessions: MAX_CLAUDE_SESSIONS,
     env: deps.env,
     prepareTurn: deps.prepareTurn,
+    worktree: deps.worktree,
+    verifyRoot: deps.verifyRoot,
     beforeFirstStart: cleaned,
     program: async () => {
       const found = await deps.programs();

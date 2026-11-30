@@ -12,7 +12,7 @@ import {
 export type ReplayRecord =
   | { kind: 'events'; events: readonly AgentEvent[] }
   | { kind: 'checkpoint'; checkpoint: GitCheckpoint }
-  | { kind: 'prompt' | 'checkpoint-warning' };
+  | { kind: 'prompt' | 'checkpoint-warning' | 'worktree' };
 
 type TimedEvent = { at: number; event: AgentEvent };
 

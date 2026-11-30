@@ -3,7 +3,7 @@
 import type { ErrorInput } from '@control-center/app-log';
 import type { GitCheckpoint } from '@control-center/ipc-contract';
 import { MAX_CODEX_SESSIONS, type CodexStartResult } from '@control-center/ipc-contract/codex';
-import { createAgentService } from '../agents/service';
+import { createAgentService, type AgentServiceDeps } from '../agents/service';
 import type { Program } from '../claude/cli';
 import { resolveCodex } from './cli';
 import { acceptsCodexConfig } from './models';
@@ -25,6 +25,8 @@ export interface CodexServiceDeps {
     active: () => boolean,
     create: boolean,
   ) => Promise<GitCheckpoint | null>;
+  worktree?: AgentServiceDeps<Program>['worktree'];
+  verifyRoot?: AgentServiceDeps<Program>['verifyRoot'];
 }
 
 export function createCodexService(deps: CodexServiceDeps) {
@@ -36,6 +38,8 @@ export function createCodexService(deps: CodexServiceDeps) {
     maxSessions: MAX_CODEX_SESSIONS,
     env: deps.env,
     prepareTurn: deps.prepareTurn,
+    worktree: deps.worktree,
+    verifyRoot: deps.verifyRoot,
     program: deps.program ?? (() => resolveCodex(deps.env)),
     // The catalog comes from the session's own server (`model/list`) once it is open.
     catalog: async () => ({

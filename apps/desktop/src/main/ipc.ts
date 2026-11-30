@@ -23,6 +23,7 @@ import {
   type Emit,
   type EventReceiver,
 } from '@control-center/ipc-contract/main';
+import { worktreeKey } from './agents/worktree';
 import { createCapabilityService } from './capabilities/service';
 import { resolveClaude, resolveHookNode } from './claude/cli';
 import { createClaudeDiscovery } from './claude/discovery';
@@ -43,7 +44,7 @@ import { createTerminalService } from './terminal/service';
 import { resolveShell } from './terminal/shells';
 import { createUpdateService } from './updates/service';
 import { openInEditor } from './workspace/editor';
-import { resolveWorkspaceFile } from './workspace/paths';
+import { resolveWorkspaceFile, resolveWorkspaceRoot } from './workspace/paths';
 import { createWorkspaceService } from './workspace/service';
 import { readSourceLocation } from './workspace/source';
 
@@ -217,18 +218,26 @@ export function registerIpc(
     capabilities: capabilityService,
     clientVersion: app.getVersion(),
   });
+  /**
+   * The checkpoint before a turn (4b). Since 5g.1 the session's own root is checked, not the active
+   * workspace: it must still resolve to the same canonical folder (ADR 0021).
+   */
+  const checkpointTurn = async (
+    root: string,
+    workspaceId: string,
+    active: () => boolean,
+    create: boolean,
+  ) => {
+    const current = await resolveWorkspaceRoot(root).catch(() => null);
+    if (root !== current) failGit('workspace-unavailable');
+    return gitService.checkpoint(root, workspaceId, active, create);
+  };
   const claudeSessions = createClaudeService({
     dataDir: app.getPath('userData'),
     report: errors.report,
     models: () => claudeDiscovery.models(),
     onCapabilities: (read) => void capabilityService.record('claude', { ...read, additive: true }),
-    prepareTurn: async (root, workspaceId, active, create) => {
-      const current = await getWorkspaces()
-        .then((workspaces) => workspaces.activeRootFor(workspaceId))
-        .catch(() => failGit('workspace-unavailable'));
-      if (root !== current) failGit('workspace-unavailable');
-      return gitService.checkpoint(root, workspaceId, active, create);
-    },
+    prepareTurn: checkpointTurn,
     programs: async () => {
       const claude = resolveClaude();
       const node = await resolveHookNode();
@@ -259,17 +268,11 @@ export function registerIpc(
       return resolveCodex();
     },
     onCapabilitiesChanged: () => codexDiscovery.invalidate(),
-    prepareTurn: async (root, workspaceId, active, create) => {
-      const current = await getWorkspaces()
-        .then((workspaces) => workspaces.activeRootFor(workspaceId))
-        .catch(() => failGit('workspace-unavailable'));
-      if (root !== current) failGit('workspace-unavailable');
-      return gitService.checkpoint(root, workspaceId, active, create);
-    },
+    prepareTurn: checkpointTurn,
   });
-  /** A turn of either provider, or a checkpoint being taken, keeps the workspace busy. */
-  const agentsBusy = (workspaceId: string) =>
-    claudeSessions.isWorkspaceBusy(workspaceId) || codexSessions.isWorkspaceBusy(workspaceId);
+  /** A turn of either provider, or a checkpoint being taken, keeps the worktree busy (5g.1). */
+  const agentsBusy = (key: string) =>
+    claudeSessions.isWorktreeBusy(key) || codexSessions.isWorktreeBusy(key);
   const owners = new Map<number, { emit: Emit; controller: AbortController; close(): void }>();
   let workspaceService: ReturnType<typeof createWorkspaceService> | undefined;
   let choosingFolder = false;
@@ -435,16 +438,9 @@ export function registerIpc(
         owner.emit(contract.claude.updated, update),
       );
     },
-    send: async ({ id, text }, { senderId }) =>
-      claudeSessions.send(
-        senderId,
-        id,
-        text,
-        (await getWorkspaces()).isActive,
-        codexSessions.isWorkspaceBusy,
-      ),
-    respond: async (request, { senderId }) =>
-      claudeSessions.respond(senderId, request, (await getWorkspaces()).isActive),
+    send: ({ id, text }, { senderId }) =>
+      claudeSessions.send(senderId, id, text, codexSessions.isWorktreeBusy),
+    respond: (request, { senderId }) => claudeSessions.respond(senderId, request),
     configure: (request, { senderId }) => claudeSessions.configure(senderId, request),
     listHistory: async ({ workspaceId }, { senderId }) => {
       const workspaces = await getWorkspaces();
@@ -474,16 +470,9 @@ export function registerIpc(
         owner.emit(contract.codex.updated, update),
       );
     },
-    send: async ({ id, text }, { senderId }) =>
-      codexSessions.send(
-        senderId,
-        id,
-        text,
-        (await getWorkspaces()).isActive,
-        claudeSessions.isWorkspaceBusy,
-      ),
-    respond: async (request, { senderId }) =>
-      codexSessions.respond(senderId, request, (await getWorkspaces()).isActive),
+    send: ({ id, text }, { senderId }) =>
+      codexSessions.send(senderId, id, text, claudeSessions.isWorktreeBusy),
+    respond: (request, { senderId }) => codexSessions.respond(senderId, request),
     configure: (request, { senderId }) => codexSessions.configure(senderId, request),
     listHistory: async ({ workspaceId }, { senderId }) => {
       const workspaces = await getWorkspaces();
@@ -514,7 +503,7 @@ export function registerIpc(
           workspaceId,
           owner: senderId,
           active,
-          busy: () => agentsBusy(workspaceId),
+          busy: () => agentsBusy(worktreeKey(root)),
         }
       : null;
   }

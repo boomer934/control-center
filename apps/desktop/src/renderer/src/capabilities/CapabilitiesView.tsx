@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import {
   CapabilityAgentSchema,
   CapabilityKindSchema,
@@ -115,6 +115,7 @@ export function CapabilitiesView({ list, failed, onRetry, onMarkSeen }: Capabili
   const [kindFilter, setKindFilter] = useState('');
   const [marking, setMarking] = useState(false);
   const [message, setMessage] = useState('');
+  const newsHeading = useRef<HTMLHeadingElement>(null);
   const needle = query.trim().toLowerCase();
 
   const { news, groups } = useMemo(() => {
@@ -143,12 +144,20 @@ export function CapabilitiesView({ list, failed, onRetry, onMarkSeen }: Capabili
     return { news, groups };
   }, [list, agentFilter, kindFilter, needle]);
 
-  async function markSeen() {
+  async function markSeen(button: HTMLButtonElement) {
     if (!list || marking) return;
+    const restoreFocus = document.activeElement === button;
     setMarking(true);
     setMessage('');
     try {
       const result = await onMarkSeen(list.revision);
+      if (
+        result !== 'stale' &&
+        restoreFocus &&
+        (document.activeElement === button || document.activeElement === document.body)
+      ) {
+        newsHeading.current?.focus();
+      }
       setMessage(
         result === 'stale'
           ? 'The catalog changed. Review the latest news and try again.'
@@ -187,9 +196,15 @@ export function CapabilitiesView({ list, failed, onRetry, onMarkSeen }: Capabili
         <>
           <section className="cap-section" aria-labelledby="cap-news">
             <header className="cap-section-heading">
-              <h2 id="cap-news">What's new</h2>
+              <h2 id="cap-news" ref={newsHeading} tabIndex={-1}>
+                What's new
+              </h2>
               {news.size > 0 && (
-                <Button variant="primary" disabled={marking} onClick={() => void markSeen()}>
+                <Button
+                  variant="primary"
+                  disabled={marking}
+                  onClick={(event) => void markSeen(event.currentTarget)}
+                >
                   <Icon name="check" /> Mark as seen
                 </Button>
               )}

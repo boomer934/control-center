@@ -61,10 +61,17 @@ export function useCapabilities() {
     return result;
   };
 
+  const clearVersionChanges = useCallback(() => {
+    setInventory((previous) => {
+      if (previous.versionChanges.length === 0) return previous;
+      return { ...previous, versionChanges: [] };
+    });
+  }, []);
+
   return {
     ...inventory,
     refresh,
     markSeen,
-    clearVersionChanges: () => setInventory((previous) => ({ ...previous, versionChanges: [] })),
+    clearVersionChanges,
   };
 }

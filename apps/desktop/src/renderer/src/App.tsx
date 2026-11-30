@@ -306,12 +306,16 @@ function AppShell({
   const [helpOpen, setHelpOpen] = useState(false);
   const errors = useErrorList();
   const capabilities = useCapabilities();
+  const { clearVersionChanges } = capabilities;
   const capabilityNews =
     capabilities.list?.entries.filter((entry) => entry.status !== 'seen').length ?? 0;
   const cliUpdates = capabilities.versionChanges.map(({ agent, version }) => ({
     name: CAPABILITY_AGENTS[agent],
     version,
   }));
+  useEffect(() => {
+    if (route === 'capabilities' && cliUpdates.length > 0) clearVersionChanges();
+  }, [route, cliUpdates.length, clearVersionChanges]);
   const theme = useTheme();
   const total = errors.groups.reduce((n, g) => n + g.count, 0);
   const [update, setUpdate] = useState<AppUpdateStatus | null>(null);
@@ -721,8 +725,7 @@ function AppShell({
         </Group>
       </div>
       <StatusBar
-        cliUpdates={cliUpdates}
-        onOpenCapabilities={capabilities.clearVersionChanges}
+        cliUpdates={route === 'capabilities' ? [] : cliUpdates}
         errorCount={total}
         problemsOpen={bottomOpen && bottomDock === 'problems'}
         onToggleProblems={toggleProblems}

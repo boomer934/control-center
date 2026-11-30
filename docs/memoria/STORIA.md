@@ -4,8 +4,8 @@
 
 - **Fatto.** Vista `#/capabilities` con scorciatoia, palette, badge, inventario filtrabile, marcatura delle novità per revisione e avviso di cambio versione nella barra di stato. Ribasata dopo il ridisegno del frontend e l'arrivo degli aggiornamenti dell'app.
 - **Decisioni.** La vista usa il contratto `capabilities:*` e i testi riportati dalle CLI. Il testo della versione usa il token tipografico medio per migliorare la leggibilità.
-- **Verifica.** 11 E2E Electron delle suite capacità, Claude e Codex, incluse voci nuove, modificate e rimosse senza chat. Sonde delle due CLI reali riuscite. Impeccable senza rilievi a 960×600 nei due temi.
-- **Resta.** Revisione Claude, CI Windows e merge della vista. Il workflow 5h.6 è su `main` dalla PR #84; il collaudo su GitHub richiede il secret `COMPAT_BOT_TOKEN`.
+- **Verifica.** E2E Electron delle suite capacità, Claude e Codex, incluse voci nuove, modificate e rimosse senza chat. La revisione Claude ha portato a due correzioni coperte da E2E: focus dopo «Mark as seen» e chiusura dell’avviso di versione anche aprendo la vista da tastiera. Sonde delle due CLI reali riuscite. Impeccable senza rilievi a 960×600 nei due temi.
+- **Resta.** CI Windows e merge della vista. Il workflow 5h.6 è su `main` dalla PR #84; il collaudo su GitHub richiede il secret `COMPAT_BOT_TOKEN`.
 
 ## 2026-11-30 — Revisione Claude dell’updater Windows (PR #83)
 

@@ -144,7 +144,10 @@ test('shows news and empty states, filters inventory, and persists mark as seen'
   await search.fill('something missing');
   await expect(inventory.getByText('No capabilities match these filters.')).toBeVisible();
 
-  await news.getByRole('button', { name: 'Mark as seen' }).click();
+  const markSeen = news.getByRole('button', { name: 'Mark as seen' });
+  await markSeen.focus();
+  await page.keyboard.press('Enter');
+  await expect(news.getByRole('heading', { name: "What's new" })).toBeFocused();
   await expect(news.getByText(/You're up to date/)).toBeVisible();
   await expect(link).toHaveAccessibleName('News & capabilities');
   await page.reload();
@@ -167,5 +170,16 @@ test('shows a status link when the installed CLI reports a different version', a
   await expect(
     page.getByRole('region', { name: "What's new" }).getByText('0.172.0', { exact: true }),
   ).toBeVisible();
+  await expect(notice).toHaveCount(0);
+});
+
+test('clears the version notice when opening capabilities with the keyboard', async () => {
+  const page = await start('0.172.0');
+  const notice = page.getByTestId('status-bar').getByRole('link', { name: /Codex CLI updated/ });
+  await expect(notice).toBeVisible();
+  await page.keyboard.press('Control+8');
+  await expect(page).toHaveURL(/#\/capabilities$/);
+  await page.keyboard.press('Control+1');
+  await expect(page).toHaveURL(/#\/live$/);
   await expect(notice).toHaveCount(0);
 });

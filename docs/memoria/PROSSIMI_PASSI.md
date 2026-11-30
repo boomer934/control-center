@@ -23,7 +23,7 @@ Prima di chiudere la 5g, eseguire i [criteri di accettazione](PIANO.md#criteri-d
 1. **[Codex] (F6, dopo la 5g)** Infrastruttura: pannelli Docker (sola lettura di default), porte locali e GPU/Ollama, con stati vuoti corretti quando Docker, GPU o Ollama mancano; test di integrazione con servizi simulati. Parte dall'inventario in sola lettura della 5d (ADR 0014). Comprende i log dei container Docker nello stesso scanner del terminale (`createTerminalErrorScanner`, origine `docker`) e i dev server rilevati dalle porte oltre che dai banner. Revisione: Claude `/code-review high` su socket Docker e processi. Prima: riallineare il worktree `control-center-codex` a `main`.
 2. **[Claude]** Riprendere `feat/revisione-frontend` (orchestratore, icone dei file, dock della sessione): verificare che esista sul computer dell'utente e aprire la PR.
 
-8. **[Claude] (revisione frontend)** Revisione del frontend (ADR 0019): commit e PR da `feat/revisione-frontend`, baseline visive di mappa e componenti dall'artifact della CI, verifica del budget dei 60 fps sul runner.
+3. **[Claude] (revisione frontend)** Revisione del frontend (ADR 0019): commit e PR da `feat/revisione-frontend`, baseline visive di mappa e componenti dall'artifact della CI, verifica del budget dei 60 fps sul runner.
 
 ## Dopo
 

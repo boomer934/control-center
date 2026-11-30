@@ -35,7 +35,7 @@ import { useShortcuts } from '../keys/useShortcuts';
 import { useTheme } from '../theme/ThemeProvider';
 import { Glyph, Icon } from '../ui/icons';
 import { Kbd, Sigil } from '../ui/primitives';
-import type { AgentPresence, MapState, ResolveFile } from './activity';
+import type { MapState, ResolveFile } from './activity';
 import { FileIconSprite } from './fileIcons';
 import type { Box, MapLayout } from './layout';
 import type { MapInspection } from './LiveInspection';
@@ -58,7 +58,13 @@ import { useAgents, useStoreRevision, useTemps, type MapStore } from './store';
 import { resolveErrorPath } from './resolve';
 import { useMapActivity, type EventRecord } from './useMapActivity';
 import { useMapLayout } from './useMapLayout';
-import { buildVisibleMap, neighborsOf, parentOf, type ProjectIndex, type VisibleMap } from './visible';
+import {
+  buildVisibleMap,
+  neighborsOf,
+  parentOf,
+  type ProjectIndex,
+  type VisibleMap,
+} from './visible';
 
 /** A patch for the diff preview, or why there is none. */
 export type DiffPreview =

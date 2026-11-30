@@ -1,5 +1,11 @@
 # Storia del progetto
 
+## 2026-11-30 — Collaudo di Compat watch su GitHub (5h.6)
+
+- **Fatto.** Dopo il merge della #89 e la creazione del secret `COMPAT_BOT_TOKEN`, il `workflow_dispatch` 46455803688 su `main` è verde: `plan` 7 s, `probe` 1 min 17 s, `publish` 28 s. La [PR #91](https://github.com/boomer934/control-center/pull/91) cambia una sola riga di `compat.json` (Claude Code 2.1.332). Ha passato tutti i check obbligatori e si è unita da sola con squash (`4ad0a70`). Per Codex 0.172.0 è nata la [issue #90](https://github.com/boomer934/control-center/issues/90), con le etichette `compat` e `corsia:claude`.
+- **Decisioni.** Codex 0.172.0 non si aggiunge in automatico: il report cambia solo nelle feature, non nel protocollo, ma va controllato a mano. Controllo fatto: l'app non usa quelle feature. La PR #93 aggiunge la versione e porta a 0.172.0 la base `codex-protocol.json`, rigenerata dalla sonda: un esito `changed` accettato a mano richiede sempre anche la nuova base.
+- **Problemi.** PR e auto-merge risultano dell'utente, non di un bot, perché il token fine-grained agisce a suo nome. È accettabile per un progetto personale.
+
 ## 2026-11-30 — Correzione del job probe di Compat watch (5h.6)
 
 - **Problema.** Il run 46416241976 è fallito: il job Windows `probe` non installava le dipendenze, quindi `probe.mjs` non trovava `@control-center/agent-compat`. Il report vuoto veniva caricato comunque e il job `publish` falliva dopo con «Unexpected end of JSON input».

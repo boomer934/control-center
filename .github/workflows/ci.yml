@@ -23,6 +23,9 @@ jobs:
         with:
           node-version-file: .nvmrc
           cache: pnpm
+      # node-gyp builds packages/job-object: point it at the runner's toolchain (ADR 0022)
+      - name: Visual Studio environment for node-gyp
+        run: ./scripts/ci/vs-env.ps1
       - run: pnpm install --frozen-lockfile
       - run: pnpm format:check
       - run: pnpm typecheck

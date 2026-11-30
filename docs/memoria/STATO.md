@@ -1,6 +1,6 @@
 # Stato attuale
 
-_Ultimo aggiornamento 2026-11-30. Su `main`: 5h.2 (PR #81), 5h.4 (PR #82), 5h.7 (PR #83), 5h.6 (PR #84), 5h.3 (PR #85) e la revisione frontend (PR #86). In corso la consegna della 5h.5; la 5f.2 è nella PR #78. Fase 5 (5a–5e+) chiusa, sintesi in `STORIA.md`. La repo GitHub è pubblica dal 2026-11-27._
+_Ultimo aggiornamento 2026-11-30. Su `main`: 5h.1 (PR #80), 5h.2 (PR #81), 5h.4 (PR #82), 5h.7 (PR #83), 5h.6 (PR #84), 5h.3 (PR #85), la revisione frontend (PR #86) e la 5h.5 (PR #87). La 5f.2 è nella PR #78; poi 5g e Fase 6. Fase 5 (5a–5e+) chiusa, sintesi in `STORIA.md`. La repo GitHub è pubblica dal 2026-11-27._
 
 ## Fase
 
@@ -39,6 +39,8 @@ _Ultimo aggiornamento 2026-11-30. Su `main`: 5h.2 (PR #81), 5h.4 (PR #82), 5h.7 
 **Fase 6 — Infrastruttura**: da iniziare, corsia Codex (`CORSIE.md`).
 
 ## Branch
+
+Claude: `fix/pty-env-filter` (PR #88), creato da `main` (`45d0da2`) e lavorato nel worktree temporaneo `control-center-pty`; `feat/compat-watch`, `feat/revisione-frontend`, `feat/codex-capabilities` e `feat/capabilities-contract` sono uniti e si possono cancellare; resta da rimuovere `fix/hooks-bridge-hardening` (PR #76 unita). La chiusura della Fase 5 è sul branch della sessione cloud `claude/funny-archimedes-8ecsji`.
 
 Codex: worktree `control-center-5h5`, branch `feat/5h5-capabilities-view` ([PR #87](https://github.com/boomer934/control-center/pull/87)). I worktree 5h.3, 5h.4 e 5h.7 contengono branch già uniti tramite le PR #85, #82 e #83. Anche `feat/compat-watch` e `feat/revisione-frontend` sono su `main` (PR #84 e #86). Prima della Fase 6, riallineare il worktree `control-center-codex`.
 
@@ -99,7 +101,9 @@ Dal 2026-11-17 il lavoro va su due corsie parallele, Claude e Codex (ripartizion
 - **PR #81 unita (5h.2, `59db811`).**
 - **Revisione Claude della PR #82 (5h.4, 2026-11-30):** codice da unire senza correzioni. `compat.json` validato con zod, sonda con ambiente isolato, `--ignore-scripts` e report senza l'output delle CLI. Due note: la PR è in conflitto con `main` in `PROSSIMI_PASSI.md` e `STORIA.md` (ribase della corsia Codex); `compat.json` entra nel bundle del main, quindi una versione aggiunta dal bot arriva agli utenti con la release successiva.
 - **5h.6 fatta (2026-11-30, `feat/compat-watch`):** `.github/workflows/compat-watch.yml` (cron giornaliero e `workflow_dispatch`, job `plan`/`probe`/`publish`, azioni fissate a SHA); `scripts/compat/watch.mjs` con test; guardia dei branch `compat/` nel job obbligatorio "Project memory updated"; scope `compat` in commitlint; `SICUREZZA.md` e `FASE_5h.md` aggiornati. Verificato: `pnpm verify` verde (604 test, 0 errori di lint); prova completa sui dati veri con il `probe.mjs` della #82: Claude Code 2.1.332 compatibile → PR di una riga su `compat.json` (formato identico a prettier); Codex 0.172.0 `changed` → issue. Il workflow non è ancora girato su GitHub.
-- **Ora (punto di ripresa):** PR #84 della 5h.6, con la #82 già su `main`. Dopo il merge l'utente deve creare il segreto `COMPAT_BOT_TOKEN` (token fine-grained solo per questa repo, Contents e Pull requests in lettura e scrittura) e attivare "Allow auto-merge"; poi un `workflow_dispatch` di prova.
+- **5h.6 unita (PR #84, `45d0da2`)** e revisione frontend unita (PR #86, `689b21d`, CI verde con test visivi e budget dei 60 fps sul runner).
+- **Fatto (F4.2, ambiente del pty, `fix/pty-env-filter`, 2026-11-30):** `terminal/env.ts` toglie dall'ambiente del terminale le variabili dell'app e del runtime (`ELECTRON_*`, `CHROME_CRASHPAD_PIPE_NAME`, `npm_*`, `CC_E2E_*`/`CC_REAL_*`, `VERNIER_*`); restano quelle dell'utente, token compresi, perché il terminale è la sua shell. Il main non scrive segreti in `process.env`. Verificato: `pnpm verify` verde (640 test, 0 errori di lint), E2E `workspace-terminal.spec` e `security.spec` verdi (23).
+- **Ora (punto di ripresa):** PR di `fix/pty-env-filter`. Per la 5h.6 l'utente deve creare il segreto `COMPAT_BOT_TOKEN` (token fine-grained solo per questa repo, Contents e Pull requests in lettura e scrittura) e attivare "Allow auto-merge"; poi un `workflow_dispatch` di prova.
 - **Fatto (revisione del frontend, ADR 0019, branch `feat/revisione-frontend`, rebase su `main` del 2026-11-30):**
   - orchestratore sopra la mappa con i rami verso i file toccati, nel colore scelto (token `--orch-*`, pulsante "Branches"), e satelliti per i subagenti;
   - icone per tipo di file (`--ft-*`), stati con fondo tinto, cartelle richiudibili una alla volta (intestazioni e nodi `dir`, opzione `collapsed`), "Fold all";

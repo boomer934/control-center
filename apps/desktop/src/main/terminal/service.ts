@@ -10,6 +10,7 @@ import {
 } from '@control-center/ipc-contract/terminal';
 import { coalesce } from '../ipc-events';
 import type { WorkspaceRoot } from '../workspace/paths';
+import { terminalEnv } from './env';
 import { createTerminalErrorScanner } from './errors';
 
 type Publish = (event: TerminalUpdate) => void;
@@ -21,7 +22,7 @@ interface TerminalSession {
   dispose(kill: boolean): void;
 }
 
-export function createTerminalService(startPty = spawn) {
+export function createTerminalService(startPty = spawn, baseEnv: NodeJS.ProcessEnv = process.env) {
   const sessions = new Map<string, TerminalSession>();
 
   function owned(owner: number | undefined, id: string): TerminalSession | undefined {
@@ -41,7 +42,13 @@ export function createTerminalService(startPty = spawn) {
     ): 'started' | 'limit' {
       const { id, workspaceId, cols, rows } = request;
       if (sessions.has(id) || sessions.size >= MAX_TERMINALS) return 'limit';
-      const pty = startPty(shell.file, shell.args, { cwd, cols, rows, useConpty: true });
+      const pty = startPty(shell.file, shell.args, {
+        cwd,
+        cols,
+        rows,
+        useConpty: true,
+        env: terminalEnv(baseEnv),
+      });
       let pending = '';
       let paused = false;
       const scanner = createTerminalErrorScanner(cwd, (errors, at) => {

@@ -426,9 +426,7 @@ test('runs a Claude session from the renderer and streams its AgentEvents', asyn
 });
 
 test('offers the models Claude Code lists and keeps its capabilities without a chat', async () => {
-  // Listing capabilities starts both probes without a chat. A Codex update can arrive first.
-  const before = await page.evaluate(() => window.api.capabilities.list());
-  expect(before.agents.find((agent) => agent.agent === 'claude')?.state).toBe('not-read');
+  // The shell starts both probes without a chat. A Codex update can arrive first.
   await expect
     .poll(
       () =>

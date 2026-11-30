@@ -1,8 +1,6 @@
 # Stato attuale
 
-_Ultimo aggiornamento 2026-11-30. Su `main`: 5h.2 (PR #81), 5h.4 (PR #82), 5h.7 (PR #83), 5h.3 (PR #85) e la revisione frontend (PR #86). La 5h.6 è nella PR #84; la 5f.2 nella PR #78. Fase 5 (5a–5e+) chiusa, sintesi in `STORIA.md`. La repo GitHub è pubblica dal 2026-11-27._
-_Ultimo aggiornamento 2026-11-30 (5h.1 unita su `main` con la PR #80, `b4ad79f`; 5h.2 unita con la PR #81). Fase 5 (5a–5e+) chiusa: tutte le sotto-fasi su `main`, sintesi in `STORIA.md`. La specifica documentale della 5f è su `main` (PR #67, `c33838b`). La repo GitHub è pubblica dal 2026-11-27. Seguono 5f.2 (Codex) e 5h (Claude), poi 5g e la Fase 6._
-_Ultimo aggiornamento 2026-11-30. La 5h.2 è su `main` (PR #81) e la 5h.4 pure (PR #82). La 5h.7 è nella PR #83 su `codex/5h7-auto-update`, con i rilievi Claude corretti. La 5f.2 è in PR #78. La Fase 5 (5a–5e+) è chiusa, con sintesi in `STORIA.md`. La repo GitHub è pubblica dal 2026-11-27._
+_Ultimo aggiornamento 2026-11-30. Su `main`: 5h.2 (PR #81), 5h.4 (PR #82), 5h.7 (PR #83), 5h.6 (PR #84), 5h.3 (PR #85) e la revisione frontend (PR #86). In corso la consegna della 5h.5; la 5f.2 è nella PR #78. Fase 5 (5a–5e+) chiusa, sintesi in `STORIA.md`. La repo GitHub è pubblica dal 2026-11-27._
 
 ## Fase
 
@@ -118,8 +116,8 @@ Dal 2026-11-17 il lavoro va su due corsie parallele, Claude e Codex (ripartizion
 
 ### Corsia Codex
 
-- **5h.3 (2026-11-30):** tre risposte ripulite del Codex App Server (`experimentalFeature/list`, `skills/list`, `mcpServerStatus/list`) servite da `fake-codex` sul branch `feat/5h3-codex-fixtures`. Fixture MCP catturata con home isolata e nessun server configurato. Restano revisione Claude e merge.
-- **Prossima priorità:** 5h.5 in un worktree dedicato, dopo la PR della 5h.3 e con la 5h.2 già su `main`. La 5h.4 (PR #82), la 5h.7 (PR #83) e la revisione frontend (PR #86) sono su `main`. Poi 5g e Fase 6.
+- **5h.3 (2026-11-30):** fixture ripulite di `experimentalFeature/list`, `skills/list` e `mcpServerStatus/list` servite da `fake-codex`, unite nella PR #85. La fixture MCP usa una home isolata senza server configurati.
+- **Punto di ripresa:** 5h.5 nel worktree `control-center-5h5`, ramo `feat/5h5-capabilities-view`, ribasato su `main`. Restano la revisione Claude, la CI Windows e il merge della vista. Il collaudo GitHub della 5h.6 attende il secret `COMPAT_BOT_TOKEN`.
 - **5h.7 (2026-11-30):** corretti i rilievi Claude sulla PR #83. L’installer NSIS attende la chiusura delle sessioni e il salvataggio della cronologia prima del riavvio esplicito. Il workflow verifica tag e commit, e riprende una bozza con l’input `tag`. ADR 0020. Restano la CI sull’ultimo commit, il merge e il primo aggiornamento da GitHub Releases.
 
 - **Fatto (2026-11-27, 5h.4):** `feat/5h4-compat-probe` parte da `main` con la 5h.1 unita. `compat.json` è la fonte delle versioni verificate e dei fallback Claude nell'app. `scripts/compat/probe.mjs` verifica le CLI npm senza login e produce un report JSON per il bot.
@@ -133,6 +131,8 @@ Dal 2026-11-17 il lavoro va su due corsie parallele, Claude e Codex (ripartizion
 - **Fatto (4b):** il pannello Git mostra branch, modifiche in staging e su disco, diff e commit recenti. Consente stage, unstage e commit. Il main salva il checkpoint prima del primo turno Claude in un workspace Git e la timeline apre il confronto e il ripristino di un file o di tutti i file. Branch, HEAD e stash restano invariati durante cattura e ripristino.
 - **Verificato (4b):** `pnpm verify` verde con 340 test passati e smoke test Claude reale saltato. Sette test di integrazione su repository Git temporanei e 54 E2E Electron funzionali, incluso il ripristino dalla timeline. Controllo del pannello e del dialogo in entrambi i temi a 960×600 e rilevatore Impeccable senza rilievi. I due test degli snapshot dei componenti restano alla CI Windows.
 - **Verificato (2026-11-19):** `pnpm verify` passato con 340 test e 8 E2E locali passati nelle suite Claude e terminale dopo le correzioni ai test Windows.
+
+- **5h.5 (2026-11-30):** «News & capabilities» mostra le voci aggiunte, modificate e rimosse senza una chat aperta. Badge, filtri, marcatura per revisione e avviso di cambio versione. La vista usa i testi disponibili nella CLI.
 
 ## Cosa funziona
 

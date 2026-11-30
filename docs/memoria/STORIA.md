@@ -1,5 +1,11 @@
 # Storia del progetto
 
+## 2026-11-30 — Chat Codex e configurazione per turno (5f.2)
+
+- **Fatto.** Integrato il dock ridisegnato della PR #86 nella [PR #78](https://github.com/boomer934/control-center/pull/78). La chat consente selezione del provider, approvazioni, Stop e ripresa dalla cronologia. Vista Live, ispettore e replay mostrano provider e configurazione registrata per turno.
+- **Decisioni.** L’avviso usa l’ultima misura di input disponibile e compare al cambio di modello. Piani e riepiloghi forniti dalla CLI usano `notification`. Le attività dei subagenti usano `agent.spawned` e `agent.finished`. Fixture sintetica per questi eventi e per la ricerca web.
+- **Problemi e verifiche.** Corretto il taglio del pulsante Send e del titolo del dock a 960×600. Impeccable senza rilievi e controllo visivo nei due temi a 960×600 e 1440×900. `pnpm verify` con 646 test passati e 5 saltati. 40 E2E mirati passati su Windows, incluso streaming, Stop e ripresa con Codex CLI 0.171.0-alpha.13.2. Restano CI e merge della PR #78.
+
 ## 2026-11-30 — Correzione del job probe di Compat watch (5h.6)
 
 - **Problema.** Il run 46416241976 è fallito: il job Windows `probe` non installava le dipendenze, quindi `probe.mjs` non trovava `@control-center/agent-compat`. Il report vuoto veniva caricato comunque e il job `publish` falliva dopo con «Unexpected end of JSON input».

@@ -13,7 +13,7 @@ interface StatusBarProps {
   density: Density;
   onCycleTheme(): void;
   workspace: WorkspaceDto | null;
-  sessionOpen: boolean;
+  sessionName?: string;
   waiting: boolean;
   onShowSession(): void;
   update: AppUpdateStatus | null;
@@ -33,7 +33,7 @@ export function StatusBar({
   density,
   onCycleTheme,
   workspace,
-  sessionOpen,
+  sessionName,
   waiting,
   onShowSession,
   update,
@@ -54,7 +54,7 @@ export function StatusBar({
           {workspace.name}
         </span>
       )}
-      <span>{sessionOpen ? 'Claude session' : 'No session'}</span>
+      <span>{sessionName ? `${sessionName} session` : 'No session'}</span>
       <span className={errorCount > 0 ? 'err' : undefined}>
         <button
           type="button"

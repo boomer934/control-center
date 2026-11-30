@@ -9,6 +9,7 @@
 //   (none)       a command that reads `notes.txt`, a patch that edits `src/app.ts`, an answer
 //   [approve]    the command asks for approval first (decline → the command is declined)
 //   [patch]      the patch asks for approval first
+//   [activity]   includes the plan, summary, subagent and search notifications from a fixture
 //   [hang]       starts answering, then waits for `turn/interrupt`
 //   [deaf]       like [hang], but never honours `turn/interrupt`
 //   [network]    with [approve]: the approval names a network host
@@ -123,6 +124,16 @@ async function playTurn(turnId, text) {
     threadId,
     turn: { id: turnId, items: [], status: 'inProgress', error: null },
   });
+  if (text.includes('[activity]')) {
+    const activity = readFileSync(
+      new URL('../sanitized/codex-turn-activity.synthetic.jsonl', import.meta.url),
+      'utf8',
+    );
+    for (const line of activity.trim().split('\n')) {
+      const { method, params } = JSON.parse(line);
+      notify(method, { ...params, threadId, turnId });
+    }
+  }
   const user = {
     type: 'userMessage',
     id: randomUUID(),

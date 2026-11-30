@@ -1,0 +1,6 @@
+{"method":"turn/plan/updated","params":{"explanation":"Check the project notes","plan":[{"step":"Inspect notes","status":"inProgress"},{"step":"Record findings","status":"pending"}]}}
+{"method":"item/completed","params":{"item":{"id":"reasoning-1","type":"reasoning","summary":["Compare the notes with the sample output."],"content":[]}}}
+{"method":"item/completed","params":{"item":{"id":"spawn-1","type":"collabAgentToolCall","tool":"spawnAgent","status":"completed","senderThreadId":"turn-parent","receiverThreadIds":["child-1"],"agentsStates":{"child-1":{"status":"running"}}}}}
+{"method":"item/completed","params":{"item":{"id":"wait-1","type":"collabAgentToolCall","tool":"wait","status":"completed","senderThreadId":"turn-parent","receiverThreadIds":["child-1"],"agentsStates":{"child-1":{"status":"completed"}}}}}
+{"method":"item/started","params":{"item":{"id":"search-1","type":"webSearch","query":"Sample reference"}}}
+{"method":"item/completed","params":{"item":{"id":"search-1","type":"webSearch","query":"Sample reference","action":{"type":"search","queries":["Sample reference","Sample API guide"]}}}}

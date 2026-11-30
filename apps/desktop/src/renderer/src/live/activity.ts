@@ -283,13 +283,19 @@ export class MapActivity {
     this.revision++;
   }
 
-  private agent(id: AgentId, at: number): AgentRecord {
+  private agent(id: AgentId, at: number, provider: AgentEvent['provider']): AgentRecord {
     let agent = this.agents.get(id);
     if (!agent) {
       const kind: AgentKind = id === 'main' ? 'claude' : id.startsWith('ollama:') ? 'local' : 'sub';
       const name =
-        id === 'main' ? 'Claude' : kind === 'local' ? id.slice('ollama:'.length) : 'Subagent';
-      const code = agentCode(id === 'main' ? 'CL' : name, this.codes);
+        id === 'main'
+          ? provider === 'codex'
+            ? 'Codex'
+            : 'Claude'
+          : kind === 'local'
+            ? id.slice('ollama:'.length)
+            : 'Subagent';
+      const code = agentCode(id === 'main' && provider !== 'codex' ? 'CL' : name, this.codes);
       this.codes.add(code);
       agent = {
         id,
@@ -344,7 +350,7 @@ export class MapActivity {
       return;
     }
     this.lastTime = Math.max(this.lastTime, at);
-    const agent = this.agent(event.agentId, at);
+    const agent = this.agent(event.agentId, at, event.provider);
     switch (event.type) {
       case 'tool.called': {
         if (this.ops.has(event.toolUseId)) return;
@@ -451,7 +457,7 @@ export class MapActivity {
       case 'session.started':
       case 'session.configChanged':
         if (event.type === 'session.started') this.resume(agent, at);
-        if (event.provider === 'claude')
+        if (event.provider === 'claude' || event.provider === 'codex')
           agent.configurations.push({ at, model: event.model, effort: event.effort });
         return;
       case 'session.ended':

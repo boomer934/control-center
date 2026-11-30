@@ -1,7 +1,7 @@
 import { SCHEMA_VERSION, type AgentEvent } from '@control-center/event-schema';
 import type { AgentCatalog } from '@control-center/ipc-contract';
 import { expect, it } from 'vitest';
-import { claudeTurn, modelWarning } from './claudeConfig';
+import { latestTurn, modelWarning } from './agentConfig';
 
 const base = {
   schemaVersion: SCHEMA_VERSION,
@@ -31,18 +31,21 @@ const usage = {
 } as const satisfies AgentEvent;
 
 it('estimates the context from the most recent main message and recognizes CLI aliases', () => {
-  const turn = claudeTurn([
-    {
-      kind: 'events',
-      events: [
-        started,
-        { ...usage, inputTokens: 10 },
-        usage,
-        { ...usage, agentId: 'sub:test', inputTokens: 9000 },
-        { ...usage, scope: 'session', inputTokens: 9000 },
-      ],
-    },
-  ]);
+  const turn = latestTurn(
+    [
+      {
+        kind: 'events',
+        events: [
+          started,
+          { ...usage, inputTokens: 10 },
+          usage,
+          { ...usage, agentId: 'sub:test', inputTokens: 9000 },
+          { ...usage, scope: 'session', inputTokens: 9000 },
+        ],
+      },
+    ],
+    'claude',
+  );
   expect(modelWarning(turn, catalog)).toBeUndefined();
   expect(modelWarning(turn, { ...catalog, current: { model: 'opus', effort: null } })).toEqual({
     contextTokens: 1300,
@@ -54,7 +57,10 @@ it('estimates the context from the most recent main message and recognizes CLI a
 });
 
 it('warns about an unconfirmed model change when the last turn did not report its model', () => {
-  const turn = claudeTurn([{ kind: 'events', events: [{ ...started, model: undefined }] }]);
+  const turn = latestTurn(
+    [{ kind: 'events', events: [{ ...started, model: undefined }] }],
+    'claude',
+  );
   expect(
     modelWarning(turn, { ...catalog, current: { model: null, effort: 'high' } }),
   ).toBeUndefined();
@@ -63,14 +69,17 @@ it('warns about an unconfirmed model change when the last turn did not report it
 });
 
 it('treats switching from a pinned version to its family alias as a possible model change', () => {
-  const turn = claudeTurn([
-    {
-      kind: 'events',
-      events: [
-        { ...base, type: 'session.configChanged', by: 'user', model: 'claude-sonnet-4-6' },
-        { ...started, model: 'claude-sonnet-4-6' },
-      ],
-    },
-  ]);
+  const turn = latestTurn(
+    [
+      {
+        kind: 'events',
+        events: [
+          { ...base, type: 'session.configChanged', by: 'user', model: 'claude-sonnet-4-6' },
+          { ...started, model: 'claude-sonnet-4-6' },
+        ],
+      },
+    ],
+    'claude',
+  );
   expect(modelWarning(turn, catalog)).toMatchObject({ uncertain: true });
 });

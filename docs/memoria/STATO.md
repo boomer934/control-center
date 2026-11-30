@@ -120,8 +120,10 @@ Dal 2026-11-17 il lavoro va su due corsie parallele, Claude e Codex (ripartizion
 
 ### Corsia Codex
 
+- **Punto di ripresa (2026-11-30, 5f.2):** [PR #78](https://github.com/boomer934/control-center/pull/78), branch remoto `feat/5f2-model-effort-ui`, integrato nel worktree `control-center-codex` su `codex/5f2-integration`. Il dock Session della PR #86 gestisce chat, Stop, approvazioni e ripresa di Codex. Modello ed effort per turno sono disponibili per entrambi i provider e compaiono nella Vista Live e nel replay. Il cambio di modello avvisa della rilettura del contesto. Piani, riepiloghi del ragionamento, subagenti e ricerche usano gli eventi esistenti.
+- **Verifica locale 5f.2:** `pnpm verify` (646 test passati, 5 saltati), 40 E2E mirati su Windows inclusa la prova con Codex CLI 0.171.0-alpha.13.2. Passata Impeccable in Electron a 960×600 e 1440×900 nei due temi. Restano la CI e il merge della PR #78.
 - **5h.3 (2026-11-30):** fixture ripulite di `experimentalFeature/list`, `skills/list` e `mcpServerStatus/list` servite da `fake-codex`, unite nella PR #85. La fixture MCP usa una home isolata senza server configurati.
-- **Punto di ripresa:** 5h.5 nel worktree `control-center-5h5`, ramo `feat/5h5-capabilities-view`, ribasato su `main`. Revisione Claude conclusa e correzioni verificate. Restano la CI Windows e il merge della [PR #87](https://github.com/boomer934/control-center/pull/87). Il collaudo GitHub della 5h.6 attende il secret `COMPAT_BOT_TOKEN`.
+- **5h.5 (2026-11-30):** vista «Novità e capacità» unita su `main` con la [PR #87](https://github.com/boomer934/control-center/pull/87) dopo revisione Claude e CI Windows.
 - **5h.7 (2026-11-30):** corretti i rilievi Claude sulla PR #83. L’installer NSIS attende la chiusura delle sessioni e il salvataggio della cronologia prima del riavvio esplicito. Il workflow verifica tag e commit, e riprende una bozza con l’input `tag`. ADR 0020. Restano la CI sull’ultimo commit, il merge e il primo aggiornamento da GitHub Releases.
 
 - **Fatto (2026-11-27, 5h.4):** `feat/5h4-compat-probe` parte da `main` con la 5h.1 unita. `compat.json` è la fonte delle versioni verificate e dei fallback Claude nell'app. `scripts/compat/probe.mjs` verifica le CLI npm senza login e produce un report JSON per il bot.

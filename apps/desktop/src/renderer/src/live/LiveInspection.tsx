@@ -108,6 +108,7 @@ function eventFields(
     ['Previous effort', change?.previousEffort],
     ['Changed by', change && (change.by === 'user' ? 'You' : 'Provider')],
     ['Task', event.type === 'agent.spawned' ? event.task : undefined],
+    ['Update', event.type === 'notification' ? event.message : undefined],
     ['Detail', 'detail' in event ? event.detail : 'reason' in event ? event.reason : undefined],
     [
       'Duration',

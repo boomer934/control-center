@@ -245,7 +245,9 @@ test.describe('turn configuration', () => {
     await model.selectOption('haiku');
     await expect(warning).toHaveCount(0);
 
-    const argv = (await readFile(join(fixture, 'argv.jsonl'), 'utf8')).trim().split('\n');
+    const argv = (await readFile(join(fixture, 'argv.jsonl'), 'utf8'))
+      .split('\n')
+      .filter((line) => line.includes('"--include-partial-messages"'));
     expect(argv).toHaveLength(3);
     expect(argv[0]).toContain('"--model","sonnet","--effort","low"');
     expect(argv[1]).toContain('"--model","opus","--effort","high"');

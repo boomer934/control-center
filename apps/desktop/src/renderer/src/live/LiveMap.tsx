@@ -606,7 +606,7 @@ function MapInner(props: LiveMapProps) {
     present.find((c) => c.agent.state === 'waiting') ??
     present.find((c) => c.agent.state === 'error');
   const otherAgents = present;
-  const followName = (followed ?? otherAgents.at(0))?.agent.name ?? 'Claude';
+  const followName = (followed ?? otherAgents.at(0))?.agent.name ?? 'agent';
   const mainAgent = agents.find((agent) => agent.id === 'main');
   const configuration = mainAgent && configurationLabel(mainAgent);
   const groupPaths = useMemo(() => (layout?.groups ?? []).map((g) => g.group.path), [layout]);
@@ -687,9 +687,13 @@ function MapInner(props: LiveMapProps) {
           </button>
         </span>
       </div>
-      {inspection && configuration && (
-        <div className="lmap-config" role="group" aria-label="Claude turn configuration">
-          <span>Claude</span>
+      {inspection && mainAgent && configuration && (
+        <div
+          className="lmap-config"
+          role="group"
+          aria-label={`${mainAgent.name} turn configuration`}
+        >
+          <span>{mainAgent.name}</span>
           <code title={configuration}>{configuration}</code>
         </div>
       )}

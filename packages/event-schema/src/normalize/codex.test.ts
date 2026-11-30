@@ -39,6 +39,62 @@ function valid(events: AgentEvent[]) {
 }
 
 describe('LiveCodexSession', () => {
+  it('keeps the supplied reasoning summary out of the assistant answer and never saves its content', () => {
+    const live = new LiveCodexSession({ sessionId: 's1', cwd: CWD });
+    live.startTurn(AT, {});
+    live.bindTurn(T1, AT);
+    const reasoning = {
+      type: 'reasoning',
+      id: 'summary',
+      summary: ['Check the sample.'],
+      content: ['Private content that must not be saved.'],
+    };
+    const events = valid(
+      feed(live, [item('item/completed', reasoning), item('item/completed', reasoning)]),
+    );
+    expect(events).toHaveLength(1);
+    expect(events[0]).toMatchObject({
+      type: 'notification',
+      message: 'Reasoning summary\nCheck the sample.',
+    });
+  });
+
+  it('tracks the same subagent across activity and collaboration items without issuing duplicate events', () => {
+    const live = new LiveCodexSession({ sessionId: 's1', cwd: CWD });
+    live.startTurn(AT, {});
+    live.bindTurn(T1, AT);
+    const child = { type: 'subAgentActivity', agentThreadId: 'child-1', model: 'gpt-6-luna' };
+    const started = { ...child, id: 'started', kind: 'started' };
+    const ended = { ...child, id: 'ended', kind: 'interrupted' };
+    const events = valid(
+      feed(live, [
+        item('item/started', started),
+        item('item/completed', started),
+        item('item/completed', {
+          type: 'collabAgentToolCall',
+          id: 'spawn',
+          tool: 'spawnAgent',
+          status: 'completed',
+          receiverThreadIds: ['child-1'],
+          agentsStates: { 'child-1': { status: 'running' } },
+        }),
+        item('item/completed', ended),
+        item('item/completed', ended),
+      ]),
+    );
+    expect(events).toHaveLength(2);
+    expect(events[0]).toMatchObject({
+      type: 'agent.spawned',
+      parentAgentId: 'main',
+      model: 'gpt-6-luna',
+    });
+    expect(events[1]).toMatchObject({
+      type: 'agent.finished',
+      agentId: events[0]?.agentId,
+      ok: false,
+    });
+  });
+
   it('turns a full turn into valid events, with relative paths', () => {
     const live = new LiveCodexSession({ sessionId: 's1', cwd: CWD });
     const events: AgentEvent[] = [];

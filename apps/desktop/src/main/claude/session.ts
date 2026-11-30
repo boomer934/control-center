@@ -469,8 +469,8 @@ export async function openClaudeSession(options: ClaudeSessionOptions): Promise<
       processes.close();
     },
     close() {
-      if (status === 'closed') return Promise.resolve();
-      // a second close() waits for the first instead of running the teardown again
+      // a second close() waits for the first, also once the status is 'closed' and the bridge and
+      // the files are still being removed, instead of running the teardown again
       closing ??= (async () => {
         const current = run;
         if (current) {

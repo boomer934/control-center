@@ -80,6 +80,8 @@ const CODEX_TURN_POLICY = {
 } as const;
 export const MAX_MESSAGE_CHARS = 100_000;
 const MAX_MODEL_PAGES = 4;
+/** After the server exited and its job ended, how long its pipes may stay open before we close them. */
+export const PIPE_GRACE_MS = 1000;
 
 const threadResponse = z.looseObject({
   thread: z.looseObject({ id: ClaudeNativeSessionId }),
@@ -381,6 +383,26 @@ export async function openCodexSession(options: CodexSessionOptions): Promise<Co
       }),
   });
   processes.contain(child);
+  let pipesClosed = false;
+  let ending: Promise<void> | undefined;
+  /**
+   * Ends what the server left in its job and closes the job, once, for the server's exit, its
+   * `close` and close(). It starts on `exit`, not on `close`: `close` waits for every copy of the
+   * server's pipes, and a process it started that inherited stdout would hold it open for good.
+   */
+  const endProcesses = () =>
+    (ending ??= processes.drain(DRAIN_MS).finally(() => processes.close()));
+  child.once('exit', () => {
+    void endProcesses().then(() => {
+      // what holds the pipes is gone, or outside any job (no addon): let them go after a moment
+      // given to the server's last output
+      const timer = setTimeout(() => {
+        if (pipesClosed) return;
+        for (const stream of [child.stdin, child.stdout, child.stderr]) stream?.destroy();
+      }, PIPE_GRACE_MS);
+      timer.unref?.();
+    });
+  });
   const rpc: RpcClient = createRpcClient(
     (line) => {
       const input = child.stdin;
@@ -441,9 +463,10 @@ export async function openCodexSession(options: CodexSessionOptions): Promise<Co
           name: 'CodexServerExited',
           message: 'The Codex server stopped: reopen the session',
         });
-      // the server is gone: what it left in the job ends now, whatever the session state (close()
-      // and terminate() skip a closed session); close() below also waits for the same drain
-      void processes.drain(DRAIN_MS).finally(() => processes.close());
+      // the server is gone: what it left in the job ends, whatever the session state (close() and
+      // terminate() skip a closed session); started on `exit` already, close() joins it
+      pipesClosed = true;
+      void endProcesses();
       setStatus('closed');
       resolve();
     });
@@ -695,8 +718,7 @@ export async function openCodexSession(options: CodexSessionOptions): Promise<Co
       clearTimeout(timer);
       // nothing of the teardown outlives close(): a late taskkill could name a reused PID
       teardown.abandon();
-      await processes.drain(DRAIN_MS);
-      processes.close();
+      await endProcesses();
       rpc.close();
     },
   };

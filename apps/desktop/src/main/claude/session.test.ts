@@ -278,6 +278,23 @@ describe('Claude session with the fake claude', () => {
     expect(h.events).toEqual([]);
   });
 
+  it('a close() after the status is closed still waits for the files to be removed', async () => {
+    const ref: { session?: ClaudeSession } = {};
+    let second: Promise<void> | undefined;
+    const h = await open('sessione-05', {
+      // runs while close() publishes 'closed', before the bridge and the files are removed
+      onStatus: (s) => {
+        if (s === 'closed') second = ref.session?.close();
+      },
+    });
+    ref.session = h.session;
+    const dir = join(h.dataDir, SESSIONS_DIR, h.session.id);
+    const first = h.session.close();
+    await first;
+    expect(second).toBe(first);
+    expect(existsSync(dir)).toBe(false);
+  });
+
   it('runs on the stream alone when hooks are off', async () => {
     const h = await open('sessione-01', { hooks: undefined });
     expect(h.session.hooks).toBe(false);

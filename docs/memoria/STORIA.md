@@ -1,5 +1,10 @@
 # Storia del progetto
 
+## 2026-11-30 — Revisione di Codex a posteriori sul Job Object
+
+- **Fatto.** La #98 era stata unita prima della revisione finale di Codex; l'utente l'ha tenuta e Codex ha rivisto `5dfec3f`: "serve una correzione". [P2] Un discendente che eredita stdout del server Codex teneva aperte le pipe: `close` non arrivava e la pulizia non partiva. Ora il job termina su `exit` (promessa condivisa con `close()`) e le pipe rimaste si chiudono dopo 1 s. [P3] Adozione: ora di creazione anche non successiva allo snapshot (PID riciclato tra snapshot e `OpenProcess`); i limiti rimasti sono nell'ADR. [P3] Una seconda `close()` di Claude dopo `closed` aspettava meno della prima.
+- **Verifiche.** Nuovo test `[orphan-pipe]` (fallisce senza la correzione); 683 test su 3 esecuzioni; E2E 29 verdi; `CC_REAL_CODEX=1` verde.
+
 ## 2026-11-30 — Job Object unito
 
 - **Fatto.** La [PR #98](https://github.com/boomer934/control-center/pull/98) è unita su `main` (`5dfec3f`) con la CI verde. Branch locale `feat/job-object-kill` cancellato.

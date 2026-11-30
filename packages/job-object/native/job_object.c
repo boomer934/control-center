@@ -149,13 +149,21 @@ static ULONGLONG creation_time(HANDLE process) {
 /**
  * Puts in the job the live processes started by `parent` (created at `parent_created`) and,
  * recursively, by them. Returns how many it put in the job. Best effort: a process that cannot be
- * opened or assigned is skipped (it is then not in the job, as before this function).
+ * opened, timed or assigned is skipped with its branch, as is a grandchild whose own parent
+ * already exited (nothing links it to the child any more): those are not in the job, as before
+ * this function. Only creating the child inside the job would cover them, and child_process
+ * cannot pass PROC_THREAD_ATTRIBUTE_JOB_LIST.
  */
 static uint32_t adopt_descendants(HANDLE job, DWORD parent, ULONGLONG parent_created, int depth,
                                   uint32_t *budget) {
   if (depth >= ADOPT_MAX_DEPTH || *budget == 0 || parent_created == 0) return 0;
   HANDLE snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
   if (snapshot == INVALID_HANDLE_VALUE) return 0;
+  // every process in the snapshot was created before this instant; one created later only reuses
+  // the PID of an entry that exited between the snapshot and OpenProcess
+  FILETIME now;
+  GetSystemTimePreciseAsFileTime(&now);
+  ULONGLONG snapshot_time = ((ULONGLONG)now.dwHighDateTime << 32) | now.dwLowDateTime;
   uint32_t adopted = 0;
   PROCESSENTRY32W entry;
   entry.dwSize = sizeof entry;
@@ -169,8 +177,9 @@ static uint32_t adopt_descendants(HANDLE job, DWORD parent, ULONGLONG parent_cre
     ULONGLONG created = creation_time(process);
     // older than its recorded parent: a stale parent PID, not a child of this one. Equal times are
     // kept: the clock may give a child the same time as its parent, and a stale PID would need its
-    // old owner to exit and the PID to be reused within that same instant.
-    if (created != 0 && created >= parent_created) {
+    // old owner to exit and the PID to be reused within that same instant. Newer than the
+    // snapshot: not the process the snapshot listed.
+    if (created != 0 && created >= parent_created && created <= snapshot_time) {
       (*budget)--;
       BOOL in_job = FALSE;
       if (IsProcessInJob(process, job, &in_job) && !in_job &&

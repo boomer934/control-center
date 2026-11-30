@@ -448,5 +448,16 @@ describe('openCodexSession', () => {
       expect(h.session.status).toBe('closed');
       expect(await until(() => ended(orphan))).toBe(true);
     });
+
+    it('closes even when what the server left holds its stdout open', async () => {
+      // `close` waits for every copy of the pipes: only ending the job on `exit` lets it come
+      const file = join(tempDir('cc-codex-orphan-'), 'pid');
+      const h = await open({ fakeEnv: { FAKE_CODEX_ORPHAN: file } });
+      h.session.send('[orphan-pipe] crash', NONE);
+      const orphan = await orphanOf(file);
+      expect(await until(() => h.session.status === 'closed')).toBe(true);
+      expect(await until(() => ended(orphan))).toBe(true);
+      await h.session.close();
+    });
   });
 });

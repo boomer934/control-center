@@ -428,15 +428,19 @@ test('runs a Claude session from the renderer and streams its AgentEvents', asyn
 test('offers the models Claude Code lists and keeps its capabilities without a chat', async () => {
   const result = await page.evaluate(async () => {
     const api = window.api;
-    // the capability list first: it starts the probe (initialize) without any session
-    const changed = new Promise<number>((r) => {
-      const stop = api.capabilities.onChanged(({ revision }) => {
-        stop();
-        r(revision);
+    // the capability list first: it starts the probe (initialize) without any session.
+    // Claude and Codex share the inventory, so the first change may be Codex's: wait for Claude.
+    const claudeRead = new Promise<void>((r) => {
+      const stop = api.capabilities.onChanged(() => {
+        void api.capabilities.list().then((list) => {
+          if (list.agents.find((a) => a.agent === 'claude')?.state === 'not-read') return;
+          stop();
+          r();
+        });
       });
     });
     const before = await api.capabilities.list();
-    await Promise.race([changed, new Promise((r) => setTimeout(r, 30_000))]);
+    await Promise.race([claudeRead, new Promise((r) => setTimeout(r, 30_000))]);
     const after = await api.capabilities.list();
 
     const state = await api.workspace.getState();

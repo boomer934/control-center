@@ -1,5 +1,10 @@
 # Storia del progetto
 
+## 2026-11-30 — 5g.1 unita dopo la seconda revisione
+
+- **Fatto.** Ricontrollato `76d0c97`. Il pannello Git e i turni si escludono per worktree anche per le sessioni aperte in sottocartelle. Il main verifica la chiave prima di ogni turno. Chiusi i due rilievi. `pnpm verify` con 659 test passati e 5 saltati. Tutti i check della PR, inclusi gli E2E Electron di Windows, sono verdi. [Seconda revisione](https://github.com/boomer934/control-center/pull/96#pullrequestreview-6117704911)
+- **Decisioni.** La [PR #96](https://github.com/boomer934/control-center/pull/96) è unita su `main` con squash (`a12525f`). La 5g.2 può riprendere dal rebase e dall'integrazione del contratto `worktree`.
+
 ## 2026-11-30 — Revisione della PR #96 e consegna della 5g.2
 
 - **Fatto.** Revisione incrociata della [PR #96](https://github.com/boomer934/control-center/pull/96) dopo il verde della CI sul commit `3285287`. Handoff 5g.2 nel branch [`feat/5g2-live-sessions`](https://github.com/boomer934/control-center/tree/feat/5g2-live-sessions), con fixture e test al commit `18cda36`. `pnpm verify` locale con 647 test passati e 5 saltati.

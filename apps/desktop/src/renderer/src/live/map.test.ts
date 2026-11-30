@@ -442,8 +442,35 @@ describe('buildVisibleMap', () => {
       showAll: false,
     });
     expect(map.files).toEqual(new Set(['src/new.ts', 'src/ui/button.tsx', 'src/ui/menu.tsx']));
-    const names = map.groups.find((g) => g.path === 'src')!.items.map((i) => i.name);
-    expect(names).toContain('ui/button.tsx');
+    const items = map.groups.find((g) => g.path === 'src')!.items;
+    expect(items.map((i) => i.name)).toContain('ui/button.tsx');
+    // An open subfolder gets a header right before its files, to fold it again.
+    const header = items.findIndex((i) => i.kind === 'dir' && i.path === 'src/ui');
+    expect(items[header + 1]).toMatchObject({ kind: 'file', path: 'src/ui/button.tsx' });
+  });
+
+  it('folds a folder on request, touched files included', () => {
+    const folded = buildVisibleMap(index, ['src/a.ts', 'src/ui/menu.tsx'], {
+      expanded: new Set(),
+      collapsed: new Set(['src/ui']),
+      showAll: false,
+    });
+    expect(folded.files.has('src/ui/menu.tsx')).toBe(false);
+    expect(folded.groups.find((g) => g.path === 'src')!.items).toContainEqual(
+      expect.objectContaining({ kind: 'folder', path: 'src/ui' }),
+    );
+    const top = buildVisibleMap(index, ['src/a.ts'], {
+      expanded: new Set(),
+      collapsed: new Set(['src', '']),
+      showAll: false,
+    });
+    expect(top.groups.map((g) => [g.label, g.collapsed])).toEqual([
+      ['./', true],
+      ['docs', true],
+      ['src', true],
+      ['test', false],
+    ]);
+    expect([...top.files]).toEqual(['test/a.test.ts']);
   });
 
   it('shows the whole project within the budget, and the key follows the structure', () => {

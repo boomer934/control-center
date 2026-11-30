@@ -12,6 +12,7 @@ import {
   resolveTheme,
   STORAGE_KEY,
   type Density,
+  type OrchestratorColor,
   type ResolvedTheme,
   type ThemePref,
   type ThemeSettings,
@@ -21,6 +22,7 @@ interface ThemeContextValue extends ThemeSettings {
   resolved: ResolvedTheme;
   setTheme(theme: ThemePref): void;
   setDensity(density: Density): void;
+  setOrchestrator(color: OrchestratorColor): void;
 }
 
 const ThemeContext = createContext<ThemeContextValue | null>(null);
@@ -53,7 +55,8 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     root.dataset.theme = resolved;
     root.dataset.density = settings.density;
     root.dataset.themePref = settings.theme;
-  }, [resolved, settings.density, settings.theme]);
+    root.style.setProperty('--orch', `var(--orch-${settings.orchestrator})`);
+  }, [resolved, settings.density, settings.theme, settings.orchestrator]);
 
   const update = useCallback((patch: Partial<ThemeSettings>) => {
     setSettings((prev) => {
@@ -73,6 +76,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
       resolved,
       setTheme: (theme) => update({ theme }),
       setDensity: (density) => update({ density }),
+      setOrchestrator: (orchestrator) => update({ orchestrator }),
     }),
     [settings, resolved, update],
   );

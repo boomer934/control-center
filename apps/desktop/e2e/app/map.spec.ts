@@ -46,7 +46,7 @@ async function scene(name: string, fixture?: string) {
 }
 
 const node = (path: string) => page.locator(`[data-node="${path}"]`);
-const chip = (code: string) => page.locator(`.achip[data-agent="${code}"]`);
+const chip = (code: string) => page.locator(`.orch[data-agent="${code}"]`);
 
 test.describe('map states from the fixtures', () => {
   test('a read lights the file up and the agent chip points at it', async () => {

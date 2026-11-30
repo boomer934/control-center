@@ -1,5 +1,18 @@
 # Storia del progetto
 
+## 2026-11-30 — Revisione Claude dell’updater Windows (PR #83)
+
+- **Fatto.** Il workflow crea il tag della bozza, verifica che punti allo SHA di Release Please e riprende una bozza con l’input `tag`. Le azioni di rilascio sono fissate a SHA. Un file o una directory piena all’indirizzo della preferenza non impediscono la riattivazione. Se il riavvio viene rifiutato, l’app apre Settings e mostra l’avviso.
+- **Decisioni.** L’ADR degli aggiornamenti passa a 0020 per evitare la collisione con l’ADR 0019 della PR #86. Il riavvio esplicito aspetta la chiusura delle sessioni e il salvataggio della cronologia prima di lanciare NSIS.
+- **Problemi e verifiche.** Con due installer reali su feed locale e un ritardo controllato di 12 s, prima della correzione NSIS interrompeva la chiusura. Dopo la correzione, cronologia salvata, uscita pulita e riapertura alla versione 90.1.0. `pnpm verify` verde (605 test passati, 5 saltati). Verificati il percorso di errore in Electron, `actionlint` e i casi di corrispondenza tra tag, commit e bozza. Resta la prova con le prime due release GitHub dotate di installer.
+
+## 2026-11-27 — Aggiornamenti Windows e installer NSIS (5h.7)
+
+- **Fatto.** Codex è subentrato per crediti Claude esauriti e ha implementato la 5h.7 in `control-center-5h7` su `codex/5h7-auto-update`. In `STATO.md` la corsia Claude riparte dalla 5h.2 già unita (PR #81), con la 5h.6 dopo la sonda 5h.4.
+- **Decisioni.** Anticipati installer NSIS x64, canale stabile e manifesti, versione dal pacchetto radice. Release Please pubblica la bozza solo dopo l'allegato dei tre asset. Il main conserva l'opt-out, invia `app:update-status` e installa alla chiusura o con «Restart to update». Firma e beta in Fase 10 (ADR 0020).
+- **Verifica.** `pnpm verify` con 602 test passati e 5 saltati. `pnpm dist` con ConPTY precompilato, SHA-512 dell'installer confrontato con `latest.yml`, `actionlint`, 18 E2E di sicurezza e 10 E2E del pacchetto. Prova installata 90.0.0 → 90.1.0 su feed isolato, con pulsante di riavvio e alla chiusura normale senza riapertura. Verifica Impeccable a 960×600 nei due temi.
+- **Resta.** Revisione della PR, CI e aggiornamento da GitHub con due release ufficiali dotate di installer.
+
 Diario delle sessioni, con la voce più recente in alto. Ogni voce: cosa è stato fatto, decisioni prese, problemi incontrati.
 
 ---
@@ -15,6 +28,19 @@ Diario delle sessioni, con la voce più recente in alto. Ogni voce: cosa è stat
 
 - **Decisione.** Claude ha esaurito i crediti. Codex prende temporaneamente in carico la ripresa di `feat/revisione-frontend`.
 - **Fatto.** Verificati il commit locale `13589c8` e i worktree. Registrati rebase, collaudo Electron, push e PR come prossimi passi.
+
+## 2026-11-30 — Revisione Claude della sonda di compatibilità (PR #82)
+
+- **Fatto.** Rebase dopo la #81. La sonda usa gli schemi Zod del pacchetto per dati, snapshot e versioni. I test coprono i dati inclusi nell’app, l’ordine dei passi, le CLI con launcher JavaScript, i fallimenti e l’isolamento delle credenziali.
+- **Decisioni.** Una pulizia fallita aggiunge `cleanup: failed` senza alterare l’esito della sonda. Su Windows, timeout e limite di output terminano l’albero dei processi con `taskkill /T /F`.
+- **Problemi.** Risolti due conflitti nella memoria di progetto conservando le voci delle due fasi. Sonda reale compatibile con Claude Code 2.1.322 e 2.1.326 e Codex 0.171.0-alpha.13.2. Il test Windows conferma la terminazione del processo avviato da un launcher JavaScript. `pnpm verify` verde (616 test passati, 5 saltati). Corretto il test Electron che attendeva la prima notifica dell’inventario: ora attende che Claude sia pronto, anche quando Codex pubblica una revisione per primo.
+
+## 2026-11-27 — Sonda di compatibilità delle CLI (5h.4)
+
+- **Fatto.** `compat.json` validato da Zod alimenta le versioni provate e i fallback della CLI Claude. La sonda installa le versioni npm in directory temporanee, verifica i flag e gli effort di Claude e confronta feature e schema Codex con lo snapshot del protocollo usato dall'app.
+- **Decisioni.** Un nuovo metodo o una nuova feature appare nel report compatibile. La sonda segnala un contratto rotto e distingue i cambiamenti che richiedono una verifica. La CLI Claude 2.1.326 riconosce `--permission-prompt-tool` anche se l'help lo cita solo nella descrizione. Il riconoscimento viene controllato con l'errore di argomento mancante.
+- **Verifica.** Sonde reali su Windows con Claude Code 2.1.322 e 2.1.326 e Codex 0.171.0-alpha.13.2. `pnpm verify` verde con 585 test passati e 4 saltati. Build Electron e 27 E2E mirati passati.
+- **Da fare.** Revisione Claude e merge della 5h.4, poi il workflow della 5h.6 potrà usare il comando documentato.
 
 ## 2026-11-27 — Inventario Codex, metodi ammessi e sonde (5h.2)
 

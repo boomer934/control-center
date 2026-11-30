@@ -1,6 +1,7 @@
 # Stato attuale
 
 _Ultimo aggiornamento 2026-11-30 (5h.1 unita su `main` con la PR #80, `b4ad79f`; 5h.2 unita con la PR #81). Fase 5 (5a–5e+) chiusa: tutte le sotto-fasi su `main`, sintesi in `STORIA.md`. La specifica documentale della 5f è su `main` (PR #67, `c33838b`). La repo GitHub è pubblica dal 2026-11-27. Seguono 5f.2 (Codex) e 5h (Claude), poi 5g e la Fase 6._
+_Ultimo aggiornamento 2026-11-30. La 5h.2 è su `main` (PR #81) e la 5h.4 pure (PR #82). La 5h.7 è nella PR #83 su `codex/5h7-auto-update`, con i rilievi Claude corretti. La 5f.2 è in PR #78. La Fase 5 (5a–5e+) è chiusa, con sintesi in `STORIA.md`. La repo GitHub è pubblica dal 2026-11-27._
 
 ## Fase
 
@@ -18,6 +19,7 @@ _Ultimo aggiornamento 2026-11-30 (5h.1 unita su `main` con la PR #80, `b4ad79f`;
 - **5f.1, PR A (contratto e Claude):** unita su `main` (PR #77, ADR 0017).
 - **5f.1, PR B (sessione Codex nel main):** unita su `main` (PR #79, `c9c38b9`, ADR 0018). Il commit del piano 5h (`e32f4e6`) era rimasto fuori dallo squash: riportato su `feat/capabilities-contract`.
 - **5h, capacità e aggiornamento automatico:** piano approvato in `FASE_5h.md`. 5h.1 (catalogo Claude e contratto `capabilities:*`) unita (PR #80, `b4ad79f`). 5h.2 (inventario Codex, metodi ammessi, sonda senza chat, riga `init` di Claude) unita con la PR #81.
+- **5h, capacità e aggiornamento automatico:** piano in `FASE_5h.md`. 5h.1 (catalogo Claude e contratto `capabilities:*`) unita (PR #80, `b4ad79f`). 5h.2 (inventario Codex, metodi ammessi, sonda senza chat, riga `init` di Claude) unita (PR #81, `59db811`). Per la 5h.7, installer NSIS x64, feed stabile e preferenza in Settings (ADR 0020).
 
 **Fase 4 — Prima versione usabile**: ✅ completata il 2026-11-18 (PR #35, #40, #42, #44, #47). Sintesi in `STORIA.md`, voce "Chiusura Fase 4"; il brief `FASE_4.md` è archiviato lì. Sotto-fasi: 4.0 (canale push, da `CORSIE.md`), 4.1 (bridge e sessione), 4.2 (workspace e terminale) e 4.3 (chat e permessi).
 
@@ -45,8 +47,6 @@ Claude: `feat/codex-capabilities` (5h.2) unito con la PR #81; `feat/capabilities
 Dal 2026-11-17 il lavoro va su due corsie parallele, Claude e Codex (ripartizione in [`CORSIE.md`](CORSIE.md)). Ogni agente modifica solo la propria sezione.
 
 ### Corsia Claude
-
-- **Subentro per crediti esauriti (2026-11-27):** Codex ha registrato il passaggio di consegne per la revisione UI/UX. `feat/revisione-frontend` è locale al commit `13589c8`, senza PR. La cartella principale è pulita su `feat/codex-capabilities`; il worktree `control-center-codex` contiene modifiche 5h.3 in corso. Riprendere la revisione in un worktree dedicato con un rebase su `origin/main`, poi collaudo, push e PR come in `PROSSIMI_PASSI.md`.
 
 - **Fatto:** PR #30 (brief della Fase 4), #31 (`sessione-06`) e #32 (plugin di progetto) unite.
 - **Fatto (fixture `Notification`, PR #38):** `sessione-07` registrata di nuovo il 2026-11-17 e ripulita (12 righe di hooks, nessuno stream): un `Read`, un permesso approvato dopo l'attesa (`Notification` con `notification_type: permission_prompt`) e un rifiuto fatto da una persona. Il blocco della 4.1 è tolto. Due lezioni: `npx --version` e `git log -1` sono di sola lettura e Claude Code non chiede il permesso, quindi non nasce `Notification` (serve un comando che scrive, per esempio `Set-Content`); e `VERNIER_HOOKS_SESSION` va impostata nella stessa finestra PowerShell che lancia `claude`, altrimenti gli hooks finiscono in `unnamed.hooks.jsonl`. Un permesso rifiutato a mano lascia solo `PreToolUse`: `mergeClaudeSession` chiude le chiamate rimaste aperte a fine sessione come `tool.failed` con motivo `interrupted` (è un'inferenza: nel live della 4.1 il rifiuto va letto da un altro segnale). Unita su `main` con la PR #38 (`d6d08da`).
@@ -96,12 +96,29 @@ Dal 2026-11-17 il lavoro va su due corsie parallele, Claude e Codex (ripartizion
 - **Revisione Astra della PR #80 (2026-11-27):** 5 rilievi P2 e 2 P3 sul commit `c8741a1` (dettaglio nel branch locale di Codex `codex/review-pr80`, commit `f18c16d`), tutti corretti in `d054075` con test di regressione: tetto alle voci rimosse, rimozioni solo per i tipi presenti nella risposta, stato per revisioni invece che per orari (istantanea `v: 2`, la `v: 1` si rilegge vuota), nuova sonda se la CLI era indisponibile, limite d'output su tutte le righe, sonda interrotta e attesa all'uscita, 64º modello conservato. Verificato: `pnpm verify` verde (577 test), E2E Claude, Codex e sicurezza verdi (27), prova reale `CC_REAL_CLAUDE=1` verde.
 - **PR #80 unita (2026-11-27, `b4ad79f`).** Il branch `codex/review-pr80` porta solo la nota di revisione di Codex: non va unito.
 - **5h.2 fatta (2026-11-27, `feat/codex-capabilities`):** `codex/methods.ts` con gli elenchi chiusi della sessione e della sonda; `codex/rpc.ts` rifiuta ogni altro metodo prima di scriverlo (`CodexMethodRefused`); `codex/inventory.ts` (feature, skill non di repo, hook dell'utente, plugin installati, server MCP e tool, capacità del provider, profili, modelli); `codex/discovery.ts` (sonda `codex app-server` in `userData`, al più una per avvio, versione cambiata, lettura di oltre 24 h o `skills/changed`); `deprecationNotice` in Console; riga `init` di Claude nell'inventario come lettura additiva. `SICUREZZA.md` aggiornato. Verificato: `pnpm verify` verde (596 test, 0 errori di lint); prova reale `CC_REAL_CODEX=1 … -t probe` con 0.171.0-alpha.13.2: 10 modelli, 224 feature, 49 skill, 1 hook, 22 plugin, 4 MCP, 292 tool, 2 capacità, 3 profili. E2E non rieseguiti (nessun canale IPC nuovo).
-- **Ora (punto di ripresa):** PR della 5h.2 e revisione incrociata di Codex (IPC, processi). Codex può partire con 5h.3 (fixture e `fake-codex` con i metodi dell'inventario, `deprecationNotice`, `skills/changed`) e 5h.4; dopo il merge della 5h.2, la vista 5h.5. Restano aperti `feat/revisione-frontend` (vedi "Branch") e le voci "Quando capita".
+- **Fatto (revisione del frontend, ADR 0019, branch `feat/revisione-frontend`, rebase su `main` del 2026-11-30):**
+  - orchestratore sopra la mappa con i rami verso i file toccati, nel colore scelto (token `--orch-*`, pulsante "Branches"), e satelliti per i subagenti;
+  - icone per tipo di file (`--ft-*`), stati con fondo tinto, cartelle richiudibili una alla volta (intestazioni e nodi `dir`, opzione `collapsed`), "Fold all";
+  - dock Session rifatto: bolle, righe degli strumenti apribili, suggerimenti, composer che cresce con Invio per inviare, anello di focus morbido;
+  - stato vuoto della Live con "Open workspace", selezione e barre di scorrimento nella palette; dipendenza `motion`.
+- **Verificato in locale (revisione del frontend):**
+  - `pnpm verify` verde (444 test, 1 saltato), rilevatore impeccable senza rilievi;
+  - E2E `map.spec`, `claude.spec`, `project-errors.spec` e `ui.spec` verdi tranne i 4 test visivi (in locale sempre rossi, baseline da rigenerare dalla CI perché l'aspetto cambia di proposito). Il test Docker/Vite di `project-errors` è caduto una volta e passato alla ripetizione;
+  - budget prestazioni: 21% di main thread con 500 nodi e 20 eventi/s (`main`: 8,8%, limite 50%), 2,4% a riposo. Le due cause trovate sono in `PROBLEMI_NOTI.md`;
+  - controllo visivo con screenshot nei due temi: scene del map lab e una sessione con il finto `claude`.
+- **Baseline (2026-11-30):** le 14 baseline della mappa sono state sostituite con le immagini del runner (run 46390179640). Non verificato: l'app impacchettata.
+- **Rebase (2026-11-30):** conflitti risolti con le azioni rapide (PR #68) e il Markdown condiviso: `SessionDock` usa `MessageMarkdown` e il `composer` con `draftFocus`; `LiveMap` tiene il Fit con `inspectionLayout` e `showEmpty`, più i satelliti dell'orchestratore. L'ADR passa da 0017 a 0019 (0017 e 0018 sono già su `main`).
+- **Punto di ripresa (2026-11-27):** 5h.2 unita in [PR #81](https://github.com/boomer934/control-center/pull/81). Subentro per crediti esauriti: Codex ha implementato la 5h.7 su `codex/5h7-auto-update`, inclusi workflow di release, IPC e installer NSIS x64. Al rientro, rivedere la 5h.7 e riprendere la 5h.6 (`compat-watch`) dopo l'integrazione della sonda 5h.4 (PR #82). Restano aperti `feat/revisione-frontend` e le voci «Quando capita».
 
 ### Corsia Codex
 
 - **5h.3 (2026-11-30):** tre risposte ripulite del Codex App Server (`experimentalFeature/list`, `skills/list`, `mcpServerStatus/list`) servite da `fake-codex` sul branch `feat/5h3-codex-fixtures`. Fixture MCP catturata con home isolata e nessun server configurato. Restano revisione Claude e merge.
-- **Prossima priorità:** 5h.5 in un worktree dedicato, dopo la PR della 5h.3 e con la 5h.2 già su `main`. La 5h.4 è in PR #82. Poi 5g e Fase 6.
+- **Prossima priorità:** 5h.5 in un worktree dedicato, dopo la PR della 5h.3 e con la 5h.2 già su `main`. La 5h.4 (PR #82), la 5h.7 (PR #83) e la revisione frontend (PR #86) sono su `main`. Poi 5g e Fase 6.
+- **5h.7 (2026-11-30):** corretti i rilievi Claude sulla PR #83. L’installer NSIS attende la chiusura delle sessioni e il salvataggio della cronologia prima del riavvio esplicito. Il workflow verifica tag e commit, e riprende una bozza con l’input `tag`. ADR 0020. Restano la CI sull’ultimo commit, il merge e il primo aggiornamento da GitHub Releases.
+
+- **Fatto (2026-11-27, 5h.4):** `feat/5h4-compat-probe` parte da `main` con la 5h.1 unita. `compat.json` è la fonte delle versioni verificate e dei fallback Claude nell'app. `scripts/compat/probe.mjs` verifica le CLI npm senza login e produce un report JSON per il bot.
+- **Verifica 5h.4:** sonde reali compatibili su Windows (Claude Code 2.1.322 e 2.1.326, Codex 0.171.0-alpha.13.2). `pnpm verify` con 585 test passati e 4 saltati. Build Electron e 27 test E2E mirati su Claude, Codex e sicurezza passati.
+- **Punto di ripresa 5h.4 (2026-11-30):** PR #82 ribasata dopo la #81 e rilievi Claude corretti. Verificate le CLI npm senza login e la terminazione dell’albero di processi su Windows. Unita su `main` con la PR #82 (2026-11-30). Il workflow resta nella 5h.6.
 - **Dopo la 5g (Fase 6):** pannelli Docker (sola lettura di default), porte locali e GPU/Ollama con stati vuoti corretti, a partire dall'inventario della 5d (ADR 0014). Goal in `PIANO.md`, modello ed effort in `CORSIE.md`. Prima riallineare il worktree a `main`.
 - **Fatto (2026-11-17):** la 4.3 aggiunge chat in streaming nel dock Session, Markdown e codice, strumenti richiudibili, permessi via stdin, Stop, riapertura e ripresa dalla cronologia JSONL per workspace. La Vista Live mostra la timeline essenziale.
 - **Verificato in locale:** `pnpm verify` verde (326 test passati, smoke test con CLI reale saltato) e 53 E2E Electron funzionali verdi, inclusi i due casi con il finto `claude`. Gli snapshot preesistenti dei componenti sono esclusi da questa esecuzione locale.

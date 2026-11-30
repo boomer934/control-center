@@ -13,13 +13,16 @@
     "typecheck": "tsc -p tsconfig.node.json && tsc -p tsconfig.web.json && tsc -p tsconfig.e2e.json",
     "e2e": "electron-vite build --mode e2e && playwright test --project=app",
     "package:dir": "electron-vite build && electron-builder --dir --config electron-builder.config.ts",
+    "dist": "electron-vite build && electron-builder --win nsis --publish never --config electron-builder.config.ts",
     "e2e:packaged": "pnpm package:dir && playwright test --project=packaged"
   },
   "dependencies": {
     "@vscode/tree-sitter-wasm": "0.3.1",
+    "electron-updater": "6.8.11",
     "node-pty": "^1.1.0"
   },
   "devDependencies": {
+    "@control-center/agent-compat": "workspace:*",
     "@control-center/app-log": "workspace:*",
     "@control-center/event-schema": "workspace:*",
     "@control-center/fixtures": "workspace:*",
@@ -41,6 +44,7 @@
     "electron-builder": "^26.18.0",
     "electron-vite": "^6.0.0",
     "elkjs": "^0.12.1",
+    "motion": "^12.43.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "react-markdown": "10.1.0",

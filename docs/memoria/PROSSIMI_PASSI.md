@@ -6,17 +6,16 @@ In ordine. Il riferimento tra parentesi è alla fase di `PIANO.md`. Le voci fatt
 
 ## Ora
 
-- **[Codex, subentro temporaneo] Revisione UI/UX.** Claude ha esaurito i crediti. Riprendere `feat/revisione-frontend` dal commit locale `13589c8` in un worktree dedicato. Ribasare su `origin/main`, coordinando i file della chat condivisi con la PR #78. Eseguire `pnpm verify` e provare Vista Live e chat in Electron. Poi fare push, aprire la PR, aggiornare le baseline visive e attendere la CI Windows verde prima del merge. Per vedere le modifiche nell'app installata servirà una nuova build.
-
 **Priorità di prodotto · Codex, capacità e uso simultaneo con Claude Code.** I filoni avanzano in worktree distinti secondo [CORSIE.md](CORSIE.md#priorità-codex-e-lavoro-simultaneo). Su scelta dell'utente (2026-11-27) la 5h viene prima della 5g.
 
 - ✅ **[Claude] (5f.1)** PR A unita (PR #77, ADR 0017). PR B, sessione Codex nel main: unita (PR #79, ADR 0018).
 - ✅ **[Claude] (5h.1)** Unita su `main` (PR #80, `b4ad79f`).
-- ✅ **[Claude] (5h.2)** Inventario e sonda uniti con la PR #81.
-- **[Claude] (5h.6, 5h.7)** Dopo: workflow `compat-watch` con auto-merge limitato a `compat.json` (serve un token dedicato e "Allow auto-merge" nella repo); electron-updater. **Prima del 5h.7 decidere con l'utente** se anticipare anche il packaging NSIS della Fase 10.
-- **[Codex] (5h.3)** PR delle tre fixture previste dal punto C6 e del fake Codex. Revisione Claude e CI prima del merge. Restano come collaudo aggiuntivo fixture per hook e plugin installati e simulazione delle notifiche `deprecationNotice` e `skills/changed`.
-- **[Codex] (5h.4)** Sonda di compatibilità nella PR #82.
-- **[Codex] (5h.5)** Vista "Novità e capacità" (`gpt-6.2-sol` medium, impeccable), con la 5h.2 su `main`.
+- **[Codex] (5h.3)** [PR #85](https://github.com/boomer934/control-center/pull/85) delle tre fixture previste dal punto C6 e del fake Codex. Revisione Claude e CI prima del merge. Restano come collaudo aggiuntivo fixture per hook e plugin installati e simulazione delle notifiche `deprecationNotice` e `skills/changed`.
+- ✅ **[Claude] (5h.2)** Unita in [PR #81](https://github.com/boomer934/control-center/pull/81) (`59db811`), inventario Codex e sonde con metodi di sola lettura.
+- ✅ **[Codex] (5h.4)** Sonda di compatibilità e `compat.json` unite in [PR #82](https://github.com/boomer934/control-center/pull/82). Il comando e il report per la 5h.6 sono descritti in [FASE_5h.md](FASE_5h.md#livello-2--dati-di-compatibilità-e-bot).
+- **[Codex] (5h.7)** Implementata in subentro per crediti Claude esauriti su `codex/5h7-auto-update` (ADR 0020). Rilievi Claude corretti nella PR #83. Restano CI, merge e verifica della consegna tramite GitHub con le prime due release dotate di installer.
+- **[Claude] (5h.6)** Dopo l'integrazione della sonda 5h.4, workflow `compat-watch` con auto-merge limitato a `compat.json` (serve un token dedicato e «Allow auto-merge» nella repo).
+- **[Codex] (5h.5)** La 5h.2 è su `main`. Proseguire con la vista «Novità e capacità» (`gpt-6.2-sol` medium, Impeccable).
 - **[Codex] (5f.2)** Con la PR B su `main`: `window.api.codex` (stesse forme di `claude`, `codex:updated`) da collegare alla chat, al pannello agenti, alla Vista Live e al replay, con il selettore e l'avviso anche per Codex; completare `LiveCodexSession` (sottoagenti, piani, ragionamento) e preparare le fixture ripulite. Con la PR A su `main` si può già partire da selettore e avviso per Claude (aggiornamento `config` di `claude:updated`, `claude:configure`, eventi `session.configChanged`). Preparare fixture e test (le azioni rapide 5e+ sono già su `main`, PR #68 e #70) mentre Claude lavora al main. Collegare selettore e avviso nel compositore, pannello agenti, ispettore, normalizzatore, Vista Live e replay quando i contratti sono su `main`.
 - **[Claude + Codex] (5g)** Dopo la 5h e la prima sessione Codex funzionante, dare priorità all'esecuzione simultanea nello stesso repository con worktree separati. Claude prende l'isolamento nel main. Codex prende la Vista Live e la verifica con le due CLI.
 
@@ -25,6 +24,8 @@ Prima di chiudere la 5g, eseguire i [criteri di accettazione](PIANO.md#criteri-d
 ### Altri passi aperti
 
 1. **[Codex] (F6, dopo la 5g)** Infrastruttura: pannelli Docker (sola lettura di default), porte locali e GPU/Ollama, con stati vuoti corretti quando Docker, GPU o Ollama mancano; test di integrazione con servizi simulati. Parte dall'inventario in sola lettura della 5d (ADR 0014). Comprende i log dei container Docker nello stesso scanner del terminale (`createTerminalErrorScanner`, origine `docker`) e i dev server rilevati dalle porte oltre che dai banner. Revisione: Claude `/code-review high` su socket Docker e processi. Prima: riallineare il worktree `control-center-codex` a `main`.
+
+2. ✅ **[Claude] (revisione frontend)** Revisione del frontend (ADR 0019) unita con la [PR #86](https://github.com/boomer934/control-center/pull/86).
 
 ## Dopo
 
@@ -36,7 +37,7 @@ Prima di chiudere la 5g, eseguire i [criteri di accettazione](PIANO.md#criteri-d
 ## Quando capita
 
 - **(F3, test)** `e2e/app/dev.spec.ts` › "navigation to another loopback port is still blocked in dev" fallisce in locale il 2026-11-27: l'URL atteso è senza `#/live`. La navigazione resta bloccata; il test va aggiornato alla vista iniziale.
-
+- **(revisione frontend, visti durante il lavoro)** Il pannello Agents mostra a volte "Writing · 0s" quando la sessione è già finita e l'orchestratore dice "done"; un comando lunghissimo riempie la colonna Agents senza troncarlo; "Open workspace" compare due volte nella schermata senza workspace (Live e Session); la minimappa resta poco leggibile con l'orchestratore sopra la mappa.
 - **(F5b, dall'audit della 5e)** Con il dock del terminale aperto la mappa si rimpicciolisce e la legenda copre l'ultima cartella (`test`): rifare il Fit quando cambia l'altezza della mappa. Nei nodi stretti una nota d'errore lascia pochi caratteri al nome del file.
 
 - **(F4.2, dalla revisione)** Primo: filtrare l'ambiente passato al pty (oggi eredita tutto `process.env`, regola 3 sui segreti). Poi: i link dei Problems si risolvono rispetto alla cartella dell'app, quindi aprono solo se il workspace è il repo stesso; i link del terminale non coprono `file.ts(12,5):` né `file.ts:12:5:`; `chooseFolder` lancia un errore per una cartella non disponibile e finisce nei Problems (meglio un risultato esplicito); un `id` duplicato è segnalato come `limit` e il tetto di 8 terminali è globale; una voce dei recenti non più risolvibile non si può togliere; Notepad apre il percorso verificato come stringa (finestra TOCTOU, impatto basso); la regex su xterm in `apps/desktop/xterm-csp.ts` e l'ordine dei passi CI (il pacchetto ricompila node-pty prima dell'E2E) sono fragili.

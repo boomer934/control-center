@@ -115,10 +115,9 @@
 .lmap button.ctr {
   display: flex;
   align-items: center;
-  justify-content: flex-end;
   gap: var(--sp-3);
-  padding: 0 var(--sp-4);
-  background: var(--bg-1);
+  padding: 0 var(--sp-5) 0 var(--sp-4);
+  background: var(--bg-2);
   color: var(--fg-1);
 }
 .lmap button.node:hover,
@@ -223,9 +222,9 @@
   background: var(--st-writing);
 }
 @media (prefers-reduced-motion: no-preference) {
-  .lmap .s-reading.pulse .sign svg,
+  .lmap .s-reading.pulse .stg svg,
   .lmap .s-reading.pulse > .g {
-    animation-name: lmap-readtick;
+    animation: lmap-readtick var(--cycle-pulse-reading) var(--ease-out) 1 both;
   }
 }
 /* readtick of the design system, on the glyph strokes and fills instead of its opacity. */
@@ -254,7 +253,7 @@
   display: block;
 }
 .lmap .lmap-mini .react-flow__minimap-mask {
-  fill: var(--scrim);
+  fill: color-mix(in oklab, var(--bg-1) 70%, transparent);
 }
 .mm-r {
   fill: var(--st-reading);
@@ -270,18 +269,6 @@
   position: absolute;
   left: var(--sp-5);
   top: var(--sp-5);
-}
-.lmap-empty {
-  position: absolute;
-  left: 50%;
-  /* At the top: Fit keeps the map below it (overlayInsets in LiveMap.tsx). */
-  top: var(--sp-6);
-  transform: translateX(-50%);
-  padding: var(--sp-6) var(--sp-7);
-  background: var(--bg-1);
-  border: var(--sz-hair) solid var(--line);
-  border-radius: var(--r-3);
-  pointer-events: none;
 }
 .lmap-pill {
   position: absolute;

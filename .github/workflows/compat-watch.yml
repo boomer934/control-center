@@ -1,0 +1,186 @@
+# Daily check of the Claude Code and Codex CLIs (phase 5h.6, docs/memoria/FASE_5h.md).
+#
+# plan    → latest npm releases not yet in packages/agent-compat/compat.json.
+# probe   → scripts/compat/probe.mjs runs those releases without login. It executes freshly
+#           published third-party binaries, so the job has a read-only token and no secrets.
+# publish → compatible: a `compat/…` pull request that touches only compat.json, with auto-merge
+#           (the required "Project memory updated" check rejects any other file on `compat/`
+#           branches). Changed or broken: an issue for the Claude lane, no pull request.
+#
+# Setup (repository owner): enable "Allow auto-merge" and add the secret COMPAT_BOT_TOKEN, a
+# fine-grained token for this repository only with Contents and Pull requests read/write. Pull
+# requests opened with GITHUB_TOKEN would not start the required checks.
+name: Compat watch
+
+on:
+  schedule:
+    - cron: '23 5 * * *'
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: compat-watch
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    name: Find new CLI releases
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: read
+    outputs:
+      claude: ${{ steps.plan.outputs.claude }}
+      codex: ${{ steps.plan.outputs.codex }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version-file: .nvmrc
+      - name: Review issues already open
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh issue list --state open --label compat --limit 200 --json title > "$RUNNER_TEMP/open-issues.json"
+      - id: plan
+        run: node scripts/compat/watch.mjs plan --open-issues "$RUNNER_TEMP/open-issues.json" >> "$GITHUB_OUTPUT"
+
+  probe:
+    name: Probe without login
+    needs: plan
+    if: needs.plan.outputs.claude != '' || needs.plan.outputs.codex != ''
+    runs-on: windows-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      # The probe imports the workspace package @control-center/agent-compat. Lockfile only, no
+      # install scripts: the probe does not need Electron or native builds.
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - name: Run the probe
+        shell: bash
+        env:
+          CLAUDE: ${{ needs.plan.outputs.claude }}
+          CODEX: ${{ needs.plan.outputs.codex }}
+        run: |
+          args=()
+          if [ -n "$CLAUDE" ]; then args+=(--claude "$CLAUDE"); fi
+          if [ -n "$CODEX" ]; then args+=(--codex "$CODEX"); fi
+          set +e
+          node scripts/compat/probe.mjs "${args[@]}" > "$RUNNER_TEMP/report.json"
+          code=$?
+          set -e
+          # 0 compatible, 1 changed, 2 broken: all are reports. Anything else is a probe failure.
+          if [ "$code" -gt 2 ]; then exit "$code"; fi
+          cat "$RUNNER_TEMP/report.json"
+      # An empty or malformed report fails here, before the upload, instead of in the publish job.
+      - name: Check the report
+        shell: bash
+        env:
+          CLAUDE: ${{ needs.plan.outputs.claude }}
+          CODEX: ${{ needs.plan.outputs.codex }}
+        run: |
+          args=()
+          if [ -n "$CLAUDE" ]; then args+=(--claude "$CLAUDE"); fi
+          if [ -n "$CODEX" ]; then args+=(--codex "$CODEX"); fi
+          node scripts/compat/watch.mjs check --report "$RUNNER_TEMP/report.json" "${args[@]}"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: compat-report
+          path: ${{ runner.temp }}/report.json
+          if-no-files-found: error
+          retention-days: 14
+
+  publish:
+    name: Open the pull request or the issue
+    needs: [plan, probe]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      # Only prettier is needed, to write compat.json in the repository's format. No install scripts.
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: compat-report
+          path: ${{ runner.temp }}/compat
+      - name: Check the report and prepare the changes
+        env:
+          CLAUDE: ${{ needs.plan.outputs.claude }}
+          CODEX: ${{ needs.plan.outputs.codex }}
+        run: |
+          args=()
+          if [ -n "$CLAUDE" ]; then args+=(--claude "$CLAUDE"); fi
+          if [ -n "$CODEX" ]; then args+=(--codex "$CODEX"); fi
+          node scripts/compat/watch.mjs apply --report "$RUNNER_TEMP/compat/report.json" --out "$RUNNER_TEMP/out" "${args[@]}"
+      - name: Open review issues
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          count=$(jq length "$RUNNER_TEMP/out/issues.json")
+          if [ "$count" -eq 0 ]; then exit 0; fi
+          gh label create compat --color C5DEF5 --description "CLI compatibility watch" --force
+          gh label create "corsia:claude" --color D4C5F9 --description "Claude lane" --force
+          for i in $(seq 0 $((count - 1))); do
+            title=$(jq -r ".[$i].title" "$RUNNER_TEMP/out/issues.json")
+            file=$(jq -r ".[$i].file" "$RUNNER_TEMP/out/issues.json")
+            if gh issue list --state open --label compat --limit 200 --json title --jq '.[].title' | grep -qxF "$title"; then
+              echo "Already open: $title"
+              continue
+            fi
+            gh issue create --title "$title" --body-file "$file" --label compat --label "corsia:claude"
+          done
+      # The bot token is used only in this step, after every other step of the job has run.
+      - name: Open the pull request with auto-merge
+        env:
+          GH_TOKEN: ${{ secrets.COMPAT_BOT_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          pr="$RUNNER_TEMP/out/pr.json"
+          if [ ! -f "$pr" ]; then exit 0; fi
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::error title=Compat watch::COMPAT_BOT_TOKEN is not set: the compatible versions were not proposed."
+            exit 1
+          fi
+          branch=$(jq -r .branch "$pr")
+          title=$(jq -r .title "$pr")
+          body=$(jq -r .bodyFile "$pr")
+          if git ls-remote --exit-code --heads origin "$branch" > /dev/null; then
+            echo "Branch $branch already exists."
+            exit 0
+          fi
+          if [ "$(git status --porcelain)" != " M packages/agent-compat/compat.json" ]; then
+            echo "::error title=Compat watch::Unexpected changes in the working tree."
+            git status --porcelain
+            exit 1
+          fi
+          gh auth setup-git
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c "$branch"
+          git add packages/agent-compat/compat.json
+          git -c core.hooksPath=/dev/null commit -m "$title"
+          git push origin "HEAD:refs/heads/$branch"
+          gh pr create --base main --head "$branch" --title "$title" --body-file "$body"
+          gh pr merge "$branch" --auto --squash

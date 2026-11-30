@@ -7,24 +7,29 @@
 import { open, type FileHandle } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
+import { agentCompat } from '@control-center/agent-compat';
 import { effortSchema, modelIdSchema, redactSecrets } from '@control-center/event-schema';
 import {
   isConfigInCatalog,
+  MAX_AGENT_MODELS,
   type AgentCatalog,
   type AgentConfig,
   type AgentModel,
 } from '@control-center/ipc-contract';
 
-/** `--effort` levels of Claude Code 2.1.326 (`claude --help`). */
-export const CLAUDE_EFFORTS: readonly string[] = ['low', 'medium', 'high', 'xhigh', 'max'];
+/** Fallback `--effort` levels from packages/agent-compat/compat.json. */
+export const CLAUDE_EFFORTS: readonly string[] = agentCompat.claude.fallbackEfforts;
 
-/** The aliases Claude Code resolves to the latest model of each family. */
-export const CLAUDE_MODELS: readonly AgentModel[] = [
-  { id: 'fable', label: 'Fable', efforts: [...CLAUDE_EFFORTS] },
-  { id: 'opus', label: 'Opus', efforts: [...CLAUDE_EFFORTS] },
-  { id: 'sonnet', label: 'Sonnet', efforts: [...CLAUDE_EFFORTS] },
-  { id: 'haiku', label: 'Haiku', efforts: [...CLAUDE_EFFORTS] },
-];
+/**
+ * The aliases Claude Code resolves to the latest model of each family: only the fallback, when the
+ * CLI did not list its models (`initialize`, see ./catalog.ts).
+ */
+export const CLAUDE_MODELS: readonly AgentModel[] = agentCompat.claude.fallbackModels.map(
+  (model) => ({
+    ...model,
+    efforts: [...CLAUDE_EFFORTS],
+  }),
+);
 
 export const MAX_SETTINGS_BYTES = 256 * 1024;
 const NONE: AgentConfig = { model: null, effort: null };
@@ -83,15 +88,23 @@ export async function readClaudeDefaults(home: string = homedir()): Promise<Agen
 }
 
 /**
- * The catalog of a session: the aliases, plus the configured model when it is a full name the
- * aliases do not cover. `chosen` (the last choice of a resumed session) becomes the current choice
- * only if this catalog offers it: a saved value never adds a model or an effort by itself.
+ * The catalog of a session: the models the CLI listed (else the aliases), plus the configured
+ * model when it is a full name the list does not cover. `chosen` (the last choice of a resumed
+ * session) becomes the current choice only if this catalog offers it: a saved value never adds a
+ * model or an effort by itself.
  */
-export function claudeCatalog(defaults: AgentConfig, chosen?: AgentConfig): AgentCatalog {
-  const models = [...CLAUDE_MODELS];
+export function claudeCatalog(
+  defaults: AgentConfig,
+  chosen?: AgentConfig,
+  discovered?: readonly AgentModel[],
+): AgentCatalog {
+  const models = [...(discovered?.length ? discovered : CLAUDE_MODELS)].slice(0, MAX_AGENT_MODELS);
   const configured = safeModelId(defaults.model);
-  if (configured !== null && !models.some((m) => m.id === configured))
+  if (configured !== null && !models.some((m) => m.id === configured)) {
+    // the configured model must stay choosable: on a full list it takes the last place
+    if (models.length >= MAX_AGENT_MODELS) models.pop();
     models.push({ id: configured, label: configured, efforts: [...CLAUDE_EFFORTS] });
+  }
   const current =
     chosen &&
     (chosen.model === null || safeModelId(chosen.model) !== null) &&

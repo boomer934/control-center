@@ -567,7 +567,7 @@ const preview = (s) => `${s.slice(0, 4)}…(${s.length} chars)`;
  * Checks one JSON value. `id` is the machine identity (or null in CI, where only the generic
  * rules apply). Returns a list of findings `{ path, rule, preview }`, never the full value.
  */
-export function checkValue(value, id) {
+export function checkValue(value, id, file = '') {
   const findings = [];
   const words = id
     ? [id.username, id.hostname, id.gitName, id.gitEmail].filter((w) => w && w.length >= 3)
@@ -600,7 +600,12 @@ export function checkValue(value, id) {
     if (Array.isArray(v)) v.forEach((x, i) => visit(x, `${path}[${i}]`));
     else if (isObj(v)) {
       for (const [k, x] of Object.entries(v)) {
-        if (FORBIDDEN_KEYS.has(k))
+        const isRecordedCodexSkills =
+          file === 'codex-skills.control.jsonl' &&
+          value?.method === 'skills/list' &&
+          k === 'skills' &&
+          /^\$\.result\.data\[\d+\]$/.test(path);
+        if (FORBIDDEN_KEYS.has(k) && !isRecordedCodexSkills)
           findings.push({ path: `${path}.${k}`, rule: 'forbidden-key', preview: k });
         visit(x, `${path}.${k}`);
       }
@@ -629,7 +634,7 @@ export function checkDir(dir, id) {
         findings.push({ file: f, line: i + 1, path: '$', rule: 'invalid-json', preview: '' });
         return;
       }
-      for (const x of checkValue(value, id)) findings.push({ file: f, line: i + 1, ...x });
+      for (const x of checkValue(value, id, f)) findings.push({ file: f, line: i + 1, ...x });
     });
   }
   return { files, findings };

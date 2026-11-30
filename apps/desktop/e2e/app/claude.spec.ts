@@ -97,10 +97,14 @@ test.describe('chat dock', () => {
     await expect(page.getByRole('region', { name: 'Session timeline' })).toContainText(
       'Turn completed',
     );
-    const tool = dock.locator('details').filter({ hasText: 'echo refused' });
-    await expect(tool).not.toHaveAttribute('open');
-    await tool.locator('summary').click();
-    await expect(tool).toHaveAttribute('open', '');
+    // A tool call is one row that opens on its arguments and, when it failed, the reason.
+    const tool = dock.getByRole('button', { name: /echo refused/ });
+    await expect(tool).toHaveAttribute('aria-expanded', 'false');
+    await tool.click();
+    await expect(tool).toHaveAttribute('aria-expanded', 'true');
+    await expect(
+      dock.locator('.session-tool-body pre').filter({ hasText: 'echo refused' }),
+    ).toBeVisible();
     await expect(dock.getByRole('button', { name: 'New chat' })).toBeEnabled();
 
     const history = join(fixture, 'user-data', 'claude-history');
@@ -499,4 +503,50 @@ test('runs a Claude session from the renderer and streams its AgentEvents', asyn
   // an empty message never reaches the main process
   expect(result.emptyMessage).toContain('invalid-request');
   expect(result.closed).toBe(true);
+});
+
+test('offers the models Claude Code lists and keeps its capabilities without a chat', async () => {
+  // The shell starts both probes without a chat. A Codex update can arrive first.
+  await expect
+    .poll(
+      () =>
+        page.evaluate(async () => {
+          const snapshot = await window.api.capabilities.list();
+          return snapshot.agents.find((agent) => agent.agent === 'claude');
+        }),
+      { timeout: 30_000 },
+    )
+    .toMatchObject({ state: 'ready', version: '2.1.326' });
+
+  const result = await page.evaluate(async () => {
+    const api = window.api;
+    const after = await api.capabilities.list();
+    const state = await api.workspace.getState();
+    const id = crypto.randomUUID();
+    const catalog = new Promise<string[][]>((r) => {
+      const stop = api.claude.onUpdated((u) => {
+        if (u.id !== id || u.kind !== 'config') return;
+        stop();
+        r(u.catalog.models.map((m) => [m.id, m.efforts.join('/')]));
+      });
+    });
+    await api.claude.start({ id, workspaceId: state.active?.id ?? '' });
+    const models = await Promise.race([
+      catalog,
+      new Promise<string[][]>((r) => setTimeout(() => r([]), 30_000)),
+    ]);
+    await api.claude.close({ id });
+    const { revision } = await api.capabilities.list();
+    const seen = await api.capabilities.markSeen({ revision });
+    return { after, models, seen };
+  });
+  const ids = result.after.entries
+    .filter((e) => e.agent === 'claude')
+    .map((e) => `${e.kind}:${e.id}`);
+  expect(ids).toEqual(expect.arrayContaining(['model:opus', 'command:clear', 'agent:Plan']));
+  // the first read is the baseline: nothing is news yet
+  expect(result.after.entries.every((e) => e.status === 'seen')).toBe(true);
+  expect(result.models).toContainEqual(['opus', 'low/medium/high/xhigh/max']);
+  expect(result.models).toContainEqual(['claude-haiku-4-5-20251001', '']);
+  expect(result.seen).toBe('marked');
 });

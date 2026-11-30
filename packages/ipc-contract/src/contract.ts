@@ -27,6 +27,13 @@ import {
   GitWorkspaceSchema,
 } from './git';
 import { AgentConfigureResultSchema } from './agent-config';
+import { AppUpdateStatusSchema } from './app-update';
+import {
+  CapabilitiesChangedSchema,
+  CapabilityListSchema,
+  CapabilityMarkSeenResultSchema,
+  CapabilityMarkSeenSchema,
+} from './capabilities';
 import {
   ClaudeConfigureSchema,
   ClaudeHistoryListSchema,
@@ -41,6 +48,20 @@ import {
   ClaudeUpdateSchema,
   ClaudeWorkspaceSchema,
 } from './claude';
+import {
+  CodexConfigureSchema,
+  CodexHistoryListSchema,
+  CodexHistorySchema,
+  CodexHistoryTargetSchema,
+  CodexRespondSchema,
+  CodexSendResultSchema,
+  CodexSendSchema,
+  CodexStartResultSchema,
+  CodexStartSchema,
+  CodexTargetSchema,
+  CodexUpdateSchema,
+  CodexWorkspaceSchema,
+} from './codex';
 import {
   TerminalResizeSchema,
   TerminalResultSchema,
@@ -146,6 +167,8 @@ export const ERROR_KINDS = [
   'ipc-failure',
   'bridge-rejected',
   'claude-setup',
+  'codex-setup',
+  'capabilities',
 ] as const;
 
 export const StackFrameSchema = z
@@ -208,6 +231,18 @@ export const ErrorsChangedSchema = z.object({ revision: z.number().int().nonnega
 export const contract = {
   app: {
     getInfo: invoke('app:get-info', NoRequest, AppInfoSchema),
+    getUpdateStatus: invoke('app:get-update-status', NoRequest, AppUpdateStatusSchema),
+    setUpdateEnabled: invoke(
+      'app:set-update-enabled',
+      z.object({ enabled: z.boolean() }).strict(),
+      AppUpdateStatusSchema,
+    ),
+    restartToUpdate: invoke(
+      'app:restart-to-update',
+      NoRequest,
+      z.object({ restarting: z.boolean() }).strict(),
+    ),
+    updateStatus: event('app:update-status', AppUpdateStatusSchema),
   },
   errors: {
     list: invoke('errors:list', NoRequest, ErrorListSchema),
@@ -271,6 +306,30 @@ export const contract = {
     interrupt: invoke('claude:interrupt', ClaudeTargetSchema, z.boolean()),
     close: invoke('claude:close', ClaudeTargetSchema, z.boolean()),
     updated: event('claude:updated', ClaudeUpdateSchema),
+  },
+  codex: {
+    start: invoke('codex:start', CodexStartSchema, CodexStartResultSchema),
+    send: invoke('codex:send', CodexSendSchema, CodexSendResultSchema),
+    respond: invoke('codex:respond', CodexRespondSchema, z.boolean()),
+    configure: invoke('codex:configure', CodexConfigureSchema, AgentConfigureResultSchema),
+    listHistory: invoke('codex:list-history', CodexWorkspaceSchema, CodexHistoryListSchema),
+    readHistory: invoke(
+      'codex:read-history',
+      CodexHistoryTargetSchema,
+      CodexHistorySchema.nullable(),
+    ),
+    interrupt: invoke('codex:interrupt', CodexTargetSchema, z.boolean()),
+    close: invoke('codex:close', CodexTargetSchema, z.boolean()),
+    updated: event('codex:updated', CodexUpdateSchema),
+  },
+  capabilities: {
+    list: invoke('capabilities:list', NoRequest, CapabilityListSchema),
+    markSeen: invoke(
+      'capabilities:mark-seen',
+      CapabilityMarkSeenSchema,
+      CapabilityMarkSeenResultSchema,
+    ),
+    changed: event('capabilities:changed', CapabilitiesChangedSchema),
   },
   git: {
     status: invoke('git:status', GitWorkspaceSchema, GitStatusSchema),

@@ -15,6 +15,7 @@ import {
   type IpcMainInvokeEvent,
   type WebContentsDidStartNavigationEventParams,
 } from 'electron';
+import { autoUpdater } from 'electron-updater';
 import { contract, type Handlers } from '@control-center/ipc-contract';
 import {
   createEventEmitter,
@@ -22,8 +23,13 @@ import {
   type Emit,
   type EventReceiver,
 } from '@control-center/ipc-contract/main';
+import { createCapabilityService } from './capabilities/service';
 import { resolveClaude, resolveHookNode } from './claude/cli';
+import { createClaudeDiscovery } from './claude/discovery';
 import { createClaudeService } from './claude/service';
+import { resolveCodex } from './codex/cli';
+import { createCodexDiscovery } from './codex/discovery';
+import { createCodexService } from './codex/service';
 import type { ErrorsService } from './errors/service';
 import { openExternalSafely } from './hardening';
 import { fail as failGit } from './git/repository';
@@ -35,6 +41,7 @@ import { createProjectService } from './project/service';
 import { isAppUrl } from './security/urls';
 import { createTerminalService } from './terminal/service';
 import { resolveShell } from './terminal/shells';
+import { createUpdateService } from './updates/service';
 import { openInEditor } from './workspace/editor';
 import { resolveWorkspaceFile } from './workspace/paths';
 import { createWorkspaceService } from './workspace/service';
@@ -65,9 +72,12 @@ export function makeSenderCheck(devServer: URL | null) {
 
 function makeHandlers(
   errors: ErrorsService,
+  updates: ReturnType<typeof createUpdateService>,
   workspace: Handlers['workspace'],
   terminal: Handlers['terminal'],
   claude: Handlers['claude'],
+  codex: Handlers['codex'],
+  capabilities: Handlers['capabilities'],
   git: Handlers['git'],
   project: Handlers['project'],
   infra: Handlers['infra'],
@@ -83,6 +93,9 @@ function makeHandlers(
         platform: process.platform,
         packaged: app.isPackaged,
       }),
+      getUpdateStatus: updates.getStatus,
+      setUpdateEnabled: ({ enabled }) => updates.setEnabled(enabled),
+      restartToUpdate: updates.restart,
     },
     errors: {
       list: () => ({ revision: errors.store.revision, groups: errors.store.list() }),
@@ -102,6 +115,8 @@ function makeHandlers(
     workspace,
     terminal,
     claude,
+    codex,
+    capabilities,
     git,
     project,
     infra,
@@ -144,6 +159,8 @@ export function trustedReceivers(devServer: URL | null, owner?: number): EventRe
   return out;
 }
 
+/** At most one `capabilities:changed` every this many ms: a read and its save are one reload. */
+const CAPABILITIES_CHANGED_DELAY_MS = 100;
 /** At most one `errors:changed` every this many ms: an error storm is one reload, not hundreds. */
 const ERRORS_CHANGED_DELAY_MS = 50;
 
@@ -153,6 +170,18 @@ export function registerIpc(
   projectRoot: string,
 ): () => Promise<void> {
   const reportFailure = makeFailureRouter(errors);
+  const updates = createUpdateService({
+    updater:
+      app.isPackaged &&
+      process.platform === 'win32' &&
+      existsSync(join(process.resourcesPath, 'app-update.yml'))
+        ? autoUpdater
+        : undefined,
+    dataDir: app.getPath('userData'),
+    prepareForInstall: closeAgentSessions,
+    changed: (status) => emit(contract.app.updateStatus, status),
+    failed: () => errors.logger.warn('updater', 'update-operation-failed'),
+  });
   const terminals = createTerminalService();
   const gitService = createGitService();
   const machineSnapshot = createMachineSnapshotReader();
@@ -163,9 +192,36 @@ export function registerIpc(
     report: errors.report,
   });
   let hooksWarned = false;
+  const capabilityChanged = coalesce(
+    CAPABILITIES_CHANGED_DELAY_MS,
+    () =>
+      void capabilityService
+        .list()
+        .then(({ revision }) => emit(contract.capabilities.changed, { revision })),
+  );
+  const capabilityService = createCapabilityService({
+    file: join(app.getPath('userData'), 'capabilities.json'),
+    report: errors.report,
+    onChanged: () => capabilityChanged.trigger(),
+  });
+  const claudeDiscovery = createClaudeDiscovery({
+    dataDir: app.getPath('userData'),
+    report: errors.report,
+    program: async () => resolveClaude(),
+    capabilities: capabilityService,
+  });
+  const codexDiscovery = createCodexDiscovery({
+    dataDir: app.getPath('userData'),
+    report: errors.report,
+    program: () => resolveCodex(),
+    capabilities: capabilityService,
+    clientVersion: app.getVersion(),
+  });
   const claudeSessions = createClaudeService({
     dataDir: app.getPath('userData'),
     report: errors.report,
+    models: () => claudeDiscovery.models(),
+    onCapabilities: (read) => void capabilityService.record('claude', { ...read, additive: true }),
     prepareTurn: async (root, workspaceId, active, create) => {
       const current = await getWorkspaces()
         .then((workspaces) => workspaces.activeRootFor(workspaceId))
@@ -193,6 +249,27 @@ export function registerIpc(
       return { claude, hooks };
     },
   });
+  const codexSessions = createCodexService({
+    dataDir: app.getPath('userData'),
+    report: errors.report,
+    clientVersion: app.getVersion(),
+    program: () => {
+      // like Claude's catalog, the first session (or the first look at the list) reads Codex
+      void codexDiscovery.refresh();
+      return resolveCodex();
+    },
+    onCapabilitiesChanged: () => codexDiscovery.invalidate(),
+    prepareTurn: async (root, workspaceId, active, create) => {
+      const current = await getWorkspaces()
+        .then((workspaces) => workspaces.activeRootFor(workspaceId))
+        .catch(() => failGit('workspace-unavailable'));
+      if (root !== current) failGit('workspace-unavailable');
+      return gitService.checkpoint(root, workspaceId, active, create);
+    },
+  });
+  /** A turn of either provider, or a checkpoint being taken, keeps the workspace busy. */
+  const agentsBusy = (workspaceId: string) =>
+    claudeSessions.isWorkspaceBusy(workspaceId) || codexSessions.isWorkspaceBusy(workspaceId);
   const owners = new Map<number, { emit: Emit; controller: AbortController; close(): void }>();
   let workspaceService: ReturnType<typeof createWorkspaceService> | undefined;
   let choosingFolder = false;
@@ -224,6 +301,9 @@ export function registerIpc(
         projects.closeOwner(id);
         void claudeSessions.closeOwner(id).catch(() => {
           errors.logger.error('main', 'claude-window-close-failed');
+        });
+        void codexSessions.closeOwner(id).catch(() => {
+          errors.logger.error('main', 'codex-window-close-failed');
         });
         contents.off('did-start-navigation', onNavigation);
         contents.off('render-process-gone', owner.close);
@@ -331,7 +411,10 @@ export function registerIpc(
         cwd,
         shell,
         (update) => owner.emit(contract.terminal.updated, update),
-        (found, at) => claudeSessions.reportErrors(senderId, request.workspaceId, found, at),
+        (found, at) => {
+          claudeSessions.reportErrors(senderId, request.workspaceId, found, at);
+          codexSessions.reportErrors(senderId, request.workspaceId, found, at);
+        },
       );
     },
     write: async ({ id, data }, { senderId }) =>
@@ -346,13 +429,20 @@ export function registerIpc(
       const owner = windowOwner(senderId);
       if (!owner) return 'workspace-unavailable';
       const cwd = await (await getWorkspaces()).activeRootFor(request.workspaceId);
-      if (!cwd || owners.get(senderId) !== owner) return 'workspace-unavailable';
+      if (!cwd || owners.get(senderId) !== owner || updates.getStatus().phase === 'installing')
+        return 'workspace-unavailable';
       return claudeSessions.start(senderId, request, cwd, (update) =>
         owner.emit(contract.claude.updated, update),
       );
     },
     send: async ({ id, text }, { senderId }) =>
-      claudeSessions.send(senderId, id, text, (await getWorkspaces()).isActive),
+      claudeSessions.send(
+        senderId,
+        id,
+        text,
+        (await getWorkspaces()).isActive,
+        codexSessions.isWorkspaceBusy,
+      ),
     respond: async (request, { senderId }) =>
       claudeSessions.respond(senderId, request, (await getWorkspaces()).isActive),
     configure: (request, { senderId }) => claudeSessions.configure(senderId, request),
@@ -372,6 +462,45 @@ export function registerIpc(
     close: ({ id }, { senderId }) => claudeSessions.close(senderId, id),
   };
 
+  const codex: Handlers['codex'] = {
+    start: async (request, { senderId }) => {
+      if (senderId === undefined) return 'workspace-unavailable';
+      const owner = windowOwner(senderId);
+      if (!owner) return 'workspace-unavailable';
+      const cwd = await (await getWorkspaces()).activeRootFor(request.workspaceId);
+      if (!cwd || owners.get(senderId) !== owner || updates.getStatus().phase === 'installing')
+        return 'workspace-unavailable';
+      return codexSessions.start(senderId, request, cwd, (update) =>
+        owner.emit(contract.codex.updated, update),
+      );
+    },
+    send: async ({ id, text }, { senderId }) =>
+      codexSessions.send(
+        senderId,
+        id,
+        text,
+        (await getWorkspaces()).isActive,
+        claudeSessions.isWorkspaceBusy,
+      ),
+    respond: async (request, { senderId }) =>
+      codexSessions.respond(senderId, request, (await getWorkspaces()).isActive),
+    configure: (request, { senderId }) => codexSessions.configure(senderId, request),
+    listHistory: async ({ workspaceId }, { senderId }) => {
+      const workspaces = await getWorkspaces();
+      if (senderId === undefined || !windowOwner(senderId) || !workspaces.isActive(workspaceId))
+        return [];
+      return codexSessions.listHistory(workspaceId);
+    },
+    readHistory: async ({ workspaceId, historyId }, { senderId }) => {
+      const workspaces = await getWorkspaces();
+      if (senderId === undefined || !windowOwner(senderId) || !workspaces.isActive(workspaceId))
+        return null;
+      return codexSessions.readHistory(workspaceId, historyId);
+    },
+    interrupt: ({ id }, { senderId }) => codexSessions.interrupt(senderId, id),
+    close: ({ id }, { senderId }) => codexSessions.close(senderId, id),
+  };
+
   async function gitContext(workspaceId: string, senderId?: number) {
     if (senderId === undefined) return null;
     const owner = windowOwner(senderId);
@@ -385,7 +514,7 @@ export function registerIpc(
           workspaceId,
           owner: senderId,
           active,
-          busy: () => claudeSessions.isWorkspaceBusy(workspaceId),
+          busy: () => agentsBusy(workspaceId),
         }
       : null;
   }
@@ -436,9 +565,30 @@ export function registerIpc(
     },
   };
 
+  const capabilities: Handlers['capabilities'] = {
+    list: () => {
+      // the list answers at once; a read of the CLI, when due, arrives as `capabilities:changed`
+      void claudeDiscovery.refresh();
+      void codexDiscovery.refresh();
+      return capabilityService.list();
+    },
+    markSeen: ({ agent, revision }) => capabilityService.markSeen(agent, revision),
+  };
+
   const disposeHandlers = registerIpcHandlers(
     ipcMain,
-    makeHandlers(errors, workspace, terminal, claude, git, project, infra),
+    makeHandlers(
+      errors,
+      updates,
+      workspace,
+      terminal,
+      claude,
+      codex,
+      capabilities,
+      git,
+      project,
+      infra,
+    ),
     {
       isTrustedSender: makeSenderCheck(devServer),
       onFailure: reportFailure,
@@ -454,14 +604,30 @@ export function registerIpc(
     emit(contract.errors.changed, { revision: errors.store.revision }),
   );
   const stopErrors = errors.store.onChange(errorsChanged.trigger);
+  updates.start();
+
+  // Await both providers even if one fails. The update IPC stays available to report failures.
+  async function closeAgentSessions(): Promise<void> {
+    const results = await Promise.allSettled([claudeSessions.closeAll(), codexSessions.closeAll()]);
+    for (const result of results) {
+      if (result.status === 'rejected') throw result.reason;
+    }
+  }
 
   return () => {
+    updates.dispose();
     claudeSessions.terminateAll();
+    codexSessions.terminateAll();
     projects.dispose();
     for (const owner of owners.values()) owner.close();
     stopErrors();
     errorsChanged.cancel();
+    capabilityChanged.cancel();
     disposeHandlers();
-    return claudeSessions.closeAll();
+    return Promise.all([
+      closeAgentSessions(),
+      claudeDiscovery.close(),
+      codexDiscovery.close(),
+    ]).then(() => undefined);
   };
 }

@@ -120,6 +120,17 @@ body {
   color: var(--st-error);
 }
 
+.status .status-update {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.status-update .status-btn {
+  color: var(--fg-1);
+  text-decoration: underline;
+  text-underline-offset: var(--sp-1);
+}
+
 /* ---------- panels ---------- */
 .view {
   height: 100%;
@@ -448,4 +459,13 @@ body {
 .gallery [class*='pulse'],
 .gallery .breathe {
   animation: none;
+}
+
+/* Browser surfaces in the palette: selection, scrollbars (ADR 0019). */
+::selection {
+  background: color-mix(in oklab, var(--orch, var(--accent)) 32%, transparent);
+}
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--line-2) transparent;
 }

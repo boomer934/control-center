@@ -102,8 +102,28 @@
   --diff-add-fg: #a9e28f;
   --diff-del-bg: #341618;
   --diff-del-fg: #ffa3a3;
+  --ft-ts: #6aa8f5;
+  --ft-js: #e6cf62;
+  --ft-react: #6fd3ef;
+  --ft-json: #e0aa5e;
+  --ft-md: #a7b6cc;
+  --ft-style: #d593ea;
+  --ft-html: #f28c6c;
+  --ft-py: #72cfae;
+  --ft-go: #78cde6;
+  --ft-rs: #e7a076;
+  --ft-config: #a3abb8;
+  --ft-image: #ee93b5;
+  --ft-shell: #a1d987;
+  --orch-violet: #c4a5ff;
+  --orch-coral: #ff9a7a;
+  --orch-mint: #7ee3bd;
+  --orch-sky: #86cdf7;
+  --orch-rose: #f6a6cf;
+  --orch-ivory: #e6dfcc;
   --scrim: #000000a6;
   --shadow-overlay: 0 12px 32px #0000009e, 0 2px 6px #00000066;
+  --shadow-raise: 0 6px 16px #00000073, 0 1px 3px #00000080;
   color-scheme: dark;
 }
 
@@ -138,8 +158,28 @@
   --diff-add-fg: #24560a;
   --diff-del-bg: #fbe2e2;
   --diff-del-fg: #a3191c;
+  --ft-ts: #2160b8;
+  --ft-js: #7d6400;
+  --ft-react: #08708f;
+  --ft-json: #8c5a06;
+  --ft-md: #4c5d75;
+  --ft-style: #8530a0;
+  --ft-html: #ad4020;
+  --ft-py: #0f7556;
+  --ft-go: #006f90;
+  --ft-rs: #9c4c16;
+  --ft-config: #59616e;
+  --ft-image: #a82c5c;
+  --ft-shell: #3b7514;
+  --orch-violet: #6a3fd1;
+  --orch-coral: #b8401a;
+  --orch-mint: #0b7a55;
+  --orch-sky: #0a6698;
+  --orch-rose: #b01e66;
+  --orch-ivory: #5c564a;
   --scrim: #14141447;
   --shadow-overlay: 0 12px 32px #0000002e, 0 2px 6px #00000014;
+  --shadow-raise: 0 6px 16px #0000001f, 0 1px 3px #00000024;
   color-scheme: light;
 }
 

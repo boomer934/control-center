@@ -141,6 +141,8 @@ export interface AgentPresence {
   target?: string;
   /** Time of the agent's latest event, to pick whom to follow. */
   lastActive: number;
+  /** Workspace files the agent read or wrote so far, in order of first touch (its branches). */
+  files: { path: string; write: boolean }[];
   action?: { target: string | null; toolUseId: string; since: number };
 }
 
@@ -530,6 +532,10 @@ export class MapActivity {
       const target = focus && focus.kind !== 'agent' ? targetOf(focus) : undefined;
       const last = mine.at(-1);
       const config = agent.configurations.findLast((item) => item.at <= t);
+      const touched = new Map<string, boolean>();
+      for (const done of mine)
+        for (const path of done.files)
+          touched.set(path, (touched.get(path) ?? false) || done.write);
       agents.push({
         id: agent.id,
         name: agent.name,
@@ -549,6 +555,7 @@ export class MapActivity {
           },
         }),
         lastActive: Math.max(agent.start, last ? Math.min(t, visibleEnd(last)) : agent.start),
+        files: [...touched].map(([path, write]) => ({ path, write })),
       });
     }
 

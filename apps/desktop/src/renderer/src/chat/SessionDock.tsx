@@ -1,4 +1,5 @@
-import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { AgentEvent } from '@control-center/event-schema';
 import {
   MAX_CLAUDE_MESSAGE_CHARS,
@@ -7,8 +8,10 @@ import {
   type ClaudePermission,
   type ClaudePermissionChoice,
 } from '@control-center/ipc-contract/claude';
-import { Button, StateTag } from '../ui/primitives';
+import { Glyph, Icon } from '../ui/icons';
+import { Button, Kbd } from '../ui/primitives';
 import { MessageMarkdown as Text } from '../ui/MessageMarkdown';
+import { Spark } from '../ui/Spark';
 import { claudeTurn, modelWarning } from './claudeConfig';
 import type { ClaudeChat } from './useClaudeChat';
 import './session.css';
@@ -133,6 +136,14 @@ function ClaudeConfiguration({ chat }: { chat: ClaudeChat }) {
     </>
   );
 }
+const EASE_OUT = [0.22, 1, 0.36, 1] as const;
+
+/** First prompts offered on an empty session: they fill the composer, they never send. */
+const SUGGESTIONS = [
+  'Explain how this project is organized',
+  'Run the tests and fix what fails',
+  'Review my uncommitted changes',
+];
 
 type ToolResult = Extract<AgentEvent, { type: 'tool.completed' | 'tool.failed' }>;
 
@@ -148,53 +159,124 @@ function groupTools(records: ClaudeHistoryRecord[]) {
   return results;
 }
 
+/** A turn of the conversation rises into place once, when it arrives. */
+function Enter({ children, className }: { children: ReactNode; className?: string }) {
+  const reduce = useReducedMotion();
+  return (
+    <motion.div
+      className={className}
+      initial={reduce ? false : { opacity: 0, y: 6 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.22, ease: EASE_OUT }}
+    >
+      {children}
+    </motion.div>
+  );
+}
+
+function Who({ sub }: { sub?: boolean }) {
+  return (
+    <h3 className="session-who">
+      <span className="session-avatar" aria-hidden="true">
+        <Spark />
+      </span>
+      {sub ? 'Subagent' : 'Claude'}
+    </h3>
+  );
+}
+
+/** One tool call: a compact row that opens on its arguments and, when it failed, the reason. */
+function ToolCall({
+  event,
+  result,
+}: {
+  event: Extract<AgentEvent, { type: 'tool.called' }>;
+  result?: ToolResult;
+}) {
+  const [open, setOpen] = useState(false);
+  const reduce = useReducedMotion();
+  const state = result?.type === 'tool.failed' ? 'error' : result ? 'done' : 'running';
+  const status = state === 'error' ? 'Failed' : state === 'done' ? 'Done' : 'Running';
+  const detail = Boolean(event.target) || result?.type === 'tool.failed';
+  return (
+    <div className={`session-tool s-${state}`} data-state={state}>
+      <button
+        type="button"
+        className="session-tool-row"
+        aria-expanded={detail ? open : undefined}
+        disabled={!detail}
+        onClick={() => setOpen((v) => !v)}
+      >
+        <Glyph name={`s-${state}`} />
+        <span className="session-tool-name">{event.tool}</span>
+        {event.target && <span className="session-tool-target">{event.target}</span>}
+        <span className="sr-only">· {status}</span>
+        {detail && <Icon name="chev-r" className={`session-tool-chev${open ? ' open' : ''}`} />}
+      </button>
+      <AnimatePresence initial={false}>
+        {open && (
+          <motion.div
+            className="session-tool-body"
+            initial={reduce ? { opacity: 0 } : { height: 0, opacity: 0 }}
+            animate={reduce ? { opacity: 1 } : { height: 'auto', opacity: 1 }}
+            exit={reduce ? { opacity: 0 } : { height: 0, opacity: 0 }}
+            transition={{ duration: 0.2, ease: EASE_OUT }}
+          >
+            {event.target && <pre>{event.target}</pre>}
+            {result?.type === 'tool.failed' && (
+              <p className="session-tool-fail">{result.detail ?? result.reason}</p>
+            )}
+          </motion.div>
+        )}
+      </AnimatePresence>
+      {state === 'running' && <span className="prog run" aria-hidden="true" />}
+    </div>
+  );
+}
+
 const Transcript = memo(function Transcript({ records }: { records: ClaudeHistoryRecord[] }) {
   const results = groupTools(records);
   return records.map((record, index) =>
     record.kind === 'prompt' ? (
-      <article className="session-message session-prompt" key={index}>
-        <h3>You</h3>
+      <Enter className="session-message session-prompt" key={index}>
+        <h3 className="sr-only">You</h3>
         <p>{record.text}</p>
-      </article>
+      </Enter>
     ) : record.kind === 'checkpoint-warning' ? (
-      <p className="shell-error" role="status" key={index}>
-        Turn started without a Git checkpoint ({record.code}).
-      </p>
+      <Enter className="session-note warn" key={index}>
+        <Glyph name="s-error" />
+        <p role="status">Turn started without a Git checkpoint ({record.code}).</p>
+      </Enter>
     ) : record.kind === 'events' ? (
       record.events.map((event) => {
         const key = `${index}-${event.seq}`;
         if (event.type === 'message.assistant') {
           return (
-            <article className="session-message" key={key}>
-              <h3>{event.agentId === 'main' ? 'Claude' : 'Subagent'}</h3>
-              <Text text={event.text} />
-            </article>
+            <Enter className="session-message" key={key}>
+              <Who sub={event.agentId !== 'main'} />
+              <div className="session-md">
+                <Text text={event.text} />
+              </div>
+            </Enter>
           );
         }
         if (event.type === 'tool.called') {
-          const result = results.get(event.toolUseId);
           return (
-            <details className="session-tool" key={key}>
-              <summary>
-                <span>{event.tool}</span>{' '}
-                <span className="shell-muted">
-                  {result?.type === 'tool.failed' ? '· Failed' : result ? '· Done' : '· Running'}
-                </span>
-              </summary>
-              {event.target && <pre>{event.target}</pre>}
-              {result?.type === 'tool.failed' && (
-                <p className="shell-muted">{result.detail ?? result.reason}</p>
-              )}
-            </details>
+            <Enter className="session-tool-wrap" key={key}>
+              <ToolCall event={event} result={results.get(event.toolUseId)} />
+            </Enter>
           );
         }
         if (event.type === 'session.ended' && !event.ok) {
           return (
-            <p className="shell-muted" key={key}>
-              {event.reason === 'interrupted'
-                ? 'Turn stopped.'
-                : (event.summary ?? 'The turn ended with an error. See Problems for details.')}
-            </p>
+            <Enter className="session-note" key={key}>
+              <Glyph name={event.reason === 'interrupted' ? 's-idle' : 's-error'} />
+              <p>
+                {event.reason === 'interrupted'
+                  ? 'Turn stopped.'
+                  : (event.summary ?? 'The turn ended with an error. See Problems for details.')}
+              </p>
+            </Enter>
           );
         }
         return null;
@@ -212,9 +294,23 @@ function Permission({
   pending: boolean;
   respond(choice: ClaudePermissionChoice): void;
 }) {
+  const reduce = useReducedMotion();
   return (
-    <section className="session-permission" aria-labelledby={request.requestId}>
-      <h3 id={request.requestId}>Allow {request.tool}?</h3>
+    <motion.section
+      className="session-permission"
+      aria-labelledby={request.requestId}
+      initial={reduce ? false : { opacity: 0, y: 10, scale: 0.98 }}
+      animate={{ opacity: 1, y: 0, scale: 1 }}
+      transition={{ type: 'spring', stiffness: 420, damping: 34 }}
+    >
+      <h3 id={request.requestId}>
+        <span className="session-permission-mark" aria-hidden="true">
+          <Glyph name="s-waiting" />
+        </span>
+        <span>
+          Allow <b>{request.tool}</b>?
+        </span>
+      </h3>
       <pre id={`${request.requestId}-arguments`} tabIndex={0} aria-label="Tool arguments">
         {request.details}
       </pre>
@@ -230,6 +326,7 @@ function Permission({
         </Button>
         {request.canRemember && (
           <Button
+            variant="ghost"
             disabled={pending}
             onClick={() => respond('session')}
             aria-describedby={`${request.requestId}-scope`}
@@ -243,9 +340,34 @@ function Permission({
           Applies to this exact tool and arguments.
         </p>
       )}
-    </section>
+    </motion.section>
   );
 }
+
+function Welcome({ children, title, text }: { children?: ReactNode; title: string; text: string }) {
+  const reduce = useReducedMotion();
+  return (
+    <motion.div
+      className="session-welcome"
+      initial={reduce ? false : { opacity: 0, y: 8 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.3, ease: EASE_OUT }}
+    >
+      <span className="session-welcome-mark" aria-hidden="true">
+        <Spark />
+      </span>
+      <h3>{title}</h3>
+      <p>{text}</p>
+      {children}
+    </motion.div>
+  );
+}
+
+const SEND_ICON = (
+  <svg viewBox="0 0 16 16" aria-hidden="true" className="session-send-ic">
+    <path d="M8 13V3.5M3.75 7.5 8 3.25l4.25 4.25" />
+  </svg>
+);
 
 export function SessionDock({
   chat,
@@ -279,6 +401,18 @@ export function SessionDock({
   const permission = chat.permissions[0];
   const { draft } = chat;
   const { listHistory } = chat;
+  const status = !workspace
+    ? 'No workspace'
+    : chat.permissions.length
+      ? `Waits for you (${chat.permissions.length})`
+      : running
+        ? 'Working'
+        : archived
+          ? 'Saved session, read only'
+          : chat.id
+            ? 'Ready'
+            : 'New session';
+  const tone = chat.permissions.length ? 'waiting' : running ? 'running' : 'idle';
 
   useLayoutEffect(() => {
     if (!showHistory && following.current && scroll.current)
@@ -316,6 +450,8 @@ export function SessionDock({
     };
   }, [listHistory, showHistory]);
 
+  const empty = !chat.records.length && !running && !chat.partial;
+
   return (
     <aside
       className="dock-fill dock-side session-dock"
@@ -323,7 +459,15 @@ export function SessionDock({
       data-testid="right-dock"
     >
       <header className="session-heading">
-        <h2 className="dock-title">Session</h2>
+        <span className={`session-head-mark s-${tone}`} aria-hidden="true">
+          <Spark turning={running} />
+        </span>
+        <div className="session-head-text">
+          <h2 className="dock-title">Session</h2>
+          <span className={`session-status s-${tone}`} aria-hidden="true">
+            {status}
+          </span>
+        </div>
         <div className="session-actions">
           {workspace && (
             <Button
@@ -331,7 +475,9 @@ export function SessionDock({
               aria-pressed={showHistory}
               disabled={chat.pending}
               onClick={() => setShowHistory(!showHistory)}
+              title="Saved sessions of this workspace"
             >
+              <Icon name="restore" />
               History
             </Button>
           )}
@@ -345,6 +491,7 @@ export function SessionDock({
                 void chat.newSession();
               }}
             >
+              <Icon name="plus" />
               New chat
             </Button>
           )}
@@ -357,41 +504,49 @@ export function SessionDock({
             ? 'Claude is running.'
             : ''}
       </div>
-      <div className="session-state" aria-hidden="true">
-        {chat.permissions.length > 0 ? (
-          <>
-            <StateTag state="waiting" /> <span>{chat.permissions.length} pending</span>
-          </>
-        ) : running ? (
-          <StateTag state="running" />
-        ) : null}
-      </div>
       {chat.error && (
-        <p className="shell-error" role="alert">
-          {chat.error}
+        <p className="session-note error" role="alert">
+          <Glyph name="s-error" />
+          <span>{chat.error}</span>
         </p>
       )}
       {!workspace ? (
-        <div className="session-empty">
-          <p className="shell-muted">Choose a workspace to start a Claude session.</p>
-          <Button onClick={chooseWorkspace}>Open workspace</Button>
+        <div className="session-scroll">
+          <Welcome
+            title="Open a workspace"
+            text="Pick the folder Claude should work in. Its files appear on the map, and every read, edit and command lights them up."
+          >
+            <Button variant="primary" onClick={chooseWorkspace}>
+              <Icon name="folder" />
+              Open workspace
+            </Button>
+          </Welcome>
         </div>
       ) : showHistory && chat.permissions.length === 0 ? (
         <section className="session-scroll" aria-label="Session history">
           {historyError ? (
-            <p className="shell-error" role="alert">
-              Could not load history. Reopen History to retry.
+            <p className="session-note error" role="alert">
+              <Glyph name="s-error" />
+              <span>Could not load history. Reopen History to retry.</span>
             </p>
           ) : history === null ? (
             <p className="shell-muted" role="status">
               Loading sessions…
             </p>
           ) : history.length === 0 ? (
-            <p className="shell-muted">No saved sessions in this workspace.</p>
+            <Welcome
+              title="No saved sessions"
+              text="Sessions of this workspace are kept here once Claude has answered."
+            />
           ) : (
             <ul className="session-history">
-              {history.map(({ id, title, updatedAt }) => (
-                <li key={id}>
+              {history.map(({ id, title, updatedAt }, i) => (
+                <motion.li
+                  key={id}
+                  initial={{ opacity: 0, x: -6 }}
+                  animate={{ opacity: 1, x: 0 }}
+                  transition={{ duration: 0.2, delay: Math.min(i, 8) * 0.025, ease: EASE_OUT }}
+                >
                   <Button
                     variant="ghost"
                     disabled={running || chat.pending}
@@ -404,7 +559,7 @@ export function SessionDock({
                     <span>{title || 'Claude session'}</span>
                     <time dateTime={updatedAt}>{new Date(updatedAt).toLocaleString()}</time>
                   </Button>
-                </li>
+                </motion.li>
               ))}
             </ul>
           )}
@@ -420,15 +575,41 @@ export function SessionDock({
           tabIndex={0}
           aria-label="Conversation"
         >
-          {!chat.records.length && !running && (
-            <p className="shell-muted">Send a message to start Claude in this workspace.</p>
+          {empty && !archived && (
+            <Welcome
+              title="What should Claude do?"
+              text="Describe a task. You will see each file it reads or edits on the map, and approve what needs your say."
+            >
+              <div className="session-suggest">
+                {SUGGESTIONS.map((text) => (
+                  <button
+                    key={text}
+                    type="button"
+                    className="session-chip"
+                    onClick={() => {
+                      chat.setDraft(text);
+                      composer.current?.focus();
+                    }}
+                  >
+                    {text}
+                  </button>
+                ))}
+              </div>
+            </Welcome>
           )}
           <Transcript records={chat.records} />
-          {chat.partial && (
+          {chat.partial ? (
             <article className="session-message" data-testid="claude-streaming">
-              <h3>Claude</h3>
+              <Who />
               <p className="session-stream">{chat.partial}</p>
             </article>
+          ) : (
+            running && (
+              <Enter className="session-working">
+                <Spark turning />
+                <span>Working</span>
+              </Enter>
+            )
           )}
         </div>
       )}
@@ -442,7 +623,7 @@ export function SessionDock({
       )}
       {workspace &&
         (archived ? (
-          <div className="session-composer">
+          <div className="session-composer session-resume">
             {chat.resumable ? (
               <Button
                 variant="primary"
@@ -470,35 +651,49 @@ export function SessionDock({
             }}
           >
             <ClaudeConfiguration chat={chat} />
-            <label htmlFor="claude-prompt">Message Claude</label>
-            <textarea
-              ref={composer}
-              id="claude-prompt"
-              rows={2}
-              value={draft}
-              maxLength={MAX_CLAUDE_MESSAGE_CHARS}
-              onChange={(event) => chat.setDraft(event.target.value)}
-              onKeyDown={(event) => {
-                if (
-                  event.key === 'Enter' &&
-                  (event.ctrlKey || event.metaKey) &&
-                  !event.nativeEvent.isComposing
-                ) {
+            <label htmlFor="claude-prompt" className="sr-only">
+              Message Claude
+            </label>
+            <div className="composer-box">
+              <textarea
+                ref={composer}
+                id="claude-prompt"
+                rows={1}
+                value={draft}
+                placeholder={
+                  running ? 'Claude is working…' : 'Ask Claude to change, explain or fix…'
+                }
+                maxLength={MAX_CLAUDE_MESSAGE_CHARS}
+                onChange={(event) => chat.setDraft(event.target.value)}
+                onKeyDown={(event) => {
+                  // Enter sends, Shift+Enter starts a new line (Ctrl+Enter still sends).
+                  if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing)
+                    return;
                   event.preventDefault();
                   event.currentTarget.form?.requestSubmit();
-                }
-              }}
-            />
-            <div className="session-actions">
-              {running ? (
-                <Button disabled={chat.pending} onClick={() => void chat.interrupt()}>
-                  Stop
-                </Button>
-              ) : (
-                <Button type="submit" variant="primary" disabled={!draft.trim() || chat.pending}>
-                  Send
-                </Button>
-              )}
+                }}
+              />
+              <div className="composer-bar">
+                <span className="composer-hint" aria-hidden="true">
+                  <Kbd>Enter</Kbd> send <Kbd>Shift</Kbd>+<Kbd>Enter</Kbd> new line
+                </span>
+                {running ? (
+                  <Button disabled={chat.pending} onClick={() => void chat.interrupt()}>
+                    <Icon name="stop" />
+                    Stop
+                  </Button>
+                ) : (
+                  <button
+                    type="submit"
+                    className="composer-send"
+                    aria-label="Send"
+                    title="Send (Enter)"
+                    disabled={!draft.trim() || chat.pending}
+                  >
+                    {SEND_ICON}
+                  </button>
+                )}
+              </div>
             </div>
           </form>
         ))}

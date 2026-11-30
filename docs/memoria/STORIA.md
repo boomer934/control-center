@@ -1,15 +1,101 @@
 # Storia del progetto
 
+## 2026-11-30 — Correzione del job probe di Compat watch (5h.6)
+
+- **Problema.** Il run 46416241976 è fallito: il job Windows `probe` non installava le dipendenze, quindi `probe.mjs` non trovava `@control-center/agent-compat`. Il report vuoto veniva caricato comunque e il job `publish` falliva dopo con «Unexpected end of JSON input».
+- **Fatto.** Il job `probe` installa dal lockfile con `pnpm install --frozen-lockfile --ignore-scripts`, sempre senza segreti. Il nuovo comando `watch.mjs check` riusa `parseReport` e ferma il job prima dell'upload se il report è vuoto, non è JSON o non corrisponde alle versioni pianificate. L'upload usa `if-no-files-found: error`.
+- **Verifica.** `pnpm verify` verde (639 test passati, 5 saltati). `check` provato su report vuoto, troncato, incompleto e valido. Il workflow va collaudato sul run pianificato o con un `workflow_dispatch` su `main`.
+
+## 2026-11-30 — Vista «News & capabilities» (5h.5)
+
+- **Fatto.** Vista `#/capabilities` con scorciatoia, palette, badge, inventario filtrabile, marcatura delle novità per revisione e avviso di cambio versione nella barra di stato. Ribasata dopo il ridisegno del frontend e l'arrivo degli aggiornamenti dell'app.
+- **Decisioni.** La vista usa il contratto `capabilities:*` e i testi riportati dalle CLI. Il testo della versione usa il token tipografico medio per migliorare la leggibilità.
+- **Verifica.** E2E Electron delle suite capacità, Claude e Codex, incluse voci nuove, modificate e rimosse senza chat. La revisione Claude ha portato a due correzioni coperte da E2E: focus dopo «Mark as seen» e chiusura dell’avviso di versione anche aprendo la vista da tastiera. Sonde delle due CLI reali riuscite. Impeccable senza rilievi a 960×600 nei due temi.
+- **Resta.** CI Windows e merge della vista. Il workflow 5h.6 è su `main` dalla PR #84; il collaudo su GitHub richiede il secret `COMPAT_BOT_TOKEN`.
+
+## 2026-11-30 — Revisione Claude dell’updater Windows (PR #83)
+
+- **Fatto.** Il workflow crea il tag della bozza, verifica che punti allo SHA di Release Please e riprende una bozza con l’input `tag`. Le azioni di rilascio sono fissate a SHA. Un file o una directory piena all’indirizzo della preferenza non impediscono la riattivazione. Se il riavvio viene rifiutato, l’app apre Settings e mostra l’avviso.
+- **Decisioni.** L’ADR degli aggiornamenti passa a 0020 per evitare la collisione con l’ADR 0019 della PR #86. Il riavvio esplicito aspetta la chiusura delle sessioni e il salvataggio della cronologia prima di lanciare NSIS.
+- **Problemi e verifiche.** Con due installer reali su feed locale e un ritardo controllato di 12 s, prima della correzione NSIS interrompeva la chiusura. Dopo la correzione, cronologia salvata, uscita pulita e riapertura alla versione 90.1.0. `pnpm verify` verde (605 test passati, 5 saltati). Verificati il percorso di errore in Electron, `actionlint` e i casi di corrispondenza tra tag, commit e bozza. Resta la prova con le prime due release GitHub dotate di installer.
+
+## 2026-11-27 — Aggiornamenti Windows e installer NSIS (5h.7)
+
+- **Fatto.** Codex è subentrato per crediti Claude esauriti e ha implementato la 5h.7 in `control-center-5h7` su `codex/5h7-auto-update`. In `STATO.md` la corsia Claude riparte dalla 5h.2 già unita (PR #81), con la 5h.6 dopo la sonda 5h.4.
+- **Decisioni.** Anticipati installer NSIS x64, canale stabile e manifesti, versione dal pacchetto radice. Release Please pubblica la bozza solo dopo l'allegato dei tre asset. Il main conserva l'opt-out, invia `app:update-status` e installa alla chiusura o con «Restart to update». Firma e beta in Fase 10 (ADR 0020).
+- **Verifica.** `pnpm verify` con 602 test passati e 5 saltati. `pnpm dist` con ConPTY precompilato, SHA-512 dell'installer confrontato con `latest.yml`, `actionlint`, 18 E2E di sicurezza e 10 E2E del pacchetto. Prova installata 90.0.0 → 90.1.0 su feed isolato, con pulsante di riavvio e alla chiusura normale senza riapertura. Verifica Impeccable a 960×600 nei due temi.
+- **Resta.** Revisione della PR, CI e aggiornamento da GitHub con due release ufficiali dotate di installer.
+
 Diario delle sessioni, con la voce più recente in alto. Ogni voce: cosa è stato fatto, decisioni prese, problemi incontrati.
 
 ---
 
-## 2026-11-27 — Modello ed effort per turno di Claude (5f.2)
+## 2026-11-30 — Controllo giornaliero delle CLI (5h.6) e revisione della PR #82
 
-- **Fatto.** Fixture, test e selettori nel compositore su `feat/5f2-model-effort-ui`. La scelta del turno successivo usa il catalogo IPC e torna alla ripresa. Vista Live, Agents, Inspector e replay mostrano i valori registrati. La timeline segnala `session.configChanged` e l'ispettore mostra anche i valori precedenti quando disponibili.
-- **Decisioni.** L'avviso precede l'invio quando cambia il modello e si può chiudere o nascondere per la sessione. La stima usa input, letture e scritture della cache dell'ultimo `usage.updated` del Claude principale con `scope: message`. Se l'alias non è risolvibile con i dati del turno precedente, l'avviso è condizionale. I dati mancanti nei turni storici restano assenti.
-- **Verifica.** `pnpm verify` verde con 498 test passati e 2 saltati. E2E di configurazione con CLI simulata verde. Impeccable in Electron nei temi scuro e chiaro a 1440×900 e 960×600. La riga della mappa mantiene leggibile il modello alla larghezza minima.
-- **Problemi.** `pnpm e2e` locale ha 79 verdi, quattro snapshot falliti e due confronti dell'URL dev falliti per `#/live`. I sei fallimenti si riproducono sul checkout di `origin/main` (`3786c40`).
+- **Fatto.** PR #81 (5h.2) unita (`59db811`). Revisione Claude della PR #82 (5h.4, sonda di compatibilità di Codex): nessuna correzione al codice, solo il ribase della memoria. Su `feat/compat-watch`: `.github/workflows/compat-watch.yml` in tre job (`plan`, `probe` senza segreti su Windows, `publish`), `scripts/compat/watch.mjs` con 8 test, guardia sui branch `compat/` nel job obbligatorio "Project memory updated", scope `compat` in commitlint.
+- **Decisioni.** Il job della memoria dà solo un avviso alle PR `feat`, quindi le PR `chore(compat)` non richiedono un'eccezione; lo stesso job, già obbligatorio nella protezione di `main`, impedisce l'auto-merge di un branch `compat/` che tocca altri file. La compatibilità si ricava dai campi del report e non dallo `status`, perché il report viene dal job che esegue le CLI appena pubblicate. Il bot aggiunge versioni ed effort nuovi, mai rimuove. Il workflow si unisce dopo la #82, da cui dipende; il branch parte da `main` per non toccare i file di Codex.
+- **Verifica.** `pnpm verify` verde (604 test). Prova completa sui dati veri, con il `probe.mjs` della #82 estratto nella scratchpad: Claude Code 2.1.332 compatibile → `compat.json` con una riga in più, formato identico a prettier; Codex 0.172.0 `changed` → issue. Il workflow non è ancora girato su GitHub: servono il segreto `COMPAT_BOT_TOKEN` e "Allow auto-merge".
+- **Problemi.** Codex ha fatto la 5h.7 (PR #83), che in `CORSIE.md` è della corsia Claude, prima della decisione sul packaging NSIS: da rivedere con l'utente.
+
+## 2026-11-30 — Fixture Codex App Server (5h.3)
+
+- **Fatto.** Tre risposte del Codex App Server ripulite e servite da `fake-codex`: `experimentalFeature/list`, `skills/list` e `mcpServerStatus/list`.
+- **Decisioni.** Home isolata per la risposta MCP e percorsi fittizi nella skill. Il sanitizer ammette il campo `skills` solo nella posizione prevista della fixture dedicata.
+- **Verifica.** Controllo delle 19 fixture e `pnpm verify` verdi. Il test della sonda copre le risposte nuove e i metodi ancora non supportati.
+- **Problemi.** Restano revisione Claude e merge.
+
+## 2026-11-27 — Passaggio della revisione UI/UX a Codex
+
+- **Decisione.** Claude ha esaurito i crediti. Codex prende temporaneamente in carico la ripresa di `feat/revisione-frontend`.
+- **Fatto.** Verificati il commit locale `13589c8` e i worktree. Registrati rebase, collaudo Electron, push e PR come prossimi passi.
+
+## 2026-11-30 — Revisione Claude della sonda di compatibilità (PR #82)
+
+- **Fatto.** Rebase dopo la #81. La sonda usa gli schemi Zod del pacchetto per dati, snapshot e versioni. I test coprono i dati inclusi nell’app, l’ordine dei passi, le CLI con launcher JavaScript, i fallimenti e l’isolamento delle credenziali.
+- **Decisioni.** Una pulizia fallita aggiunge `cleanup: failed` senza alterare l’esito della sonda. Su Windows, timeout e limite di output terminano l’albero dei processi con `taskkill /T /F`.
+- **Problemi.** Risolti due conflitti nella memoria di progetto conservando le voci delle due fasi. Sonda reale compatibile con Claude Code 2.1.322 e 2.1.326 e Codex 0.171.0-alpha.13.2. Il test Windows conferma la terminazione del processo avviato da un launcher JavaScript. `pnpm verify` verde (616 test passati, 5 saltati). Corretto il test Electron che attendeva la prima notifica dell’inventario: ora attende che Claude sia pronto, anche quando Codex pubblica una revisione per primo.
+
+## 2026-11-27 — Sonda di compatibilità delle CLI (5h.4)
+
+- **Fatto.** `compat.json` validato da Zod alimenta le versioni provate e i fallback della CLI Claude. La sonda installa le versioni npm in directory temporanee, verifica i flag e gli effort di Claude e confronta feature e schema Codex con lo snapshot del protocollo usato dall'app.
+- **Decisioni.** Un nuovo metodo o una nuova feature appare nel report compatibile. La sonda segnala un contratto rotto e distingue i cambiamenti che richiedono una verifica. La CLI Claude 2.1.326 riconosce `--permission-prompt-tool` anche se l'help lo cita solo nella descrizione. Il riconoscimento viene controllato con l'errore di argomento mancante.
+- **Verifica.** Sonde reali su Windows con Claude Code 2.1.322 e 2.1.326 e Codex 0.171.0-alpha.13.2. `pnpm verify` verde con 585 test passati e 4 saltati. Build Electron e 27 E2E mirati passati.
+- **Da fare.** Revisione Claude e merge della 5h.4, poi il workflow della 5h.6 potrà usare il comando documentato.
+
+## 2026-11-27 — Inventario Codex, metodi ammessi e sonde (5h.2)
+
+- **Fatto.** PR #80 unita (`b4ad79f`). Su `feat/codex-capabilities`: elenchi chiusi dei metodi dell'app-server (`codex/methods.ts`) obbligatori in `createRpcClient`, con rifiuto prima dell'invio; inventario Codex (`codex/inventory.ts`) da feature, skill, hook, plugin installati, server MCP e tool, capacità del provider, profili e modelli; sonda senza chat (`codex/discovery.ts`); `deprecationNotice` in Console e `skills/changed` che rinnova la lettura; tool, MCP, plugin e skill della riga `init` di Claude nell'inventario.
+- **Decisioni.** Niente `plugin/list` né `app/list`: interrogano i server di OpenAI e superavano i 20 s. Skill di repository e hook di progetto esclusi, e la riga `init` di Claude entra come lettura additiva (nessuna rimozione, nessun cambio dell'ultima lettura): l'inventario descrive l'agente, non il workspace aperto. `mcpServer/startupStatus/updated` e `app/list/updated` non rinnovano la lettura: arrivano a ogni thread. `fake-codex` non toccato (è della 5h.3): la sonda è provata contro il finto con i soli metodi che conosce.
+- **Verifica.** `pnpm verify` verde (596 test). Prova reale della sonda con Codex 0.171.0-alpha.13.2 verde (circa 600 voci in meno di un secondo).
+- **Problemi.** Le barre rovesciate nei heredoc di Bash si perdono ancora (test con percorsi Windows): corretto con Edit.
+
+## 2026-11-27 — Correzioni dalla revisione Astra della PR #80
+
+- **Fatto.** Corretti i 7 rilievi di `gpt-6.2-astra` sul commit `c8741a1`, con test di regressione (`d054075`). P2: le voci rimosse contano nel limite di 2048 per agente e cadono le più vecchie, così istantanea e lista restano valide. Una risposta senza un campo non rimuove le voci di quel tipo (`kinds` nella lettura). Una CLI tornata disponibile si rilegge anche con la cache fresca. Il limite d'output della sonda conta tutte le righe. All'uscita la sonda si interrompe e la chiusura ne attende la fine. P3: "nuovo" e "cambiato" si decidono per revisione e non per orario; una lista piena conserva il 64º modello.
+- **Decisioni.** L'istantanea passa a `v: 2` (revisioni per voce e `seenRevision` per agente). Una `v: 1` si rilegge vuota senza avviso: esisteva solo in sviluppo. La nota di revisione di Codex resta sul suo branch locale `codex/review-pr80` e non si unisce.
+- **Verifica.** `pnpm verify` verde (577 test). E2E Claude, Codex e sicurezza verdi (27). Prova reale verde.
+- **Problemi.** Anche Codex ha visto un worker di Vitest uscire una volta (`infra/snapshot.test.ts`): è lo stesso errore intermittente già annotato in `PROBLEMI_NOTI.md`.
+
+## 2026-11-27 — Catalogo Claude e inventario delle capacità (5h.1)
+
+- **Fatto.** PR #79 unita. Il commit del piano 5h era rimasto fuori dallo squash ed è stato riportato. Su `feat/capabilities-contract` ([PR #80](https://github.com/boomer934/control-center/pull/80)): una sonda chiede a Claude Code solo `initialize`, senza prompt e senza consumo di token. Dalla risposta arrivano i modelli con i loro effort, che diventano il catalogo della chat (`CLAUDE_MODELS` resta solo come ripiego), e i comandi, gli agenti, gli stili e le capacità. Nuovi `capabilities/inventory.ts` e `service.ts` (istantanea in `capabilities.json`; voci nuove, cambiate e rimosse) e il namespace IPC `capabilities`. Fixture `claude-initialize.control.jsonl` e finto `claude` che risponde a `initialize`. `SICUREZZA.md` aggiornato.
+- **Decisioni.** La sonda non parte all'avvio: parte alla prima sessione Claude o alla prima `capabilities:list`. Gira al più una volta per avvio, e solo se la versione è cambiata o l'ultima lettura ha più di 24 h. La prima lettura di un agente fa da base: niente centinaia di novità alla prima apertura. `mark-seen` vuole la revisione mostrata (`stale` se è cambiata). `capabilities:changed` porta solo la revisione, come `errors:changed`. Il modello `default` della risposta non entra nel catalogo, perché equivale a "nessuna scelta". Nuovo tipo d'errore `capabilities`.
+- **Verifica.** `pnpm verify` verde (568 test). E2E Claude, Codex e sicurezza verdi. Prova reale con 2.1.326 verde.
+- **Problemi.** In 2 run complete di `vitest` su circa 15 è comparso un «Unhandled Error» che non si è più riprodotto (vedi `PROBLEMI_NOTI.md`). Le barre rovesciate nei heredoc di Bash si perdono ancora: correggere con Edit.
+
+## 2026-11-27 — Revisione della PR #79 e piano della 5h
+
+- **Fatto.** PR B aperta come [PR #79](https://github.com/boomer934/control-center/pull/79). Revisione incrociata di Codex: "unire con correzioni", 6 rilievi, tutti corretti con test. P1: `approvalsReviewer: user` esplicito, perché con la CLI reale il thread usava `auto_review` (un sottoagente approva al posto dell'utente); la politica restituita si verifica (`CodexPolicyRejected`) e si ripete in ogni `turn/start`. P2: interruzione non confermata → chiusura dei processi invece di liberare il workspace; approvazioni solo per il turno confermato; ambito effettivo nel testo dell'approvazione; risposte di login fuori schema rifiutate. P3: ricerca della CLI che prosegue dopo un candidato inutilizzabile.
+- **Decisioni.** Nuova sotto-fase 5h (capacità, sezione "Novità e capacità", controllo giornaliero delle CLI con auto-merge di `compat.json`, electron-updater), prima della 5g su scelta dell'utente. Piano in `FASE_5h.md`, righe in `CORSIE.md`, goal in `PIANO.md`. Si parte da `main` dopo il merge della #79, perché la 5h usa la sessione Codex della PR B e tocca gli stessi file.
+- **Verifica.** `pnpm verify` 542 test, E2E Codex e sicurezza (20), prova con la CLI reale verdi.
+- **Da decidere.** Anticipare electron-updater significa anticipare anche il packaging NSIS della Fase 10.
+
+## 2026-11-27 — Sessione Codex nel main (5f.1, PR B)
+
+- **Fatto.** Su `feat/codex-session-main` (ADR 0018): namespace IPC `codex` con le stesse forme di `claude`; servizio comune ai due provider estratto dal servizio Claude (`main/agents/service.ts`); sessione su `codex app-server` con JSON-RPC su stdio, approvazioni, interruzione, ripresa del thread, catalogo da `model/list`, default da `config/read`; ricerca della CLI dal PATH o dal pacchetto Store letto dal registro; normalizzatore minimo `LiveCodexSession`; finto `codex app-server`; E2E `codex.spec.ts`; prova reale `real-codex.smoke.test.ts`.
+- **Decisioni.** Ogni `turn/start` manda modello ed effort espliciti, perché l'override di Codex vale anche per i turni successivi: `null` torna al valore configurato. L'effort senza modello si valida sul modello configurato. «Sempre in questa sessione» solo se il server offre `acceptForSession`. Un turno di un provider rende il workspace occupato anche per l'altro.
+- **Verifica.** `pnpm verify` verde (535 test). E2E Codex, Claude, sicurezza ed errori del progetto verdi. Prova con la CLI vera 0.171.0-alpha.13.2 verde.
+- **Problemi.** Lo stderr di Codex scrive righe `ERROR` anche per un comando rifiutato: arrivano in Console come `child-stderr`. Alla ripresa arriva un `tokenUsage` del turno precedente: lo scarta il normalizzatore.
 
 ---
 

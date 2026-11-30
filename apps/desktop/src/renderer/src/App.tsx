@@ -1,6 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import { Group, Panel, Separator, useDefaultLayout } from 'react-resizable-panels';
-import type { AppInfo, GitCheckpoint } from '@control-center/ipc-contract';
+import type { AppInfo, AppUpdateStatus, GitCheckpoint } from '@control-center/ipc-contract';
 import type { TerminalError } from '@control-center/ipc-contract/terminal';
 import type { WorkspaceState } from '@control-center/ipc-contract/workspace';
 import { SessionDock } from './chat/SessionDock';
@@ -26,6 +26,7 @@ import { ComponentsPage } from './pages/ComponentsPage';
 import { ActivityBar } from './shell/ActivityBar';
 import { useRoute, type RouteId } from './shell/route';
 import { StatusBar } from './shell/StatusBar';
+import { UpdateSettings } from './shell/UpdateSettings';
 import { useWorkspaceLayout } from './shell/workspaceLayout';
 import { TerminalDock } from './terminal/TerminalDock';
 import { useTerminals, type Terminals } from './terminal/useTerminals';
@@ -46,7 +47,6 @@ const PHASE_OF: Partial<Record<SectionId, string>> = {
   local: 'Phase 7',
   mcp: 'Phase 8',
   tele: 'Phase 9',
-  settings: 'a later phase',
 };
 
 const GIT_DIFF_MESSAGE: Partial<Record<string, string>> = {
@@ -81,6 +81,7 @@ function LiveView({
   onErrorDraft,
   reviewDisabled,
   openGit,
+  chooseWorkspace,
 }: {
   state: InfoState;
   workspaceId?: string;
@@ -92,6 +93,7 @@ function LiveView({
   onErrorDraft(text: string): void;
   reviewDisabled: boolean;
   openGit(): void;
+  chooseWorkspace(): void;
 }) {
   // Deltas re-render this view only, not the whole shell.
   const project = useProjectModel(workspaceId);
@@ -171,17 +173,25 @@ function LiveView({
                   </span>
                   <span className="r">{about}</span>
                 </div>
-                <div className="map">
-                  <div className="empty lmap-empty">
-                    <Icon name={project.kind === 'idle' ? 'folder' : 'live'} className="g" />
+                <div className="map lmap-blank">
+                  <div className="lmap-welcome">
+                    <span className="lmap-welcome-mark" aria-hidden="true">
+                      <Icon name={project.kind === 'idle' ? 'folder' : 'live'} />
+                    </span>
                     <h2>
                       {project.kind === 'idle' ? 'No workspace open' : describeProject(project)}
                     </h2>
                     <p>
                       {project.kind === 'idle'
-                        ? 'Open a folder to see its files and what the agents do to them.'
+                        ? 'Open a folder to see its files, and watch the agents light up what they read and edit.'
                         : 'The map appears as soon as the file list is read.'}
                     </p>
+                    {project.kind === 'idle' && (
+                      <Button variant="primary" onClick={chooseWorkspace}>
+                        <Icon name="folder" />
+                        Open workspace
+                      </Button>
+                    )}
                   </div>
                 </div>
               </>
@@ -216,7 +226,6 @@ export function App() {
   const [workspaces, setWorkspaces] = useState<WorkspaceState>({ active: null, recent: [] });
   const [workspaceNotice, setWorkspaceNotice] = useState('');
   const terminals = useTerminals();
-
   useEffect(() => {
     let alive = true;
     void window.api.workspace.getState().then(
@@ -296,6 +305,33 @@ function AppShell({
   const errors = useErrorList();
   const theme = useTheme();
   const total = errors.groups.reduce((n, g) => n + g.count, 0);
+  const [update, setUpdate] = useState<AppUpdateStatus | null>(null);
+  const [updateNotice, setUpdateNotice] = useState('');
+
+  useEffect(() => {
+    let received = false;
+    let alive = true;
+    const unsubscribe = window.api.app.onUpdateStatus((status) => {
+      received = true;
+      setUpdate(status);
+    });
+    void window.api.app.getUpdateStatus().then(
+      (status) => {
+        if (alive && !received) setUpdate(status);
+      },
+      () => {
+        if (alive && !received) {
+          setUpdate({ phase: 'unavailable' });
+          setUpdateNotice('Could not load update settings.');
+        }
+      },
+    );
+    return () => {
+      alive = false;
+      unsubscribe();
+    };
+  }, []);
+
   const reviewCheckpoint = useCallback(
     (value: GitCheckpoint, readOnly = false) => setCheckpoint({ value, readOnly }),
     [],
@@ -491,6 +527,7 @@ function AppShell({
           }}
           reviewDisabled={chat.status === 'running' || chat.pending}
           openGit={() => go('git')}
+          chooseWorkspace={toggleWorkspaces}
         />
       </>
     ) : route === 'components' ? (
@@ -518,6 +555,17 @@ function AppShell({
                 setLayout((value) => ({ ...value, rightOpen: true }));
               }
         }
+      />
+    ) : route === 'settings' ? (
+      <UpdateSettings
+        status={update}
+        notice={updateNotice}
+        onChange={(enabled) => {
+          setUpdateNotice('');
+          void window.api.app.setUpdateEnabled({ enabled }).catch(() => {
+            setUpdateNotice('Could not save the update setting. Try again.');
+          });
+        }}
       />
     ) : (
       <Placeholder route={route} />
@@ -669,6 +717,17 @@ function AppShell({
         theme={theme.theme}
         density={theme.density}
         onCycleTheme={() => theme.setTheme(nextThemePref(theme.theme))}
+        update={update}
+        openUpdateSettings={() => go('settings')}
+        restartToUpdate={() => {
+          const showRestartFailure = () => {
+            setUpdateNotice('Could not restart to update. Try again.');
+            go('settings');
+          };
+          void window.api.app.restartToUpdate().then(({ restarting }) => {
+            if (!restarting) showRestartFailure();
+          }, showRestartFailure);
+        }}
       />
       <CommandPalette
         open={palette !== null}

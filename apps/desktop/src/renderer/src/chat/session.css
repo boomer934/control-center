@@ -1,31 +1,78 @@
-.session-dock {
+/* Session dock: the chat with Claude. Only tokens. The conversation reads top to bottom with
+   your prompts as bubbles on the right and Claude's answers as plain text under its mark; tool
+   calls are one quiet line each. The composer grows with the text, up to a third of the dock. */
+
+.dock-side.session-dock {
   display: flex;
   flex-direction: column;
-  gap: var(--sp-4);
+  gap: var(--sp-5);
+  padding: 0;
   overflow: hidden;
   overflow-wrap: anywhere;
 }
 
-.session-heading,
-.session-actions,
-.session-state,
-.session-empty {
+/* ── Header ───────────────────────────────────────────────────────────────── */
+.session-heading {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-4);
+  padding: var(--sp-5) var(--sp-6) 0;
+}
+.session-head-mark {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: calc(var(--sz-ctl) + var(--sp-2));
+  height: calc(var(--sz-ctl) + var(--sp-2));
+  border-radius: 50%;
+  background: color-mix(in oklab, var(--orch, var(--ag-claude)) 16%, var(--bg-1));
+  color: var(--orch, var(--ag-claude));
+  box-shadow: inset 0 0 0 var(--sz-hair)
+    color-mix(in oklab, var(--orch, var(--ag-claude)) 45%, transparent);
+}
+.session-head-mark.s-waiting {
+  background: var(--st-waiting);
+  color: var(--on-waiting);
+  box-shadow: none;
+}
+.session-head-mark .spark {
+  width: var(--sz-icon);
+  height: var(--sz-icon);
+}
+.session-head-text {
+  min-width: 0;
+  display: grid;
+  line-height: var(--lh-tight);
+}
+.session-heading .dock-title {
+  margin: 0;
+  font-size: var(--fs-l);
+}
+.session-status {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--fs-xs);
+  color: var(--fg-2);
+}
+.session-status.s-running {
+  color: var(--st-running);
+}
+.session-status.s-waiting {
+  color: var(--st-waiting-text);
+}
+.session-heading .session-actions {
+  margin-left: auto;
+  flex-wrap: nowrap;
+}
+
+.session-actions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--sp-2) var(--sp-3);
 }
-
-.session-heading {
-  justify-content: space-between;
-}
-
-.session-heading .dock-title {
-  margin: 0;
-}
-
-.session-actions .btn,
-.session-empty .btn {
+.session-actions .btn {
   flex-shrink: 1;
   max-width: 100%;
   height: auto;
@@ -33,155 +80,566 @@
   padding-block: var(--sp-1);
   white-space: normal;
 }
-
-.session-state:empty {
-  display: none;
+.session-heading .btn {
+  white-space: nowrap;
+  color: var(--fg-2);
+}
+.session-heading .btn:hover:not(:disabled),
+.session-heading .btn[aria-pressed='true'] {
+  color: var(--fg-1);
 }
 
+/* ── Conversation ─────────────────────────────────────────────────────────── */
 .session-scroll {
   display: flex;
   flex: 1;
   flex-direction: column;
-  gap: var(--sp-4);
+  gap: var(--sp-5);
   min-height: 0;
+  padding: var(--sp-2) var(--sp-6) var(--sp-6);
   overflow: auto;
+  scrollbar-gutter: stable;
+  scroll-behavior: smooth;
+}
+/* The conversation takes the keyboard to scroll: its focus is a hairline inside, not a frame. */
+.session-scroll:focus {
+  outline: none;
+}
+.session-scroll:focus-visible {
+  box-shadow: inset 0 0 0 var(--sz-hair) var(--line-2);
 }
 
 .session-message {
   min-width: 0;
-  padding: var(--sp-3) var(--sp-2);
+  line-height: var(--lh-prose);
 }
-
 .session-prompt {
-  padding: var(--sp-3) var(--sp-4);
+  align-self: flex-end;
+  max-width: 88%;
+  padding: var(--sp-4) var(--sp-5);
   background: var(--bg-3);
-  border-radius: var(--r-2);
+  border-radius: var(--r-3) var(--r-3) var(--r-1) var(--r-3);
+  color: var(--fg-1);
 }
-
-.session-message h3,
-.session-permission h3 {
-  margin: 0 0 var(--sp-2);
-  font-size: var(--fs-s);
-  font-weight: var(--fw-semibold);
-}
-
-.session-message h4,
-.session-message h5,
-.session-message h6 {
-  font-size: var(--fs-m);
-}
-
-.session-message p,
-.session-permission p,
-.session-tool p {
-  margin: var(--sp-2) 0 0;
-}
-
-.session-prompt p,
-.session-stream {
+.session-prompt p {
+  margin: 0;
   white-space: pre-wrap;
 }
 
-.session-message ul,
-.session-message ol {
-  margin: var(--sp-2) 0;
+.session-who {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  margin: 0 0 var(--sp-3);
+  font-size: var(--fs-s);
+  font-weight: var(--fw-semibold);
+  color: var(--fg-1);
+}
+.session-avatar {
+  display: grid;
+  place-items: center;
+  width: var(--sz-icon-l);
+  height: var(--sz-icon-l);
+  border-radius: 50%;
+  background: color-mix(in oklab, var(--orch, var(--ag-claude)) 18%, var(--bg-2));
+  color: var(--orch, var(--ag-claude));
+}
+.session-avatar .spark {
+  width: var(--sz-glyph);
+  height: var(--sz-glyph);
+}
+
+.session-md > :first-child {
+  margin-top: 0;
+}
+.session-md > :last-child {
+  margin-bottom: 0;
+}
+.session-md p,
+.session-md ul,
+.session-md ol {
+  margin: var(--sp-3) 0;
+}
+.session-md h1,
+.session-md h2,
+.session-md h3,
+.session-md h4,
+.session-md h5,
+.session-md h6 {
+  margin: var(--sp-5) 0 var(--sp-2);
+  font-size: var(--fs-m);
+  font-weight: var(--fw-semibold);
+}
+.session-md ul,
+.session-md ol {
   padding-inline-start: var(--sp-6);
 }
-
-.session-message ul {
+.session-md ul {
   list-style: disc;
 }
-
-.session-message ol {
+.session-md ol {
   list-style: decimal;
 }
-
-.session-message code,
-.session-tool pre,
-.session-permission pre {
-  font-family: var(--font-mono);
-  font-size: var(--fs-s);
+.session-md li + li {
+  margin-top: var(--sp-1);
 }
-
-.session-message pre,
+.session-md li::marker {
+  color: var(--fg-3);
+}
+.session-md strong {
+  font-weight: var(--fw-semibold);
+}
+.session-md code {
+  padding: 0 var(--sp-2);
+  background: var(--bg-3);
+  border-radius: var(--r-1);
+  font-family: var(--font-mono);
+  font-stretch: var(--mono-narrow);
+  font-size: 0.92em;
+}
+.session-md pre,
 .session-permission pre,
-.session-tool pre {
+.session-tool-body pre {
   margin: var(--sp-3) 0;
-  padding: var(--sp-3);
+  padding: var(--sp-4) var(--sp-5);
   background: var(--bg-1);
+  border: var(--sz-hair) solid var(--line);
   border-radius: var(--r-2);
+  font-family: var(--font-mono);
+  font-stretch: var(--mono-narrow);
+  font-size: var(--fs-s);
+  line-height: var(--lh-prose);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
-
-.session-permission pre {
-  max-height: calc(var(--sp-10) * 2);
-  overflow: auto;
+.session-md pre code {
+  padding: 0;
+  background: none;
 }
-
-.session-permission,
-.session-tool {
-  padding: var(--sp-3) var(--sp-4);
-  border: var(--sz-hair) solid var(--line-2);
-  border-radius: var(--r-2);
-}
-
-.session-permission {
-  border-color: var(--st-waiting);
-}
-
-.session-tool summary {
-  cursor: pointer;
-}
-
-.session-composer {
-  display: grid;
-  gap: var(--sp-3);
-  padding-top: var(--sp-3);
-  border-top: var(--sz-hair) solid var(--line-2);
-}
-
-.session-composer label {
-  font-size: var(--fs-s);
+.session-md blockquote {
+  margin: var(--sp-3) 0;
+  padding-left: var(--sp-5);
+  border-left: var(--sz-stroke) solid var(--line-2);
   color: var(--fg-2);
 }
 
-.session-composer textarea {
+.session-stream {
+  margin: 0;
+  white-space: pre-wrap;
+}
+/* The caret at the end of the text that streams in: progress, so it may blink while it lasts. */
+.session-stream::after {
+  content: '';
+  display: inline-block;
+  width: var(--sz-stroke);
+  height: 1em;
+  margin-left: var(--sz-hair);
+  vertical-align: text-bottom;
+  background: var(--orch, var(--ag-claude));
+}
+@media (prefers-reduced-motion: no-preference) {
+  .session-stream::after {
+    animation: session-caret var(--cycle-running) steps(2, jump-none) infinite;
+  }
+}
+@keyframes session-caret {
+  50% {
+    opacity: 0;
+  }
+}
+
+.session-working {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  color: var(--fg-2);
+  font-size: var(--fs-s);
+}
+.session-working .spark {
+  width: var(--sz-icon);
+  height: var(--sz-icon);
+  color: var(--orch, var(--ag-claude));
+}
+
+/* Tool calls: one line, the state glyph first; a run of calls reads as one tight list. */
+.session-tool-wrap + .session-tool-wrap {
+  margin-top: calc(var(--sp-5) * -1 + var(--sp-2));
+}
+.session-tool {
+  position: relative;
+  border-radius: var(--r-2);
+  overflow: hidden;
+}
+.session-tool-row {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
   width: 100%;
-  max-height: calc(var(--sp-10) * 3);
-  padding: var(--sp-3);
-  color: var(--fg-1);
+  min-height: var(--sz-ctl);
+  padding: 0 var(--sp-3);
   background: var(--bg-1);
-  border: var(--sz-hair) solid var(--line-2);
+  border: var(--sz-hair) solid var(--line);
   border-radius: var(--r-2);
   font: inherit;
-  resize: vertical;
+  font-size: var(--fs-s);
+  color: var(--fg-1);
+  text-align: left;
+  cursor: pointer;
+  transition:
+    border-color var(--dur-1) var(--ease-out),
+    background var(--dur-1) var(--ease-out);
+}
+.session-tool-row:disabled {
+  cursor: default;
+}
+.session-tool-row:hover:not(:disabled) {
+  border-color: var(--line-2);
+  background: var(--bg-2);
+}
+.session-tool-row:focus-visible {
+  outline: var(--sz-stroke) solid var(--accent);
+  outline-offset: calc(var(--sz-hair) * -1);
+}
+.session-tool-row .g {
+  flex: none;
+  color: var(--st);
+}
+.session-tool.s-running .g {
+  --st: var(--st-running);
+}
+.session-tool.s-done .g {
+  --st: var(--st-done);
+}
+.session-tool.s-error .g {
+  --st: var(--st-error);
+}
+.session-tool.s-error .session-tool-row {
+  border-color: color-mix(in oklab, var(--st-error) 45%, var(--line));
+}
+.session-tool-name {
+  flex: none;
+  font-family: var(--font-mono);
+  font-stretch: var(--mono-narrow);
+  font-weight: var(--fw-medium);
+}
+.session-tool-target {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-mono);
+  font-stretch: var(--mono-narrow);
+  color: var(--fg-2);
+}
+.session-tool-chev {
+  flex: none;
+  margin-left: auto;
+  width: var(--sz-glyph);
+  height: var(--sz-glyph);
+  color: var(--fg-3);
+  transition: transform var(--dur-2) var(--ease-out);
+}
+.session-tool-chev.open {
+  transform: rotate(90deg);
+}
+.session-tool-body {
+  overflow: hidden;
+}
+.session-tool-body pre {
+  margin: var(--sp-2) 0 0;
+}
+.session-tool-fail {
+  margin: var(--sp-2) 0 0;
+  color: var(--st-error);
+  font-size: var(--fs-s);
+}
+.session-tool .prog {
+  left: var(--sp-3);
+  right: var(--sp-3);
+  bottom: 0;
 }
 
-.session-composer .session-actions {
-  justify-content: flex-end;
+/* Notes in the flow: stopped turns, checkpoint warnings, errors */
+.session-note {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--sp-3);
+  margin: 0;
+  font-size: var(--fs-s);
+  color: var(--fg-2);
+}
+.session-note p {
+  margin: 0;
+}
+.session-note .g {
+  flex: none;
+  margin-top: var(--sp-1);
+  color: var(--st-idle);
+}
+.session-note.warn .g,
+.session-note.error .g {
+  color: var(--st-error);
+}
+.session-note.error {
+  margin: 0 var(--sp-6);
+  padding: var(--sp-4) var(--sp-5);
+  background: color-mix(in oklab, var(--st-error) 10%, var(--bg-2));
+  border: var(--sz-hair) solid color-mix(in oklab, var(--st-error) 40%, var(--line));
+  border-radius: var(--r-2);
+  color: var(--fg-1);
 }
 
+/* ── Empty states ─────────────────────────────────────────────────────────── */
+.session-welcome {
+  margin: auto 0;
+  display: grid;
+  justify-items: center;
+  gap: var(--sp-3);
+  padding: var(--sp-8) var(--sp-2);
+  text-align: center;
+}
+.session-welcome-mark {
+  display: grid;
+  place-items: center;
+  width: calc(var(--sp-10) - var(--sp-2));
+  height: calc(var(--sp-10) - var(--sp-2));
+  margin-bottom: var(--sp-3);
+  border-radius: 50%;
+  background: color-mix(in oklab, var(--orch, var(--ag-claude)) 14%, var(--bg-1));
+  color: var(--orch, var(--ag-claude));
+  box-shadow: inset 0 0 0 var(--sz-hair)
+    color-mix(in oklab, var(--orch, var(--ag-claude)) 40%, transparent);
+}
+.session-welcome-mark .spark {
+  width: calc(var(--sz-icon) * 1.5);
+  height: calc(var(--sz-icon) * 1.5);
+}
+.session-welcome h3 {
+  margin: 0;
+  font-size: var(--fs-xl);
+  font-weight: var(--fw-semibold);
+  text-wrap: balance;
+}
+.session-welcome p {
+  max-width: 34ch;
+  margin: 0 0 var(--sp-4);
+  color: var(--fg-2);
+  line-height: var(--lh-prose);
+  text-wrap: pretty;
+}
+.session-suggest {
+  display: grid;
+  gap: var(--sp-3);
+  width: 100%;
+  max-width: calc(var(--sp-10) * 6);
+}
+.session-chip {
+  display: flex;
+  align-items: center;
+  min-height: var(--sz-ctl-l);
+  padding: var(--sp-3) var(--sp-5);
+  background: var(--bg-1);
+  border: var(--sz-hair) solid var(--line);
+  border-radius: var(--r-3);
+  font: inherit;
+  font-size: var(--fs-s);
+  color: var(--fg-1);
+  text-align: left;
+  cursor: pointer;
+  transition:
+    border-color var(--dur-1) var(--ease-out),
+    background var(--dur-1) var(--ease-out),
+    transform var(--dur-2) var(--ease-out);
+}
+.session-chip:hover {
+  border-color: var(--line-3);
+  background: var(--bg-3);
+}
+.session-chip:active {
+  transform: scale(0.985);
+}
+
+/* ── Permission ───────────────────────────────────────────────────────────── */
+.session-permission {
+  display: grid;
+  gap: var(--sp-3);
+  margin: 0 var(--sp-6);
+  padding: var(--sp-5);
+  background: color-mix(in oklab, var(--st-waiting) 8%, var(--bg-2));
+  border: var(--sz-hair) solid var(--st-waiting-edge);
+  border-radius: var(--r-3);
+  box-shadow: var(--shadow-raise);
+}
+.session-permission h3 {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  margin: 0;
+  font-size: var(--fs-m);
+  font-weight: var(--fw-regular);
+}
+.session-permission h3 b {
+  font-family: var(--font-mono);
+  font-stretch: var(--mono-narrow);
+  font-weight: var(--fw-semibold);
+}
+.session-permission-mark {
+  display: grid;
+  place-items: center;
+  width: var(--sz-icon-l);
+  height: var(--sz-icon-l);
+  border-radius: 50%;
+  background: var(--st-waiting);
+  color: var(--on-waiting);
+}
+.session-permission pre {
+  max-height: calc(var(--sp-10) * 2);
+  margin: 0;
+  overflow: auto;
+}
+.session-permission p {
+  margin: 0;
+  font-size: var(--fs-xs);
+}
+
+/* ── Composer ─────────────────────────────────────────────────────────────── */
+.session-composer {
+  padding: 0 var(--sp-6) var(--sp-6);
+}
+.session-resume {
+  display: flex;
+  justify-content: center;
+}
+.composer-box {
+  display: grid;
+  gap: var(--sp-2);
+  padding: var(--sp-4) var(--sp-4) var(--sp-3) var(--sp-5);
+  background: var(--bg-1);
+  border: var(--sz-hair) solid var(--line-2);
+  border-radius: var(--r-3);
+  cursor: text;
+  transition:
+    border-color var(--dur-2) var(--ease-out),
+    box-shadow var(--dur-2) var(--ease-out);
+}
+.composer-box:hover {
+  border-color: var(--line-3);
+}
+/* The box is the focus: a soft ring around it, never the browser frame on the text. */
+.composer-box:focus-within {
+  border-color: var(--line-3);
+  box-shadow:
+    0 0 0 calc(var(--sz-stroke) + var(--sz-hair))
+      color-mix(in oklab, var(--orch, var(--ag-claude)) 22%, transparent),
+    var(--shadow-raise);
+}
+.composer-box textarea {
+  width: 100%;
+  min-height: calc(1em * var(--lh-prose));
+  max-height: 33vh;
+  padding: 0;
+  background: none;
+  border: 0;
+  outline: none;
+  resize: none;
+  field-sizing: content;
+  font: inherit;
+  font-size: var(--fs-m);
+  line-height: var(--lh-prose);
+  color: var(--fg-1);
+  caret-color: var(--orch, var(--ag-claude));
+}
+.composer-box textarea::placeholder {
+  color: var(--fg-3);
+}
+.composer-box textarea:focus-visible {
+  outline: none;
+}
+.composer-bar {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+}
+.composer-hint {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  font-size: var(--fs-xs);
+  color: var(--fg-3);
+  opacity: 0;
+  transition: opacity var(--dur-2) var(--ease-out);
+}
+.composer-box:focus-within .composer-hint {
+  opacity: 1;
+}
+.composer-bar .btn {
+  margin-left: auto;
+}
+.composer-send {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: var(--sz-ctl-l);
+  height: var(--sz-ctl-l);
+  margin-left: auto;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--accent);
+  color: var(--on-accent);
+  cursor: pointer;
+  transition:
+    transform var(--dur-2) var(--ease-out),
+    opacity var(--dur-2) var(--ease-out),
+    background var(--dur-2) var(--ease-out);
+}
+.composer-send:hover:not(:disabled) {
+  transform: translateY(calc(var(--sz-hair) * -1));
+}
+.composer-send:active:not(:disabled) {
+  transform: scale(0.94);
+}
+.composer-send:disabled {
+  background: var(--bg-3);
+  color: var(--fg-3);
+  cursor: default;
+}
+.composer-send:focus-visible {
+  outline: var(--sz-stroke) solid var(--accent);
+  outline-offset: var(--sz-stroke);
+}
+.session-send-ic {
+  width: var(--sz-icon);
+  height: var(--sz-icon);
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* ── History ──────────────────────────────────────────────────────────────── */
 .session-history {
   margin: 0;
   padding: 0;
   list-style: none;
 }
-
 .session-history li + li {
   border-top: var(--sz-hair) solid var(--line);
 }
-
 .session-history .btn {
   display: grid;
   width: 100%;
   height: auto;
-  padding-block: var(--sp-3);
+  padding-block: var(--sp-4);
   justify-items: start;
+  gap: var(--sp-1);
   text-align: left;
   white-space: normal;
 }
-
 .session-history time {
   color: var(--fg-3);
   font-size: var(--fs-xs);

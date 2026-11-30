@@ -20,9 +20,12 @@ describe('nextThemePref', () => {
 
 describe('parseSettings', () => {
   it('reads valid stored settings', () => {
-    expect(parseSettings('{"theme":"light","density":"comfortable"}')).toEqual({
+    expect(
+      parseSettings('{"theme":"light","density":"comfortable","orchestrator":"mint"}'),
+    ).toEqual({
       theme: 'light',
       density: 'comfortable',
+      orchestrator: 'mint',
     });
   });
 
@@ -37,6 +40,8 @@ describe('parseSettings', () => {
     expect(parseSettings('{"theme":"dark","density":"huge"}')).toEqual({
       theme: 'dark',
       density: DEFAULT_SETTINGS.density,
+      orchestrator: DEFAULT_SETTINGS.orchestrator,
     });
+    expect(parseSettings('{"orchestrator":"plaid"}').orchestrator).toBe('violet');
   });
 });

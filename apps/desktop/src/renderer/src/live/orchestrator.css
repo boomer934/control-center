@@ -1,0 +1,634 @@
+/* Frontend revision (ADR 0019): nodes with file icons, folding folders, the orchestrator and its branches.
+   Only tokens. The fills of the active states are the state colour mixed into the node surface,
+   so a glance tells reading from writing before the glyph is read. */
+
+.lmap {
+  /* The orchestrator colour comes from the appearance setting (ThemeProvider sets --orch). */
+  --orch-c: var(--orch, var(--orch-violet));
+}
+.lmap .react-flow__background {
+  color: var(--line);
+}
+
+/* ── File icons ───────────────────────────────────────────────────────────── */
+.ft {
+  flex: none;
+  width: var(--sz-glyph);
+  height: var(--sz-glyph);
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  color: var(--fg-3);
+}
+.ft-ts {
+  color: var(--ft-ts);
+}
+.ft-js {
+  color: var(--ft-js);
+}
+.ft-react {
+  color: var(--ft-react);
+}
+.ft-json {
+  color: var(--ft-json);
+}
+.ft-md {
+  color: var(--ft-md);
+}
+.ft-style {
+  color: var(--ft-style);
+}
+.ft-html {
+  color: var(--ft-html);
+}
+.ft-py {
+  color: var(--ft-py);
+}
+.ft-go {
+  color: var(--ft-go);
+}
+.ft-rs {
+  color: var(--ft-rs);
+}
+.ft-config {
+  color: var(--ft-config);
+}
+.ft-image {
+  color: var(--ft-image);
+}
+.ft-shell {
+  color: var(--ft-shell);
+}
+.ft-folder {
+  color: var(--fg-2);
+}
+
+.chev {
+  flex: none;
+  width: var(--sz-glyph-s);
+  height: var(--sz-glyph-s);
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  color: var(--fg-3);
+  transition: transform var(--dur-2) var(--ease-out);
+}
+.chev.open {
+  transform: rotate(90deg);
+}
+
+/* ── Nodes ────────────────────────────────────────────────────────────────── */
+.lmap .node {
+  gap: var(--sp-3);
+  padding-right: var(--sp-4);
+  border-color: var(--line);
+}
+.lmap .node .sign {
+  width: auto;
+  padding-left: var(--sp-4);
+  border-right: 0;
+}
+/* The name keeps room for a few characters; a long note (an error) gives way first. */
+.lmap .node .nm {
+  flex: 0 1 auto;
+  min-width: min(9ch, 45%);
+}
+.lmap .node .meta {
+  min-width: 0;
+  overflow: hidden;
+}
+.lmap .node .meta > span:not(.diffbadge, .trail, .ct) {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.lmap .node .nm i {
+  font-style: normal;
+  color: var(--fg-3);
+}
+.lmap .node .stg {
+  flex: none;
+  display: grid;
+  place-items: center;
+  margin-left: auto;
+  color: var(--st);
+}
+.lmap .node .meta + .stg {
+  margin-left: 0;
+}
+.lmap .node.s-reading {
+  border-style: solid;
+  background: color-mix(in oklab, var(--st-reading) 10%, var(--bg-2));
+}
+.lmap .node.s-writing {
+  border-width: var(--sz-hair);
+  background: color-mix(in oklab, var(--st-writing) 14%, var(--bg-2));
+  box-shadow: inset 0 0 0 var(--sz-hair) var(--st);
+}
+.lmap .node.s-running {
+  background: color-mix(in oklab, var(--st-running) 9%, var(--bg-2));
+}
+.lmap .node.s-error {
+  background: color-mix(in oklab, var(--st-error) 12%, var(--bg-2));
+}
+.lmap .node.s-done {
+  border-color: var(--line-2);
+}
+.lmap .node.s-waiting .stg {
+  color: var(--on-waiting);
+}
+.lmap .react-flow__node-file:hover,
+.lmap .react-flow__node-temp:hover {
+  z-index: 3 !important;
+}
+.lmap .react-flow__node-file:hover .node,
+.lmap .react-flow__node-temp:hover .node {
+  border-color: var(--line-3);
+  box-shadow: var(--shadow-raise);
+}
+.lmap .react-flow__node-file:hover .node.s-writing {
+  box-shadow:
+    inset 0 0 0 var(--sz-hair) var(--st),
+    var(--shadow-raise);
+}
+
+/* A node that turns writing flashes once; a node that appears (touched for the first time, or
+   shown by opening a folder) fades into place while the re-layout glides. */
+@media (prefers-reduced-motion: no-preference) {
+  .lmap:not([data-dense]) .node.s-writing {
+    animation: lmap-write var(--dur-3) var(--ease-out) 1;
+  }
+  .lmap:not([data-dense]) .react-flow__node {
+    transition:
+      transform var(--dur-3) var(--ease-out),
+      opacity var(--dur-3) var(--ease-out);
+  }
+  @starting-style {
+    .lmap:not([data-dense]) .react-flow__node {
+      opacity: 0;
+    }
+  }
+}
+@keyframes lmap-write {
+  0% {
+    background: color-mix(in oklab, var(--st-writing) 42%, var(--bg-2));
+  }
+}
+
+/* ── Folders: a closed subfolder, the header of an open one, "+N files" ────── */
+.lmap .node.folder {
+  border-bottom: var(--sz-hair) solid var(--line);
+  background: var(--bg-2);
+}
+.lmap .node .ct,
+.lmap button.ctr .ct {
+  font-variant-numeric: tabular-nums;
+  color: var(--fg-3);
+}
+.lmap button.node.dir {
+  background: none;
+  border-color: transparent;
+  color: var(--fg-2);
+}
+.lmap button.node.dir:hover {
+  background: var(--bg-2);
+  border-color: var(--line);
+}
+.lmap button.node.dir .chev {
+  margin-left: auto;
+}
+.lmap .node.ghost .meta {
+  color: var(--fg-3);
+}
+.lmap button.node:hover .chev,
+.lmap button.ctr:hover .chev,
+.lmap .ctr .lg:hover .chev {
+  color: var(--fg-1);
+}
+
+/* Containers: an open one is a quiet frame (the branches show through it) with a header pill on
+   its border that folds it; a folded one is a solid card with its heat. */
+.lmap .ctr.open {
+  border-color: var(--line);
+  background: color-mix(in oklab, var(--bg-2) 45%, transparent);
+}
+.lmap .ctr .lg {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  top: calc(var(--sp-5) * -1 + var(--sz-hair));
+  left: var(--sp-4);
+  height: calc(var(--sp-7) + var(--sp-1));
+  padding: 0 var(--sp-4) 0 var(--sp-3);
+  background: var(--bg-1);
+  border: var(--sz-hair) solid var(--line);
+  border-radius: var(--r-pill);
+  font: inherit;
+  font-family: var(--font-mono);
+  font-stretch: var(--mono-cell);
+  font-size: var(--fs-map);
+  color: var(--fg-1);
+  cursor: pointer;
+  transition:
+    border-color var(--dur-1) var(--ease-out),
+    background var(--dur-1) var(--ease-out);
+}
+.lmap .ctr .lg:hover {
+  border-color: var(--line-3);
+  background: var(--bg-2);
+}
+.lmap .ctr .lg:focus-visible {
+  outline: var(--sz-stroke) solid var(--accent);
+  outline-offset: var(--sz-hair);
+}
+.lmap .ctr .lg i {
+  font-style: normal;
+  font-variant-numeric: tabular-nums;
+  color: var(--fg-3);
+}
+.lmap button.ctr.collapsed {
+  border-style: solid;
+  border-color: var(--line);
+  transition:
+    border-color var(--dur-1) var(--ease-out),
+    box-shadow var(--dur-2) var(--ease-out);
+}
+.lmap button.ctr.collapsed:hover {
+  border-color: var(--line-3);
+  box-shadow: var(--shadow-raise);
+}
+.lmap button.ctr.collapsed .lgn {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.lmap button.ctr.collapsed .heat {
+  margin-left: auto;
+}
+.lmap button.ctr.collapsed.s-waiting {
+  border-color: var(--st-waiting-edge);
+}
+.lmap[data-zoom='far'] .ctr .lg {
+  top: 0;
+  height: auto;
+  border: 0;
+  background: none;
+  font-size: calc(var(--fs-map) / var(--map-zoom));
+  transform: translateY(-100%);
+}
+.lmap[data-zoom='far'] .ctr .lg .chev,
+.lmap[data-zoom='far'] .ctr .lg .ft,
+.lmap[data-zoom='far'] .ctr .lg i {
+  display: none;
+}
+.lmap[data-zoom='far'] .node .stg,
+.lmap[data-zoom='far'] .node .chev {
+  visibility: hidden;
+}
+/* Far away the icons go (display, not visibility: each inline SVG costs the compositor). */
+.lmap[data-zoom='far'] .node .ft {
+  display: none;
+}
+
+/* ── Branches ─────────────────────────────────────────────────────────────────
+   Under the nodes (they show through the open containers), in the colour of the orchestrator.
+   A new branch grows from the hub once; the branch of the node an agent works on now is drawn
+   bright in the link layer instead, in the colour of the state. */
+.lmap-branches {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: -1;
+  width: var(--sz-hair);
+  height: var(--sz-hair);
+  overflow: visible;
+  pointer-events: none;
+}
+.br {
+  fill: none;
+  stroke: var(--orch-c);
+  stroke-width: 1.25;
+  stroke-linecap: round;
+  /* stroke-opacity, not opacity: an opacity per path is a compositor effect per path. */
+  stroke-opacity: 0.4;
+}
+.br.w {
+  stroke-width: 1.75;
+  stroke-opacity: 0.65;
+}
+.br.sub {
+  stroke-dasharray: 4 3;
+}
+.lmap:not([data-dense]) .br.sub {
+  stroke-dasharray: 0.012 0.01;
+}
+.br.lit {
+  stroke-opacity: 0;
+}
+/* On a dense map (data-dense, set by LiveMap) the branches appear at once: a growing path
+   repaints the whole branch layer on every frame. */
+@media (prefers-reduced-motion: no-preference) {
+  .lmap:not([data-dense]) .br:not(.sub) {
+    stroke-dasharray: 1;
+    animation: br-grow calc(var(--dur-3) * 2) var(--ease-out) both;
+  }
+}
+@keyframes br-grow {
+  from {
+    stroke-dashoffset: 1;
+  }
+}
+.br-tip {
+  fill: var(--bg-1);
+  stroke: var(--orch-c);
+  stroke-width: 1.25;
+}
+.br-tip.w {
+  fill: var(--orch-c);
+  stroke: var(--bg-1);
+}
+.lmap-link.e {
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+.lmap-link.e-read {
+  stroke-dasharray: 4 4;
+}
+
+/* ── The orchestrator ─────────────────────────────────────────────────────── */
+.orch {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-5);
+  padding: 0 var(--sp-6) 0 var(--sp-3);
+  background: var(--bg-2);
+  border: var(--sz-hair) solid color-mix(in oklab, var(--orch-c) 45%, var(--line));
+  border-radius: var(--r-pill);
+  box-shadow: var(--shadow-raise);
+  color: var(--fg-1);
+  font-size: var(--fs-m);
+  white-space: nowrap;
+  transition:
+    border-color var(--dur-2) var(--ease-out),
+    background var(--dur-2) var(--ease-out);
+}
+.orch[role='button'] {
+  cursor: pointer;
+}
+.orch[role='button']:hover {
+  border-color: var(--orch-c);
+}
+.orch[aria-pressed='true'] {
+  background: var(--bg-3);
+}
+.orch:focus-visible {
+  outline: var(--sz-stroke) solid var(--accent);
+  outline-offset: var(--sz-stroke);
+}
+.orch-mark {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: calc(var(--sp-9) + var(--sp-1));
+  height: calc(var(--sp-9) + var(--sp-1));
+  border-radius: 50%;
+  background: color-mix(in oklab, var(--orch-c) 16%, var(--bg-1));
+  color: var(--orch-c);
+  box-shadow: inset 0 0 0 var(--sz-hair) color-mix(in oklab, var(--orch-c) 50%, transparent);
+  transition: box-shadow var(--dur-2) var(--ease-out);
+}
+.orch.s-reading .orch-mark,
+.orch.s-writing .orch-mark,
+.orch.s-running .orch-mark,
+.orch.s-error .orch-mark {
+  box-shadow: inset 0 0 0 var(--sz-stroke) var(--st);
+}
+.orch.s-waiting {
+  border-color: var(--st-waiting-edge);
+}
+.orch.s-waiting .orch-mark {
+  background: var(--st-waiting);
+  color: var(--on-waiting);
+  box-shadow: none;
+}
+.spark {
+  display: inline-block;
+  flex: none;
+  width: var(--sz-icon-l);
+  height: var(--sz-icon-l);
+}
+.spark svg {
+  width: 100%;
+  height: 100%;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+}
+/* The one continuous motion of the map: the spark turns while its agent works. On its own
+   compositor layer, so turning never repaints the map under it. */
+@media (prefers-reduced-motion: no-preference) {
+  .spark.turning {
+    will-change: transform;
+    animation: spark-turn calc(var(--cycle-running) * 5) linear infinite;
+  }
+}
+@keyframes spark-turn {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.orch-txt {
+  min-width: 0;
+  display: grid;
+  gap: var(--sz-hair);
+  line-height: var(--lh-tight);
+}
+.orch-txt b {
+  font-weight: var(--fw-semibold);
+}
+.orch-doing {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  overflow: hidden;
+  color: var(--fg-2);
+  font-size: var(--fs-xs);
+}
+.orch-doing .g {
+  flex: none;
+  color: var(--st);
+}
+.orch-doing .ell {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .orch-line {
+    animation: orch-line var(--dur-2) var(--ease-out) both;
+  }
+}
+@keyframes orch-line {
+  from {
+    opacity: 0;
+    transform: translateY(calc(var(--sp-2) + var(--sz-hair)));
+  }
+}
+.orch.s-waiting .orch-doing {
+  color: var(--st-waiting-text);
+}
+.orch-count {
+  margin-left: auto;
+  display: grid;
+  justify-items: end;
+  line-height: var(--lh-tight);
+  font-size: var(--fs-xs);
+  color: var(--fg-3);
+}
+.orch-count b {
+  font-family: var(--font-mono);
+  font-size: var(--fs-m);
+  font-weight: var(--fw-regular);
+  font-variant-numeric: tabular-nums;
+  color: var(--fg-1);
+}
+.orch.vacant {
+  border-style: dashed;
+  box-shadow: none;
+  background: var(--bg-1);
+}
+.orch.vacant .orch-mark {
+  background: none;
+}
+.orch.sat {
+  gap: var(--sp-3);
+  padding: 0 var(--sp-5) 0 var(--sp-2);
+  font-family: var(--font-mono);
+  font-stretch: var(--mono-cell);
+  font-size: var(--fs-map);
+  box-shadow: none;
+}
+.orch.sat .st {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  color: var(--st);
+  font-family: var(--font-sans);
+  font-stretch: var(--sans);
+  font-size: var(--fs-xs);
+}
+.lmap[data-zoom='far'] .orch-txt,
+.lmap[data-zoom='far'] .orch-count,
+.lmap[data-zoom='far'] .orch.sat .nmx,
+.lmap[data-zoom='far'] .orch.sat .st {
+  visibility: hidden;
+}
+
+/* ── Colour of the branches, in the toolbar ───────────────────────────────── */
+.orch-pick {
+  position: relative;
+  display: flex;
+  align-self: stretch;
+}
+.swatch {
+  display: inline-block;
+  width: var(--sz-glyph);
+  height: var(--sz-glyph);
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 var(--sz-hair) color-mix(in oklab, var(--fg-1) 25%, transparent);
+}
+.orch-pop {
+  position: absolute;
+  z-index: 20;
+  top: calc(100% + var(--sp-2));
+  left: 0;
+  display: flex;
+  gap: var(--sp-2);
+  padding: var(--sp-3);
+  background: var(--bg-2);
+  border: var(--sz-hair) solid var(--line-2);
+  border-radius: var(--r-pill);
+  box-shadow: var(--shadow-overlay);
+  transform-origin: top left;
+}
+.swatch-btn {
+  display: grid;
+  place-items: center;
+  width: var(--sz-ctl);
+  height: var(--sz-ctl);
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  cursor: pointer;
+}
+.swatch-btn .swatch {
+  width: calc(var(--sz-glyph) + var(--sp-2));
+  height: calc(var(--sz-glyph) + var(--sp-2));
+  background: currentColor;
+  transition: transform var(--dur-1) var(--ease-out);
+}
+.swatch-btn:hover .swatch {
+  transform: scale(1.15);
+}
+.swatch-btn[aria-checked='true'] {
+  box-shadow:
+    0 0 0 var(--sz-stroke) var(--bg-2),
+    0 0 0 calc(var(--sz-stroke) * 2) currentColor;
+}
+.swatch-btn:focus-visible {
+  outline: var(--sz-stroke) solid var(--accent);
+  outline-offset: var(--sz-stroke);
+}
+
+/* ── The Live view before a project is open ───────────────────────────────── */
+.lmap-blank {
+  display: grid;
+  place-items: center;
+  background-image: radial-gradient(var(--line) var(--sz-hair), transparent var(--sz-hair));
+  background-size: calc(var(--sp-7) + var(--sz-stroke)) calc(var(--sp-7) + var(--sz-stroke));
+}
+.lmap-welcome {
+  display: grid;
+  justify-items: center;
+  gap: var(--sp-3);
+  max-width: calc(var(--sp-10) * 8);
+  padding: var(--sp-9);
+  text-align: center;
+}
+.lmap-welcome-mark {
+  display: grid;
+  place-items: center;
+  width: var(--sp-10);
+  height: var(--sp-10);
+  margin-bottom: var(--sp-3);
+  border-radius: 50%;
+  background: var(--bg-2);
+  box-shadow: inset 0 0 0 var(--sz-hair) var(--line-2);
+  color: var(--fg-2);
+}
+.lmap-welcome-mark .ic {
+  width: var(--sz-icon-l);
+  height: var(--sz-icon-l);
+}
+.lmap-welcome h2 {
+  margin: 0;
+  font-size: var(--fs-xl);
+  font-weight: var(--fw-semibold);
+  text-wrap: balance;
+}
+.lmap-welcome p {
+  max-width: 42ch;
+  margin: 0 0 var(--sp-4);
+  color: var(--fg-2);
+  line-height: var(--lh-prose);
+  text-wrap: pretty;
+}

@@ -143,9 +143,14 @@ describe('probeCodex', () => {
       timeoutMs: 20_000,
     });
     expect(read?.version).toBe('0.171.0-alpha.13.2');
-    // the fake answers model/list only: every other kind keeps its last known entries
-    expect(read?.kinds).toEqual(['model']);
-    expect(read?.entries.length).toBeGreaterThan(0);
+    expect(read?.kinds).toEqual(['model', 'feature', 'skill', 'mcp', 'tool']);
+    expect(read?.entries).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ kind: 'model' }),
+        expect.objectContaining({ kind: 'feature' }),
+        expect.objectContaining({ kind: 'skill', id: 'skill-creator' }),
+      ]),
+    );
     const { readFileSync } = await import('node:fs');
     const methods = readFileSync(log, 'utf8')
       .trim()

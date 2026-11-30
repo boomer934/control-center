@@ -1,5 +1,11 @@
 # Storia del progetto
 
+## 2026-11-30 — Correzione del job probe di Compat watch (5h.6)
+
+- **Problema.** Il run 46416241976 è fallito: il job Windows `probe` non installava le dipendenze, quindi `probe.mjs` non trovava `@control-center/agent-compat`. Il report vuoto veniva caricato comunque e il job `publish` falliva dopo con «Unexpected end of JSON input».
+- **Fatto.** Il job `probe` installa dal lockfile con `pnpm install --frozen-lockfile --ignore-scripts`, sempre senza segreti. Il nuovo comando `watch.mjs check` riusa `parseReport` e ferma il job prima dell'upload se il report è vuoto, non è JSON o non corrisponde alle versioni pianificate. L'upload usa `if-no-files-found: error`.
+- **Verifica.** `pnpm verify` verde (639 test passati, 5 saltati). `check` provato su report vuoto, troncato, incompleto e valido. Il workflow va collaudato sul run pianificato o con un `workflow_dispatch` su `main`.
+
 ## 2026-11-30 — Vista «News & capabilities» (5h.5)
 
 - **Fatto.** Vista `#/capabilities` con scorciatoia, palette, badge, inventario filtrabile, marcatura delle novità per revisione e avviso di cambio versione nella barra di stato. Ribasata dopo il ridisegno del frontend e l'arrivo degli aggiornamenti dell'app.

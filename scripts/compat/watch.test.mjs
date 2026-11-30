@@ -77,6 +77,13 @@ describe('compat watch report', () => {
     expect(() => parseReport('x'.repeat(1024 * 1024 + 1), requested)).toThrow();
   });
 
+  it('rejects an empty or invalid report', () => {
+    expect(() => parseReport('', requested)).toThrow('report is empty');
+    expect(() => parseReport(' \n', requested)).toThrow('report is empty');
+    expect(() => parseReport('{"status":', requested)).toThrow();
+    expect(() => parseReport('[]', requested)).toThrow('unexpected report');
+  });
+
   it('derives compatibility from the fields, not from the status', () => {
     expect(isCompatible('claude', claudeOk, compat)).toBe(true);
     expect(isCompatible('codex', codexOk, compat)).toBe(true);

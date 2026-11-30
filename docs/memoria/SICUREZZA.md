@@ -167,6 +167,16 @@ Test: **R** = `apps/desktop/src/main/codex/rpc.test.ts`, **N** = `codex/inventor
 - **Riga `init` di Claude:** tool, server MCP, plugin e skill della prima riga `system/init` di una sessione entrano come lettura additiva: si aggiungono o aggiornano, non si rimuovono, e non cambiano la versione né l'ora dell'ultima lettura dell'agente, così non sostituiscono la sonda. Una lettura senza novità non crea una revisione (C, I).
 - **Console:** `deprecationNotice` di Codex va in Console (`CodexDeprecationNotice`), ripulito, una volta per sessione e al più 20 avvisi.
 
+### Controllo giornaliero delle CLI (5h.6, `compat-watch.yml`)
+
+Test: **W** = `scripts/compat/watch.test.mjs`.
+
+- **Codice di terzi senza segreti:** il job `probe` installa ed esegue le CLI appena pubblicate su npm. Gira su Windows con `contents: read`, senza segreti e con `persist-credentials: false`. Il suo unico prodotto è il report JSON, caricato come artifact.
+- **Il report non è fidato:** il job `publish` lo rilegge con un limite di 1 MiB e accetta solo i provider e le versioni scelti dal job `plan`. La compatibilità si ricava dai campi (flag mancanti, effort rimossi, metodi e campi cambiati, feature rimosse o cambiate), non dallo `status` dichiarato. Il testo delle issue è limitato in lunghezza e profondità e non può chiudere il blocco di codice (W).
+- **Token del bot:** `COMPAT_BOT_TOKEN`, un token fine-grained solo per questa repo con Contents e Pull requests, compare solo nell'ultimo passo, dopo l'installazione senza script e la preparazione dei file. Il commit salta gli hook (`core.hooksPath=/dev/null`) e il passo si ferma se l'albero di lavoro ha modifiche diverse da `compat.json`. Le issue usano `GITHUB_TOKEN` con `issues: write`.
+- **Guardia dell'auto-merge:** il job obbligatorio "Project memory updated" di `ci.yml` fallisce se un branch `compat/…` tocca un file diverso da `packages/agent-compat/compat.json`. L'auto-merge aspetta anche Verify, gitleaks e Conventional commits. Il bot aggiunge solo versioni a `tested` ed effort nuovi a `fallbackEfforts` (W).
+- **Azioni fissate a SHA** in questo workflow. Gli altri workflow usano ancora i tag (vedi "Da fare").
+
 ## Privacy
 
 - Nessuna telemetria esterna né crash reporter remoto.

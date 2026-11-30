@@ -140,6 +140,8 @@ Ordine: il contratto per primo, su `main`. Poi Claude fa C1–C3 mentre Codex fa
 - **Guardia dell'auto-merge:** un job verifica che il diff della PR tocchi solo `packages/agent-compat/compat.json`; altrimenti toglie l'auto-merge. Il job "Project memory updated" deve accettare le PR `chore(compat)` senza memoria (eccezione per percorso) oppure il bot aggiunge una riga in `STORIA.md`: decidere guardando `ci.yml`.
 - Permessi del workflow minimi (`contents: write`, `pull-requests: write`, `issues: write`), azioni fissate per SHA, nessun segreto Anthropic.
 
+**Come è stata fatta la 2c (5h.6, `feat/compat-watch`).** Tre job: `plan` (Ubuntu, legge `registry.npmjs.org/<pacchetto>/latest` e salta le versioni già in `tested` o con una issue aperta), `probe` (Windows, senza segreti, esegue `probe.mjs`) e `publish` (Ubuntu, `scripts/compat/watch.mjs apply`). Il job "Project memory updated" dà solo un avviso per le PR `feat` senza `STORIA.md`: le PR `chore(compat)` passano senza eccezioni, e lo stesso job, che è obbligatorio, fa da guardia sui branch `compat/`. Un esito compatibile aggiunge la versione e gli effort nuovi (mai rimuove); `changed` e `broken` aprono una issue `compat: <CLI> <versione> needs review` con le etichette `compat` e `corsia:claude`. Prova del 2026-11-30 sui dati veri: Claude Code 2.1.332 compatibile (PR `compat/claude-2.1.332`), Codex 0.172.0 `changed` (feature `code_mode_host_grpc` rimossa, `mcp_lazy_stdio_startup` diventata stabile), quindi issue. Le PR `chore` non creano una release: `compat.json` arriva nell'app con la release successiva.
+
 ## Livello 3 — Consegna con electron-updater
 
 - ADR nuova (dipendenza di runtime `electron-updater`) e aggiornamento di `SICUREZZA.md` (superficie "aggiornamenti").

@@ -4,6 +4,13 @@ Diario delle sessioni, con la voce più recente in alto. Ogni voce: cosa è stat
 
 ---
 
+## 2026-11-30 — Controllo giornaliero delle CLI (5h.6) e revisione della PR #82
+
+- **Fatto.** PR #81 (5h.2) unita (`59db811`). Revisione Claude della PR #82 (5h.4, sonda di compatibilità di Codex): nessuna correzione al codice, solo il ribase della memoria. Su `feat/compat-watch`: `.github/workflows/compat-watch.yml` in tre job (`plan`, `probe` senza segreti su Windows, `publish`), `scripts/compat/watch.mjs` con 8 test, guardia sui branch `compat/` nel job obbligatorio "Project memory updated", scope `compat` in commitlint.
+- **Decisioni.** Il job della memoria dà solo un avviso alle PR `feat`, quindi le PR `chore(compat)` non richiedono un'eccezione; lo stesso job, già obbligatorio nella protezione di `main`, impedisce l'auto-merge di un branch `compat/` che tocca altri file. La compatibilità si ricava dai campi del report e non dallo `status`, perché il report viene dal job che esegue le CLI appena pubblicate. Il bot aggiunge versioni ed effort nuovi, mai rimuove. Il workflow si unisce dopo la #82, da cui dipende; il branch parte da `main` per non toccare i file di Codex.
+- **Verifica.** `pnpm verify` verde (604 test). Prova completa sui dati veri, con il `probe.mjs` della #82 estratto nella scratchpad: Claude Code 2.1.332 compatibile → `compat.json` con una riga in più, formato identico a prettier; Codex 0.172.0 `changed` → issue. Il workflow non è ancora girato su GitHub: servono il segreto `COMPAT_BOT_TOKEN` e "Allow auto-merge".
+- **Problemi.** Codex ha fatto la 5h.7 (PR #83), che in `CORSIE.md` è della corsia Claude, prima della decisione sul packaging NSIS: da rivedere con l'utente.
+
 ## 2026-11-27 — Inventario Codex, metodi ammessi e sonde (5h.2)
 
 - **Fatto.** PR #80 unita (`b4ad79f`). Su `feat/codex-capabilities`: elenchi chiusi dei metodi dell'app-server (`codex/methods.ts`) obbligatori in `createRpcClient`, con rifiuto prima dell'invio; inventario Codex (`codex/inventory.ts`) da feature, skill, hook, plugin installati, server MCP e tool, capacità del provider, profili e modelli; sonda senza chat (`codex/discovery.ts`); `deprecationNotice` in Console e `skills/changed` che rinnova la lettura; tool, MCP, plugin e skill della riga `init` di Claude nell'inventario.

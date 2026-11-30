@@ -1,8 +1,9 @@
 // Ending a Claude run together with what it started (hook scripts, the commands of the agent's
 // tools): on Windows killing the process alone would leave its children running in the workspace.
 //
-// `taskkill /T` follows the parent links that still exist, so a process whose parent already
-// exited (or one started detached) escapes it; only a Job Object would hold the whole tree (see
+// When the child is in a Job Object (`agents/process-group.ts`, ADR 0022), ending the job ends the
+// whole tree and taskkill is not needed. Otherwise `taskkill /T` follows the parent links that
+// still exist, so a process whose parent already exited (or one started detached) escapes it (see
 // SICUREZZA.md). A failed taskkill is retried once, then reported and the run's own process
 // killed. taskkill names the run by PID, and Windows reuses a PID once its process is gone: no
 // attempt starts after the run's process has exited, and a pending retry is cancelled when it
@@ -42,6 +43,11 @@ export type RunTaskkillSync = (
 export interface KillTreeOptions {
   /** The app is quitting: taskkill runs synchronously, an asynchronous one would never run. */
   wait?: boolean;
+  /**
+   * Ends the child's Job Object, synchronously; true when it did (the child and everything it
+   * started are ending), false to fall back to taskkill.
+   */
+  endJob?: () => boolean;
   /** Test seams. */
   platform?: NodeJS.Platform;
   run?: RunTaskkill;
@@ -76,6 +82,10 @@ export function killTree(
   const platform = options.platform ?? process.platform;
   if (platform !== 'win32' || pid === undefined) {
     child.kill();
+    return { done: Promise.resolve(), cancel: () => {}, abandon: () => {} };
+  }
+  if (options.endJob?.()) {
+    // the job ends the child too: its exit follows, nothing is left to retry
     return { done: Promise.resolve(), cancel: () => {}, abandon: () => {} };
   }
   // full path: never a taskkill found on PATH or in the workspace

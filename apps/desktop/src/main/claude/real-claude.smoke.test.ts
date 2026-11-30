@@ -52,6 +52,7 @@ it.skipIf(process.env.CC_REAL_CLAUDE !== '1')(
       expect(events.some((e) => e.source === 'hooks')).toBe(true);
       expect(events.some((e) => e.type === 'file.read')).toBe(true);
       expect(reports.filter((r) => r.kind === 'bridge-rejected')).toEqual([]);
+      expect(reports.filter((r) => r.name === 'ProcessJobUnavailable')).toEqual([]);
     } finally {
       rmSync(ws, { recursive: true, force: true });
       rmSync(data, { recursive: true, force: true });

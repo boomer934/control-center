@@ -28,7 +28,8 @@ import { z } from 'zod';
 import type { AgentOpenOptions, AgentSession, AgentSessionStatus } from '../agents/service';
 import type { Program } from '../claude/cli';
 import { ClaudeNativeSessionId } from '../claude/history';
-import { killTree, type Teardown } from '../claude/kill-tree';
+import { killTree, type KillTreeOptions, type Teardown } from '../claude/kill-tree';
+import { createProcessGroup } from '../agents/process-group';
 import { superviseChild } from '../errors/children';
 import { codexVersion, TESTED_CODEX_VERSIONS } from './cli';
 import { CODEX_SESSION_METHODS } from './methods';
@@ -369,6 +370,17 @@ export async function openCodexSession(options: CodexSessionOptions): Promise<Co
     expectedExit: () => stopping,
     report: options.report,
   });
+  // the app-server and every process it starts are in one Job Object (ADR 0022)
+  const processes = createProcessGroup({
+    onUncontained: () =>
+      report({
+        kind: 'codex-setup',
+        name: 'ProcessJobUnavailable',
+        message:
+          'The Codex session is not in a Job Object: stopping it may leave processes it started running',
+      }),
+  });
+  processes.contain(child);
   const rpc: RpcClient = createRpcClient(
     (line) => {
       const input = child.stdin;
@@ -401,6 +413,9 @@ export async function openCodexSession(options: CodexSessionOptions): Promise<Co
       message:
         'Could not end every process of a Codex session (taskkill failed or did not finish): commands it started may still be running',
     });
+  /** Ends the session's processes: its Job Object, or taskkill when it has none. */
+  const killSession = (settings: KillTreeOptions = {}): Teardown =>
+    killTree(child, killFailed, { ...settings, endJob: () => processes.end(child) });
   let teardown: Teardown | undefined;
   const exited = new Promise<void>((resolve) => {
     child.on('close', () => {
@@ -468,7 +483,7 @@ export async function openCodexSession(options: CodexSessionOptions): Promise<Co
       });
       stopping = true;
       teardown?.cancel();
-      teardown = killTree(child, killFailed, { wait: true });
+      teardown = killSession({ wait: true });
     }, timeouts.interrupt);
   }
   const start = (text: string, config: AgentConfig) => {
@@ -589,9 +604,10 @@ export async function openCodexSession(options: CodexSessionOptions): Promise<Co
     await handshake();
   } catch (error) {
     stopping = true;
-    const down = killTree(child, killFailed);
+    const down = killSession();
     await Promise.race([exited, new Promise((r) => setTimeout(r, timeouts.close))]);
     down.abandon();
+    processes.close();
     throw error;
   }
 
@@ -646,7 +662,8 @@ export async function openCodexSession(options: CodexSessionOptions): Promise<Co
       if (status === 'closed') return;
       stopping = true;
       teardown?.cancel();
-      teardown = killTree(child, killFailed, { wait: true });
+      teardown = killSession({ wait: true });
+      processes.close();
     },
     catalog(saved) {
       return codexCatalog(models, defaults, saved);
@@ -666,7 +683,7 @@ export async function openCodexSession(options: CodexSessionOptions): Promise<Co
       clearPermissions('cancel');
       setStatus('closed');
       child.stdin?.end();
-      teardown ??= killTree(child, killFailed);
+      teardown ??= killSession();
       let timer: NodeJS.Timeout | undefined;
       await Promise.race([
         Promise.all([exited, teardown.done]),
@@ -675,6 +692,7 @@ export async function openCodexSession(options: CodexSessionOptions): Promise<Co
       clearTimeout(timer);
       // nothing of the teardown outlives close(): a late taskkill could name a reused PID
       teardown.abandon();
+      processes.close();
       rpc.close();
     },
   };

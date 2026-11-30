@@ -1,5 +1,12 @@
 # Storia del progetto
 
+## 2026-11-30 — Job Object per le CLI degli agenti (ADR 0022)
+
+- **Fatto.** `packages/job-object`: addon N-API in C (`create`, `assign`, `activeProcesses`, `terminate`, `close`), compilato da `node-gyp` all'installazione e da `@electron/rebuild` nel pacchetto. `agents/process-group.ts` mette in un job ogni run Claude e l'app-server Codex; `killTree` termina il job e usa `taskkill /T` solo come ripiego. Un processo rimasto senza genitore non sfugge più, e se l'app muore Windows termina tutto il job.
+- **Decisioni.** Addon nostro invece di koffi, su scelta dell'utente: niente FFI generica nel main. Un job per run, non per sessione: lo stop di una run non tocca quello che le run precedenti hanno lasciato, che termina alla chiusura della sessione. Le sonde restano su `taskkill`.
+- **Problemi.** Gli header di Node 26 (compilato con clang) portano `-flto=thin` e `/opt:lldltojobs`, che MSVC rifiuta: esclusi in `binding.gyp`. In locale `pnpm e2e:packaged` fallisce nel rebuild di `node-pty` per Electron, non nel nostro addon: si usa `CC_USE_PREBUILT_PTY=1`.
+- **Verifiche.** `pnpm verify` 672 test; E2E Claude, Codex e sicurezza verdi; E2E del pacchetto verde; prove reali con Claude Code 2.1.326 e Codex 0.171.0-alpha.13.2 verdi (nessun breakaway richiesto dalle CLI).
+
 ## 2026-11-30 — 5g.1 unita
 
 - **Fatto.** La [PR #96](https://github.com/boomer934/control-center/pull/96) è unita su `main` (`a12525f`) con la CI verde. Branch locale `feat/5g1-session-isolation` cancellato; la memoria della corsia Claude la riporta come unita.

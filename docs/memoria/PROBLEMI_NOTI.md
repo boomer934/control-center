@@ -53,3 +53,5 @@
 ## Costo delle istantanee Git (4b)
 
 La cattura prima del primo turno Claude, l'anteprima e la conferma del ripristino ricostruiscono l'albero completo del working tree con un indice temporaneo. Su repository grandi, anche un ripristino di un solo file può comportare molte letture e scritture di oggetti Git. Alla conferma il main confronta la nuova istantanea con quella vista dall'utente e riusa i percorsi calcolati nell'anteprima. Le verifiche dei file e dei filtri vengono ripetute, perché possono cambiare senza alterare gli alberi Git.
+| 2026-11-30 | Con Node 26 (compilato con clang) `node-gyp` passa a MSVC `-flto=thin` e `/opt:lldltojobs=2` dagli header di Node: il link dell'addon `packages/job-object` falliva con LNK1117. | Esclusi con i filtri `AdditionalOptions/` in `binding.gyp` (ADR 0022). | risolto |
+| 2026-11-30 | In locale `pnpm e2e:packaged` fallisce nel rebuild di `node-pty` per Electron 45 (`gyp` exit 1); il rebuild di `packages/job-object` riesce. | `CC_USE_PREBUILT_PTY=1 pnpm e2e:packaged` usa il binario precompilato di `node-pty`; in CI il rebuild funziona. | aggirato |

@@ -41,7 +41,7 @@ La 4.1 porta nell'app una sessione Claude Code dal vivo. Lo stream-json di `clau
 - Gli hooks passano a `claude --settings` come JSON inline: la cartella della sessione contiene solo `bridge.json`, scritto dopo che la pipe ascolta.
 - La scadenza di 5 s per connessione è assoluta; un messaggio in più di 1024 frammenti è rifiutato (`fragmented`). I rifiuti arrivano in Console raggruppati (un riepilogo ogni 2 s al massimo, 20 per sessione, poi un conteggio finale alla chiusura).
 - Lo script apre `bridge.json` una volta sola, lo controlla sull'handle e ne legge al massimo 4 KiB + 1.
-- `taskkill` che fallisce si ritenta e poi si segnala; la pulizia delle cartelle rimaste ritenta e segnala i fallimenti. `taskkill /T` non garantisce l'intero albero: un Job Object resta da valutare con un'ADR.
+- `taskkill` che fallisce si ritenta e poi si segnala; la pulizia delle cartelle rimaste ritenta e segnala i fallimenti. `taskkill /T` non garantisce l'intero albero: dal 2026-11-30 un Job Object lo sostituisce (ADR 0022), con `taskkill` come ripiego.
 - DACL reale e limiti del modello delle minacce in `docs/memoria/SICUREZZA.md`.
 
 ## Aggiornamento 2026-11-27 (revisione incrociata della PR 76)

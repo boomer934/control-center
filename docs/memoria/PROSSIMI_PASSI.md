@@ -18,8 +18,9 @@ In ordine. Il riferimento tra parentesi è alla fase di `PIANO.md`. Le voci fatt
 - ✅ **[Codex] (5h.4)** Sonda di compatibilità e `compat.json` unite in [PR #82](https://github.com/boomer934/control-center/pull/82). Il comando e il report per la 5h.6 sono descritti in [FASE_5h.md](FASE_5h.md#livello-2--dati-di-compatibilità-e-bot).
 - ✅ **[Codex] (5h.5)** Vista «Novità e capacità» unita con la [PR #87](https://github.com/boomer934/control-center/pull/87).
 - ✅ **[Codex] (5f.2)** Unita con la [PR #78](https://github.com/boomer934/control-center/pull/78) (`43d5e72`): chat Codex, scelta di modello ed effort per entrambi i provider, avviso al cambio modello, eventi in Vista Live e replay.
-- **[Claude] (5g.1)** Prossimo task: isolamento nel main delle sessioni simultanee (sessioni per worktree, permessi e interruzioni isolati). Opus 5.5 high, revisione incrociata di Codex prima del merge. Il contratto di isolamento va su `main` prima del collegamento UI della 5g.2.
-- **[Codex] (5g.2)** Dopo il contratto della 5g.1: Vista Live con corsie per sessione, ripresa dalla cronologia, verifica con le due CLI. Prima riallineare il worktree `control-center-codex` (oggi su `codex/5f2-integration`, già unito).
+- **[Claude] (5g.1)** Implementata su `feat/5g1-session-isolation` (ADR 0021): turni in fila per worktree, sessione legata alla propria radice, aggiornamento e record `worktree`. Resta la revisione incrociata di Codex sulla PR, poi il merge. Il contratto va su `main` prima del collegamento UI della 5g.2.
+- **[Codex] (5g.1, revisione)** Revisione incrociata della PR della 5g.1 (IPC, processi, file system): `gpt-6.2-sol` high.
+- **[Codex] (5g.2)** Dopo il merge della 5g.1: Vista Live con corsie per sessione, etichette di worktree e branch dall'aggiornamento `worktree` (in `useAgentChat` è già salvato in `chat.worktree`) e dal record di cronologia, ripresa dalla cronologia, verifica con le due CLI. Prima riallineare il worktree `control-center-codex` (oggi su `codex/5f2-integration`, già unito).
 
 Prima di chiudere la 5g, eseguire i [criteri di accettazione](PIANO.md#criteri-di-accettazione-per-le-sessioni-simultanee) su Windows. Includere due richieste pendenti, un arresto con l'altra sessione attiva, lo stesso percorso relativo in due worktree e la revisione UI in Electron.
 

@@ -1,5 +1,12 @@
 # Storia del progetto
 
+## 2026-11-30 — Isolamento delle sessioni simultanee nel main (5g.1)
+
+- **Fatto.** Su `feat/5g1-session-isolation` i turni si escludono per worktree Git (chiave canonica dalla radice del worktree), tra provider, finestre e pannello Git. `send`, `respond` e il checkpoint verificano la radice della sessione invece del workspace attivo. Il contratto ha il nuovo aggiornamento e record di cronologia `worktree` (nome della cartella e branch). Nuovi `agents/worktree.ts`, `readWorktree` in `git/repository.ts`, ADR 0021, `SICUREZZA.md` aggiornato. Il renderer salva il worktree nella chat senza mostrarlo.
+- **Verifiche.** `pnpm verify` verde (656 test, 5 saltati, 0 errori di lint). E2E `claude.spec`, `codex.spec` e `security.spec` verdi (29, 1 saltato). Il test di streaming Claude ora controlla anche il worktree. Non eseguiti: suite E2E completa e prova con le due CLI reali in parallelo.
+- **Decisioni.** Su scelta dell'utente niente riserva esclusiva del worktree: più sessioni sullo stesso worktree, un turno alla volta. Il criterio "Radice di lavoro" di `PIANO.md` è aggiornato. Su approvazione dell'utente, i controlli passano dal workspace attivo alla radice della sessione.
+- **Problemi.** Il fix del renderer `71a0654` era già su `main` (squash della PR #95): nessuna PR a parte.
+
 ## 2026-11-30 — 5f.2 unita, si apre la 5g
 
 - **Fatto.** La [PR #78](https://github.com/boomer934/control-center/pull/78) è unita su `main` (`43d5e72`) con la CI verde. La memoria della corsia Claude ora la riporta come unita. In `STATO.md` le tre voci ripetute sulla 5h diventano una sola, con l'elenco delle PR.

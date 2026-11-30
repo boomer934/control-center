@@ -1,5 +1,12 @@
 # Storia del progetto
 
+## 2026-12-01 — Disegno della timeline condivisa (5g.2, subentro Claude)
+
+- **Fatto.** Subentro per crediti Codex esauriti (regola 7). `packLane` lascia il posto a `live/timelineLayout.ts`: first fit lineare a strati (prima il segno selezionato, poi checkpoint, errori e permessi, poi il resto). Una corsia con più di 60 segni tiene 2 righe e raccoglie gli altri in un gruppo per colonna (al massimo 53 pulsanti). Il gruppo porta il replay al suo primo segno. Corsie memoizzate, callback stabili, `inRange` conserva l'array. Commit `2bf24c8`.
+- **Decisioni.** Fino a 60 segni nessun gruppo, anche oltre 3 righe: le fixture e le sessioni brevi restano identiche a prima, e il tetto di pulsanti vale comunque. Conteggio visibile di al massimo 3 cifre («249», «2k») con il «+» solo dove c'è spazio; il nome accessibile comincia con il conteggio. Il limite di 4 aggiornamenti/s resta per i nuovi eventi: senza, il benchmark era al 31%, ma la ricostruzione cresce con la sessione. Cambi di sessione e di stato invece si applicano subito.
+- **Problemi.** Con il limite introdotto in `ac62961`, dopo il caricamento dalla cronologia la corsia mostrava ancora per 250 ms la sessione precedente: un clic portava al cambio di sessione invece che al segno (E2E Claude «turn configuration» rosso anche con il vecchio `packLane`). Corretto. I due test visivi della mappa falliscono in locale come sulla head `cc913e3`, annotati in `PROBLEMI_NOTI.md`.
+- **Verifiche.** `pnpm verify` 700 passati, 5 saltati. E2E `map`, `live-sessions`, `claude`, `codex`: 25 passati (rossi solo i 2 visivi della mappa); benchmark 28,9% del thread principale (era 60,4%). Critica Impeccable con due valutazioni isolate nei due temi a 960×600 e 1440×900: corretti conteggio tagliato, focus, hover e nome accessibile dei gruppi; rilevatore pulito sulla timeline.
+
 ## 2026-11-30 — Sessioni simultanee, Vista Live e replay (5g.2)
 
 - **Fatto.** Chat, approvazioni e Stop restano associati alla sessione mentre si cambia worktree. La timeline usa provider, worktree e branch del contratto 5g.1 e della cronologia. Selezionare un evento apre la mappa e l’ispettore del suo worktree. Ripresa dalla cronologia dopo il riavvio.

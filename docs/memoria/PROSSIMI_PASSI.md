@@ -21,7 +21,7 @@ In ordine. Il riferimento tra parentesi è alla fase di `PIANO.md`. Le voci fatt
 - ✅ **[Claude] (5g.1)** Unita su `main` con la [PR #96](https://github.com/boomer934/control-center/pull/96) (`a12525f`, ADR 0021) dopo la revisione incrociata di Codex (due rilievi corretti).
 - ✅ **[Claude] (F4.1, ADR 0022)** Job Object per le run di `claude` e l'app-server `codex` unito con la [PR #98](https://github.com/boomer934/control-center/pull/98) (`5dfec3f`).
 - **[Claude] (5g.2, revisione)** Alla PR della 5g.2: `/code-review high` e prova dei criteri della 5g con le due CLI reali su Windows.
-- **[Codex] (5g.2, disegno della timeline — subentro Claude, Opus 5.5 high)** Il benchmark della mappa con i 500 eventi iniziali è al 60,4% del thread principale (limite 50%). Piano:
+- ✅ **[Codex] (5g.2, disegno della timeline — subentro Claude, Opus 5.5 high)** Fatto il 2026-12-01 (`2bf24c8`): benchmark al 28,9%, E2E mirati verdi, Impeccable nei due temi. Scostamenti dal piano: fino a 60 segni la corsia resta com'era (anche oltre 3 righe), altrimenti 2 righe di segni più la riga dei gruppi; il limite di 4 aggiornamenti/s resta solo per i nuovi eventi. Piano originale:
   1. Spostare `packLane` da `SessionTimeline.tsx` a `live/timelineLayout.ts` (puro, testabile). Algoritmo lineare: segni già ordinati per tempo, si tiene solo la fine di ogni riga, massimo 3 righe per corsia.
   2. Raggruppamento: colonne larghe quanto un segno (`MARK_WIDTH`, ~20 colonne). I segni che non trovano posto diventano un gruppo, un solo pulsante con il conteggio («+42»). Al massimo ~60 pulsanti per corsia.
   3. Precedenza nelle righe a checkpoint, errori, approvazioni e segno selezionato: entrano in un gruppo solo se sono più dei posti della colonna.

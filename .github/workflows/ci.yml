@@ -91,6 +91,21 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
+      # compat-watch.yml opens `compat/…` pull requests with auto-merge. This job is a required
+      # check, so a `compat/` branch that touches anything but compat.json can never merge.
+      - name: Compat watch pull requests change only compat.json
+        if: startsWith(github.head_ref, 'compat/')
+        shell: bash
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          changed=$(git diff --name-only "$BASE...$HEAD")
+          if [ "$changed" != "packages/agent-compat/compat.json" ]; then
+            echo "::error title=Compat watch::A compat/ branch may change only packages/agent-compat/compat.json."
+            echo "$changed"
+            exit 1
+          fi
       - name: Warn when a feature PR has no STORIA.md entry
         shell: bash
         run: |

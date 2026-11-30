@@ -28,6 +28,7 @@ export default {
         'errors',
         'telemetry',
         'release',
+        'compat',
       ],
     ],
   },

@@ -142,8 +142,9 @@ export function buildSessionTimeline(
     end = Math.max(end, timeline.end);
     for (const stop of timeline.stops) stops.add(stop);
   }
-  const inRange = (marks: TimelineMark[]) =>
-    marks.filter((mark) => (mark.end ?? mark.at) >= start && mark.at <= end);
+  // Keep the same array when every mark is in range: an unchanged lane is not drawn again.
+  const inside = (mark: TimelineMark) => (mark.end ?? mark.at) >= start && mark.at <= end;
+  const inRange = (marks: TimelineMark[]) => (marks.every(inside) ? marks : marks.filter(inside));
 
   const lanes: Timeline['lanes'] = [];
   for (const { identity, status, timeline } of built) {

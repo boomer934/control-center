@@ -13,12 +13,10 @@ import { worktreeLabel, type SessionIdentity } from '../chat/identity';
 import { Glyph } from '../ui/icons';
 import { Button } from '../ui/primitives';
 import { elapsedTime, type Timeline, type TimelineMark } from './replay';
+import { groupCount, groupLabel, layoutLane } from './timelineLayout';
 import type { Replay } from './useReplay';
 import './timeline.css';
 
-// The chart has a minimum track width. On that width, 5% fits a 24 px hit target.
-const MARK_WIDTH = 0.05;
-const GAP = 0.006;
 const MARK_GLYPHS: Partial<Record<TimelineMark['tone'], string>> = {
   read: 's-reading',
   search: 'i-search',
@@ -31,18 +29,167 @@ const MARK_GLYPHS: Partial<Record<TimelineMark['tone'], string>> = {
   error: 's-error',
 };
 
-function packLane(marks: TimelineMark[], start: number, end: number) {
-  const tracks: number[] = [];
-  const positions = marks.map((mark) => {
-    const left = Math.min((mark.at - start) / (end - start), 1 - MARK_WIDTH);
-    const right = Math.max(left + MARK_WIDTH, ((mark.end ?? mark.at) - start) / (end - start));
-    const free = tracks.findIndex((occupiedUntil) => occupiedUntil <= left);
-    const row = free < 0 ? tracks.length : free;
-    tracks[row] = right + GAP;
-    return { mark, left, right, row };
-  });
-  return { positions, rows: tracks.length };
+type TimelineLane = Timeline['lanes'][number];
+
+interface LaneProps {
+  lane: TimelineLane;
+  start: number;
+  end: number;
+  selectedId?: string;
+  /** The lane belongs to the active session (or to no session). */
+  current: boolean;
+  reviewDisabled?: boolean;
+  choose(mark: TimelineMark, session?: SessionIdentity): void;
+  switchSession?(session: SessionIdentity): void;
+  review?(checkpoint: GitCheckpoint): void;
 }
+
+const sameSession = (a?: SessionIdentity, b?: SessionIdentity) =>
+  a === b ||
+  (a?.id === b?.id &&
+    a?.provider === b?.provider &&
+    a?.workspaceId === b?.workspaceId &&
+    a?.workspaceName === b?.workspaceName &&
+    a?.worktree?.name === b?.worktree?.name &&
+    a?.worktree?.branch === b?.worktree?.branch);
+
+/**
+ * The shared timeline is rebuilt with new lane objects; a lane whose marks array, scale and
+ * labels did not change is not drawn again (an idle session next to a streaming one).
+ */
+function sameLane(a: LaneProps, b: LaneProps) {
+  return (
+    a.lane.marks === b.lane.marks &&
+    a.lane.id === b.lane.id &&
+    a.lane.name === b.lane.name &&
+    a.lane.status === b.lane.status &&
+    a.lane.depth === b.lane.depth &&
+    a.lane.parent === b.lane.parent &&
+    sameSession(a.lane.session, b.lane.session) &&
+    a.start === b.start &&
+    a.end === b.end &&
+    a.selectedId === b.selectedId &&
+    a.current === b.current &&
+    a.reviewDisabled === b.reviewDisabled &&
+    a.choose === b.choose &&
+    a.switchSession === b.switchSession &&
+    a.review === b.review
+  );
+}
+
+const Lane = memo(function Lane({
+  lane,
+  start,
+  end,
+  selectedId,
+  current,
+  reviewDisabled,
+  choose,
+  switchSession,
+  review,
+}: LaneProps) {
+  const { id, name, parent, depth, session, status, marks } = lane;
+  const { items, rows } = useMemo(
+    () => layoutLane(marks, start, end, selectedId),
+    [marks, start, end, selectedId],
+  );
+  const scope = session?.worktree ? worktreeLabel(session.worktree) : session?.workspaceName;
+  const label = scope ? `${name} · ${scope}` : name;
+  const reviewable = Boolean(review) && current;
+  return (
+    <li
+      className="timeline-lane"
+      style={{ '--timeline-depth': Math.min(3, depth), '--timeline-rows': rows } as CSSProperties}
+      data-parent={parent}
+    >
+      {session && depth === 0 && switchSession ? (
+        <button
+          type="button"
+          className="timeline-agent timeline-session"
+          aria-current={current || undefined}
+          aria-label={label}
+          aria-describedby={`${id}-status`}
+          title={label}
+          onClick={() => switchSession(session)}
+        >
+          <span>{name}</span>
+          {session.worktree && (
+            <span className="timeline-worktree">
+              <span>{session.worktree.name}</span>
+              {session.worktree.branch && <span>{session.worktree.branch}</span>}
+            </span>
+          )}
+          {!session.worktree && session.workspaceName && (
+            <span className="timeline-worktree">
+              <span>{session.workspaceName}</span>
+            </span>
+          )}
+          <span className="timeline-session-status" id={`${id}-status`}>
+            {status}
+          </span>
+        </button>
+      ) : (
+        <span className="timeline-agent" title={name}>
+          {name}
+        </span>
+      )}
+      <div
+        className="timeline-track"
+        role="group"
+        aria-label={`${depth === 0 ? label : name} events`}
+      >
+        {items.map((item) => {
+          const position = {
+            '--timeline-x': `${item.left * 100}%`,
+            '--timeline-w': `${(item.right - item.left) * 100}%`,
+            '--timeline-row': item.row,
+          } as CSSProperties;
+          if (item.kind === 'group') {
+            const description = groupLabel(item, start);
+            return (
+              <button
+                type="button"
+                className="timeline-event timeline-group"
+                key={item.id}
+                data-alert={item.errors ? 'error' : undefined}
+                aria-label={description}
+                title={`${description} · Go to the first one`}
+                style={position}
+                onClick={() => choose(item.marks[0]!, session)}
+              >
+                <span className="timeline-group-plus">+</span>
+                <span className="timeline-group-count">{groupCount(item)}</span>
+              </button>
+            );
+          }
+          const { mark } = item;
+          const checkpoint = reviewable ? mark.checkpoint : undefined;
+          return (
+            <button
+              type="button"
+              className="timeline-event"
+              key={mark.id}
+              data-tone={mark.tone}
+              aria-pressed={selectedId === mark.id && current}
+              aria-label={checkpoint ? 'Review Git checkpoint' : mark.label}
+              title={
+                mark.checkpoint && current && reviewDisabled
+                  ? 'Wait for the current turn to finish'
+                  : `${elapsedTime(mark.at - start)} · ${mark.label}`
+              }
+              disabled={Boolean(checkpoint && reviewDisabled)}
+              style={position}
+              onClick={() => (checkpoint ? review!(checkpoint) : choose(mark, session))}
+            >
+              <Glyph name={mark.glyph ?? MARK_GLYPHS[mark.tone] ?? 's-idle'} />
+              <span className="timeline-event-label">{mark.label}</span>
+            </button>
+          );
+        })}
+      </div>
+    </li>
+  );
+}, sameLane);
 
 const TimelineLanes = memo(function TimelineLanes({
   timeline,
@@ -61,106 +208,22 @@ const TimelineLanes = memo(function TimelineLanes({
   switchSession?(session: SessionIdentity): void;
   review?(checkpoint: GitCheckpoint): void;
 }) {
-  const lanes = useMemo(
-    () =>
-      timeline.lanes.map((lane) => ({
-        ...lane,
-        ...packLane(lane.marks, timeline.start, timeline.end),
-      })),
-    [timeline],
-  );
   return (
     <ul className="timeline-lanes" aria-label="Agent lanes">
-      {lanes.map(({ id, name, parent, depth, session, status, positions, rows }) => {
-        const scope = session?.worktree ? worktreeLabel(session.worktree) : session?.workspaceName;
-        const label = scope ? `${name} · ${scope}` : name;
-        const current = Boolean(session && activeSession === session.id);
-        return (
-          <li
-            key={id}
-            className="timeline-lane"
-            style={
-              { '--timeline-depth': Math.min(3, depth), '--timeline-rows': rows } as CSSProperties
-            }
-            data-parent={parent}
-          >
-            {session && depth === 0 && switchSession ? (
-              <button
-                type="button"
-                className="timeline-agent timeline-session"
-                aria-current={current || undefined}
-                aria-label={label}
-                aria-describedby={`${id}-status`}
-                title={label}
-                onClick={() => switchSession(session)}
-              >
-                <span>{name}</span>
-                {session.worktree && (
-                  <span className="timeline-worktree">
-                    <span>{session.worktree.name}</span>
-                    {session.worktree.branch && <span>{session.worktree.branch}</span>}
-                  </span>
-                )}
-                {!session.worktree && session.workspaceName && (
-                  <span className="timeline-worktree">
-                    <span>{session.workspaceName}</span>
-                  </span>
-                )}
-                <span className="timeline-session-status" id={`${id}-status`}>
-                  {status}
-                </span>
-              </button>
-            ) : (
-              <span className="timeline-agent" title={name}>
-                {name}
-              </span>
-            )}
-            <div
-              className="timeline-track"
-              role="group"
-              aria-label={`${depth === 0 ? label : name} events`}
-            >
-              {positions.map(({ mark, left, right, row }) => (
-                <button
-                  type="button"
-                  className="timeline-event"
-                  key={mark.id}
-                  data-tone={mark.tone}
-                  aria-pressed={selectedId === mark.id && (!session || current)}
-                  aria-label={
-                    mark.checkpoint && review && (!session || current)
-                      ? 'Review Git checkpoint'
-                      : mark.label
-                  }
-                  title={
-                    mark.checkpoint && (!session || current) && reviewDisabled
-                      ? 'Wait for the current turn to finish'
-                      : `${elapsedTime(mark.at - timeline.start)} · ${mark.label}`
-                  }
-                  disabled={Boolean(
-                    mark.checkpoint && review && reviewDisabled && (!session || current),
-                  )}
-                  style={
-                    {
-                      '--timeline-x': `${left * 100}%`,
-                      '--timeline-w': `${(right - left) * 100}%`,
-                      '--timeline-row': row,
-                    } as CSSProperties
-                  }
-                  onClick={() =>
-                    mark.checkpoint && review && (!session || current)
-                      ? review(mark.checkpoint)
-                      : choose(mark, session)
-                  }
-                >
-                  <Glyph name={mark.glyph ?? MARK_GLYPHS[mark.tone] ?? 's-idle'} />
-                  <span className="timeline-event-label">{mark.label}</span>
-                </button>
-              ))}
-            </div>
-          </li>
-        );
-      })}
+      {timeline.lanes.map((lane) => (
+        <Lane
+          key={lane.id}
+          lane={lane}
+          start={timeline.start}
+          end={timeline.end}
+          selectedId={selectedId}
+          current={!lane.session || lane.session.id === activeSession}
+          reviewDisabled={reviewDisabled}
+          choose={choose}
+          switchSession={switchSession}
+          review={review}
+        />
+      ))}
     </ul>
   );
 });
@@ -189,13 +252,32 @@ export function SessionTimeline({
   const timeline = sessionTimeline ?? replay.timeline;
   const hasActivity = Boolean(timeline?.stops.length);
   const chart = useRef<HTMLDivElement>(null);
-  const choose = useCallback(
-    (mark: TimelineMark, session?: SessionIdentity) => {
-      if (session && session.id !== activeSession && onSwitchSession)
-        onSwitchSession(session, mark);
-      else seek(mark.at, mark);
-    },
-    [activeSession, onSwitchSession, seek],
+  // The parent passes new callbacks on each render: the lanes get stable ones that call the
+  // latest, so an unchanged lane is not drawn again.
+  const latest = useRef({ activeSession, onSwitchSession, onCheckpoint, seek });
+  useLayoutEffect(() => {
+    latest.current = { activeSession, onSwitchSession, onCheckpoint, seek };
+  });
+  const choose = useCallback((mark: TimelineMark, session?: SessionIdentity) => {
+    const { activeSession, onSwitchSession, seek } = latest.current;
+    if (session && session.id !== activeSession && onSwitchSession) onSwitchSession(session, mark);
+    else seek(mark.at, mark);
+  }, []);
+  const canSwitch = Boolean(onSwitchSession);
+  const switchSession = useMemo(
+    () =>
+      canSwitch
+        ? (session: SessionIdentity) => latest.current.onSwitchSession?.(session)
+        : undefined,
+    [canSwitch],
+  );
+  const canReview = Boolean(onCheckpoint);
+  const review = useMemo(
+    () =>
+      canReview
+        ? (checkpoint: GitCheckpoint) => latest.current.onCheckpoint?.(checkpoint)
+        : undefined,
+    [canReview],
   );
   useLayoutEffect(() => {
     if (!restoreFocus) return;
@@ -294,8 +376,8 @@ export function SessionTimeline({
               activeSession={activeSession}
               reviewDisabled={reviewDisabled}
               choose={choose}
-              switchSession={onSwitchSession}
-              review={onCheckpoint}
+              switchSession={switchSession}
+              review={review}
             />
           </div>
         </>

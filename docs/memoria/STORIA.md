@@ -1,5 +1,10 @@
 # Storia del progetto
 
+## 2026-11-30 — 5f.2 unita, si apre la 5g
+
+- **Fatto.** La [PR #78](https://github.com/boomer934/control-center/pull/78) è unita su `main` (`43d5e72`) con la CI verde. La memoria della corsia Claude ora la riporta come unita. In `STATO.md` le tre voci ripetute sulla 5h diventano una sola, con l'elenco delle PR.
+- **Decisioni.** La corsia Claude riparte con la 5g.1 (isolamento nel main). La sezione della corsia Codex in `STATO.md` resta a Codex: va aggiornata al suo rientro, perché riporta ancora il merge della PR #78 come da fare.
+
 ## 2026-11-30 — Consegna 5f.2 su main aggiornato
 
 - **Fatto.** Riallineata la [PR #78](https://github.com/boomer934/control-center/pull/78) a `main` (`12bcae7`). `pnpm verify` verde (646 test passati, 5 saltati) e 43 E2E Windows verdi, compresa l'attribuzione delle approvazioni. In Electron la CLI Codex reale 0.171.0-alpha.13.2 avvia il turno, lo interrompe e riprende dalla cronologia mantenendo il contesto.

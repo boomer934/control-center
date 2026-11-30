@@ -17,8 +17,9 @@ In ordine. Il riferimento tra parentesi è alla fase di `PIANO.md`. Le voci fatt
 - ✅ **[Codex] (5h.3)** Fixture e `fake-codex` uniti con la [PR #85](https://github.com/boomer934/control-center/pull/85). Restano come collaudo aggiuntivo fixture per hook e plugin installati e la simulazione di `deprecationNotice` e `skills/changed`.
 - ✅ **[Codex] (5h.4)** Sonda di compatibilità e `compat.json` unite in [PR #82](https://github.com/boomer934/control-center/pull/82). Il comando e il report per la 5h.6 sono descritti in [FASE_5h.md](FASE_5h.md#livello-2--dati-di-compatibilità-e-bot).
 - ✅ **[Codex] (5h.5)** Vista «Novità e capacità» unita con la [PR #87](https://github.com/boomer934/control-center/pull/87).
-- **[Codex] (5f.2, consegna)** [PR #78](https://github.com/boomer934/control-center/pull/78) con chat Codex, scelta di modello ed effort per entrambi i provider, avviso al cambio modello, eventi in Vista Live e replay. Riallineata a `main` (`12bcae7`). Completato il collaudo locale. Resta il merge a cura dell'utente dopo i check GitHub.
-- **[Claude + Codex] (5g)** Dopo la 5h e la prima sessione Codex funzionante, dare priorità all'esecuzione simultanea nello stesso repository con worktree separati. Claude prende l'isolamento nel main. Codex prende la Vista Live e la verifica con le due CLI.
+- ✅ **[Codex] (5f.2)** Unita con la [PR #78](https://github.com/boomer934/control-center/pull/78) (`43d5e72`): chat Codex, scelta di modello ed effort per entrambi i provider, avviso al cambio modello, eventi in Vista Live e replay.
+- **[Claude] (5g.1)** Prossimo task: isolamento nel main delle sessioni simultanee (sessioni per worktree, permessi e interruzioni isolati). Opus 5.5 high, revisione incrociata di Codex prima del merge. Il contratto di isolamento va su `main` prima del collegamento UI della 5g.2.
+- **[Codex] (5g.2)** Dopo il contratto della 5g.1: Vista Live con corsie per sessione, ripresa dalla cronologia, verifica con le due CLI. Prima riallineare il worktree `control-center-codex` (oggi su `codex/5f2-integration`, già unito).
 
 Prima di chiudere la 5g, eseguire i [criteri di accettazione](PIANO.md#criteri-di-accettazione-per-le-sessioni-simultanee) su Windows. Includere due richieste pendenti, un arresto con l'altra sessione attiva, lo stesso percorso relativo in due worktree e la revisione UI in Electron.
 

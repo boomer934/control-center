@@ -1,6 +1,6 @@
 # Stato attuale
 
-_Ultimo aggiornamento 2026-11-30. Su `main`: 5h.1 (PR #80), 5h.2 (PR #81), 5h.4 (PR #82), 5h.7 (PR #83), 5h.6 (PR #84 e #89, collaudata con la PR automatica #91), 5h.3 (PR #85), la revisione frontend (PR #86) e la 5h.5 (PR #87). La 5f.2 è nella PR #78; poi 5g e Fase 6. Fase 5 (5a–5e+) chiusa, sintesi in `STORIA.md`. La repo GitHub è pubblica dal 2026-11-27._
+_Ultimo aggiornamento 2026-11-30. Su `main`: 5h.1 (PR #80), 5h.2 (PR #81), 5h.4 (PR #82), 5h.7 (PR #83), 5h.6 (PR #84 e #89, collaudata con la PR automatica #91), 5h.3 (PR #85), la revisione frontend (PR #86) e la 5h.5 (PR #87), la 5f.2 (PR #78, `43d5e72`). Prossima: 5g.1 (Claude), poi 5g.2 e Fase 6. Fase 5 (5a–5e+) chiusa, sintesi in `STORIA.md`. La repo GitHub è pubblica dal 2026-11-27._
 
 ## Fase
 
@@ -17,9 +17,8 @@ _Ultimo aggiornamento 2026-11-30. Su `main`: 5h.1 (PR #80), 5h.2 (PR #81), 5h.4 
 - **5f, specifica modello ed effort:** piano, corsie, prossimi passi e storia aggiornati; unita su `main` con la PR #67 (`c33838b`), CI verde. Prima dell'implementazione: contratto/processo in 5f.1 Claude, UI e replay in 5f.2 Codex.
 - **5f.1, PR A (contratto e Claude):** unita su `main` (PR #77, ADR 0017).
 - **5f.1, PR B (sessione Codex nel main):** unita su `main` (PR #79, `c9c38b9`, ADR 0018). Il commit del piano 5h (`e32f4e6`) era rimasto fuori dallo squash: riportato su `feat/capabilities-contract`.
-- **5h, capacità e aggiornamento automatico:** piano approvato in `FASE_5h.md`. 5h.1 (catalogo Claude e contratto `capabilities:*`) unita (PR #80, `b4ad79f`). 5h.2 (inventario Codex, metodi ammessi, sonda senza chat, riga `init` di Claude) unita (PR #81, `59db811`). 5h.4 di Codex in [PR #82](https://github.com/boomer934/control-center/pull/82), 5h.7 di Codex in [PR #83](https://github.com/boomer934/control-center/pull/83). 5h.6 (workflow `compat-watch`) su `feat/compat-watch`.
-- **5h, capacità e aggiornamento automatico:** piano approvato in `FASE_5h.md`. 5h.1 (catalogo Claude e contratto `capabilities:*`) unita (PR #80, `b4ad79f`). 5h.2 (inventario Codex, metodi ammessi, sonda senza chat, riga `init` di Claude) unita con la PR #81.
-- **5h, capacità e aggiornamento automatico:** piano in `FASE_5h.md`. 5h.1 (catalogo Claude e contratto `capabilities:*`) unita (PR #80, `b4ad79f`). 5h.2 (inventario Codex, metodi ammessi, sonda senza chat, riga `init` di Claude) unita (PR #81, `59db811`). Per la 5h.7, installer NSIS x64, feed stabile e preferenza in Settings (ADR 0020).
+- **5f.2 (Codex, chat e Vista Live):** unita su `main` (PR #78, `43d5e72`): chat Codex nel dock Session con approvazioni, Stop e ripresa; modello ed effort per turno per entrambi i provider, avviso al cambio di modello; provider e configurazione in Vista Live, ispettore e replay.
+- **5h, capacità e aggiornamento automatico:** ✅ conclusa, piano in `FASE_5h.md`. Unite 5h.1 (PR #80, `b4ad79f`), 5h.2 (PR #81, `59db811`), 5h.4 (PR #82), 5h.7 (PR #83, installer NSIS x64, feed stabile e preferenza in Settings, ADR 0020), 5h.6 (PR #84 e #89, collaudo con #91 e #93), 5h.3 (PR #85), 5h.5 (PR #87).
 
 **Fase 4 — Prima versione usabile**: ✅ completata il 2026-11-18 (PR #35, #40, #42, #44, #47). Sintesi in `STORIA.md`, voce "Chiusura Fase 4"; il brief `FASE_4.md` è archiviato lì. Sotto-fasi: 4.0 (canale push, da `CORSIE.md`), 4.1 (bridge e sessione), 4.2 (workspace e terminale) e 4.3 (chat e permessi).
 
@@ -40,7 +39,7 @@ _Ultimo aggiornamento 2026-11-30. Su `main`: 5h.1 (PR #80), 5h.2 (PR #81), 5h.4 
 
 ## Branch
 
-Claude: `docs/collaudo-5h6` nella cartella principale (solo memoria). `fix/pty-env-filter` (PR #88, `b64ad39`) e `fix/compat-probe-install` (PR #89, `54d1e3e`) sono uniti; anche `feat/compat-watch`, `feat/revisione-frontend`, `feat/codex-capabilities` e `feat/capabilities-contract` sono uniti e si possono cancellare; resta da rimuovere `fix/hooks-bridge-hardening` (PR #76 unita). La chiusura della Fase 5 è sul branch della sessione cloud `claude/funny-archimedes-8ecsji`.
+Claude: `docs/chiusura-5f2` nella cartella principale (solo memoria); `docs/collaudo-5h6` è unito. `fix/pty-env-filter` (PR #88, `b64ad39`) e `fix/compat-probe-install` (PR #89, `54d1e3e`) sono uniti; anche `feat/compat-watch`, `feat/revisione-frontend`, `feat/codex-capabilities` e `feat/capabilities-contract` sono uniti e si possono cancellare; resta da rimuovere `fix/hooks-bridge-hardening` (PR #76 unita). La chiusura della Fase 5 è sul branch della sessione cloud `claude/funny-archimedes-8ecsji`.
 
 Codex: `codex/5f2-integration` in `control-center-codex` per la [PR #78](https://github.com/boomer934/control-center/pull/78), riallineata a `main` (`12bcae7`). I worktree 5h.3, 5h.4, 5h.5 e 5h.7 contengono branch già uniti tramite le PR #85, #82, #87 e #83. Anche `feat/compat-watch` e `feat/revisione-frontend` sono su `main` (PR #84 e #86).
 
@@ -107,7 +106,7 @@ Dal 2026-11-17 il lavoro va su due corsie parallele, Claude e Codex (ripartizion
 - **5h.6 collaudata (2026-11-30):** con il secret `COMPAT_BOT_TOKEN` creato dall'utente, il `workflow_dispatch` 46455803688 su `main` è verde nei tre job. La [PR #91](https://github.com/boomer934/control-center/pull/91) aggiunge solo Claude Code 2.1.332 a `compat.json` e si è unita da sola a CI verde (`4ad0a70`). La [issue #90](https://github.com/boomer934/control-center/issues/90) riporta Codex 0.172.0 `changed`: protocollo invariato, due feature nuove e due cambi di stadio. PR e auto-merge risultano dell'utente `boomer934`, perché il token fine-grained agisce a suo nome.
 - **Issue #90 valutata:** l'app non usa le feature cambiate in Codex 0.172.0. La [PR #93](https://github.com/boomer934/control-center/pull/93) (`fix/compat-codex-0172`) aggiunge 0.172.0 a `compat.json` e rigenera `codex-protocol.json` da una sonda locale di 0.172.0. Metodi e campi sono identici; cambiano solo `version` e `features`. Senza la nuova base, ogni versione successiva ripeterebbe lo stesso `changed`. `pnpm verify` verde; una prima esecuzione ha dato un errore non gestito che non si è ripetuto.
 - **PR #92 e #93 unite (2026-11-30, `12bcae7`), issue #90 chiusa:** la 5h.6 è conclusa.
-- **Ora (punto di ripresa):** la corsia Claude aspetta la 5f.2 di Codex (PR #78), su scelta dell'utente. Quando una prima sessione Codex gira dall'app, si parte con la 5g.1 (isolamento delle sessioni simultanee nel main, Opus 5.5 high).
+- **Ora (punto di ripresa):** la 5f.2 è unita (PR #78, `43d5e72`) e una sessione Codex reale gira dall'app. Prossimo task della corsia Claude: 5g.1, isolamento delle sessioni simultanee nel main (Opus 5.5 high, revisione incrociata di Codex prima del merge), branch proposto `feat/5g1-session-isolation`.
 - **Fatto (revisione del frontend, ADR 0019, branch `feat/revisione-frontend`, rebase su `main` del 2026-11-30):**
   - orchestratore sopra la mappa con i rami verso i file toccati, nel colore scelto (token `--orch-*`, pulsante "Branches"), e satelliti per i subagenti;
   - icone per tipo di file (`--ft-*`), stati con fondo tinto, cartelle richiudibili una alla volta (intestazioni e nodi `dir`, opzione `collapsed`), "Fold all";

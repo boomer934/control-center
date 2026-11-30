@@ -1,6 +1,7 @@
 import type { AgentEvent, AgentId, ToolKind } from '@control-center/event-schema';
 import type { GitCheckpoint } from '@control-center/ipc-contract';
 import type { TerminalError } from '@control-center/ipc-contract/terminal';
+import { providerName, type SessionIdentity } from '../chat/useAgentChat';
 import {
   configurationLabel,
   HOLD_MS,
@@ -85,9 +86,11 @@ function mapNode(event: AgentEvent): string | undefined {
 }
 
 interface Lane {
-  id: AgentId;
+  id: string;
   name: string;
-  parent?: AgentId;
+  parent?: string;
+  session?: SessionIdentity;
+  status?: string;
   marks: TimelineMark[];
 }
 
@@ -96,6 +99,46 @@ export interface Timeline {
   stops: number[];
   start: number;
   end: number;
+}
+
+export interface SessionStream {
+  identity: SessionIdentity;
+  records: readonly ReplayRecord[];
+  status: string;
+}
+
+/** Build inside each session before joining the clocks: agent and tool ids are local to a run. */
+export function buildSessionTimeline(sessions: readonly SessionStream[]): Timeline | undefined {
+  const lanes: Timeline['lanes'] = [];
+  const stops = new Set<number>();
+  let start = Infinity;
+  let end = -Infinity;
+  for (const { identity, records, status } of sessions) {
+    const timeline = buildTimeline(records);
+    const name = providerName[identity.provider];
+    if (timeline) {
+      start = Math.min(start, timeline.start);
+      end = Math.max(end, timeline.end);
+      for (const stop of timeline.stops) stops.add(stop);
+    }
+
+    const main = timeline?.lanes.find((lane) => lane.id === 'main');
+    const rootId = `${identity.id}:main`;
+    lanes.push({ id: rootId, name, depth: 0, session: identity, status, marks: main?.marks ?? [] });
+    for (const lane of timeline?.lanes ?? []) {
+      if (lane === main) continue;
+      lanes.push({
+        ...lane,
+        depth: Math.max(1, lane.depth),
+        id: `${identity.id}:${lane.id}`,
+        parent: lane.parent ? `${identity.id}:${lane.parent}` : rootId,
+        session: identity,
+      });
+    }
+  }
+  if (!lanes.length) return undefined;
+  if (!stops.size) return { lanes, start: 0, end: 1, stops: [] };
+  return { lanes, start, end, stops: [...stops].sort((a, b) => a - b) };
 }
 
 function point(event: AgentEvent): Pick<TimelineMark, 'label' | 'tone' | 'glyph'> | undefined {
@@ -241,8 +284,8 @@ export function buildTimeline(records: readonly ReplayRecord[]): Timeline | unde
   if (!Number.isFinite(start)) return undefined;
 
   const ordered: Timeline['lanes'] = [];
-  const visited = new Set<AgentId>();
-  const children = new Map<AgentId, Lane[]>();
+  const visited = new Set<string>();
+  const children = new Map<string, Lane[]>();
   for (const lane of lanes.values()) {
     if (!lane.parent) continue;
     const siblings = children.get(lane.parent) ?? [];

@@ -92,6 +92,41 @@
   overflow-wrap: anywhere;
 }
 
+.timeline-session {
+  display: grid;
+  justify-items: start;
+  gap: var(--sp-1);
+  border: 0;
+  text-align: start;
+  cursor: pointer;
+}
+
+.timeline-session[aria-current='true'],
+.timeline-session:hover {
+  background: var(--bg-2);
+}
+
+.timeline-session[aria-current='true'] {
+  box-shadow: inset var(--sz-hair) 0 var(--accent);
+}
+
+.timeline-worktree,
+.timeline-session-status {
+  color: var(--fg-2);
+  font-weight: var(--fw-regular);
+}
+
+.timeline-worktree {
+  max-width: 100%;
+}
+
+.timeline-worktree > span {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .timeline-track {
   position: relative;
   margin-inline: var(--sp-3);
@@ -188,6 +223,7 @@
   box-shadow: inset 0 0 0 var(--sz-hair) var(--event-line);
 }
 
+.timeline-session:focus-visible,
 .timeline-event:focus-visible,
 .timeline-scrub input:focus-visible {
   outline: var(--sz-stroke) solid var(--accent);

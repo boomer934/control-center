@@ -21,7 +21,7 @@ In ordine. Il riferimento tra parentesi è alla fase di `PIANO.md`. Le voci fatt
 - ✅ **[Claude] (5g.1)** Unita su `main` con la [PR #96](https://github.com/boomer934/control-center/pull/96) (`a12525f`, ADR 0021) dopo la revisione incrociata di Codex (due rilievi corretti).
 - ✅ **[Claude] (F4.1, ADR 0022)** Job Object per le run di `claude` e l'app-server `codex` unito con la [PR #98](https://github.com/boomer934/control-center/pull/98) (`5dfec3f`).
 - **[Claude] (5g.2, revisione)** Alla PR della 5g.2: `/code-review high` e prova dei criteri della 5g con le due CLI reali su Windows.
-- **[Codex] (5g.2)** Dopo il merge della 5g.1: Vista Live con corsie per sessione, etichette di worktree e branch dall'aggiornamento `worktree` (in `useAgentChat` è già salvato in `chat.worktree`) e dal record di cronologia, ripresa dalla cronologia, verifica con le due CLI. Prima fare rebase di `feat/5g2-live-sessions` su `main` (dopo la PR #98 `pnpm install` compila `packages/job-object`: serve MSVC).
+- **[Codex] (5g.2, pronta per revisione)** Chat simultanee, corsie per sessione in Vista Live e replay per worktree completati in `feat/5g2-live-sessions`. E2E con fixture e con le due CLI reali su Windows, benchmark e revisione Impeccable eseguiti. Attendere la revisione Claude e la CI della PR prima del merge.
 
 Prima di chiudere la 5g, eseguire i [criteri di accettazione](PIANO.md#criteri-di-accettazione-per-le-sessioni-simultanee) su Windows. Includere due richieste pendenti, un arresto con l'altra sessione attiva, lo stesso percorso relativo in due worktree e la revisione UI in Electron.
 

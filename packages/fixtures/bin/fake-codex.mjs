@@ -289,6 +289,7 @@ async function playTurn(turnId, text) {
       });
       if (!ok()) return;
       const decision = answer?.result?.decision;
+      if (decision === 'cancel') return finish(turnId, 'interrupted', null);
       if (decision !== 'accept' && decision !== 'acceptForSession') patchStatus = 'declined';
     }
     if (worktreeWrite && patchStatus === 'completed') writeFileSync(path, content);

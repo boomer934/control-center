@@ -13,7 +13,7 @@ import { Button, Kbd } from '../ui/primitives';
 import { MessageMarkdown as Text } from '../ui/MessageMarkdown';
 import { Spark } from '../ui/Spark';
 import { latestTurn, modelWarning } from './agentConfig';
-import { providerName, type AgentChat, type ChatProvider } from './useAgentChat';
+import { providerName, worktreeLabel, type AgentChat, type ChatProvider } from './useAgentChat';
 import './session.css';
 
 const tokenCount = new Intl.NumberFormat('en-US');
@@ -426,6 +426,7 @@ export function SessionDock({
   const archived = Boolean(chat.historyId && !chat.id);
   const permission = chat.permissions[0];
   const { draft } = chat;
+  const identity = chat.worktree ? worktreeLabel(chat.worktree) : undefined;
   const { listHistory } = chat;
   const status = !workspace
     ? 'No workspace'
@@ -435,9 +436,11 @@ export function SessionDock({
         ? 'Working'
         : archived
           ? 'Saved session, read only'
-          : chat.id
-            ? 'Ready'
-            : 'New session';
+          : chat.status === 'closed'
+            ? 'Closed'
+            : chat.id
+              ? 'Ready'
+              : 'New session';
   const tone = chat.permissions.length ? 'waiting' : running ? 'running' : 'idle';
 
   useLayoutEffect(() => {
@@ -524,23 +527,30 @@ export function SessionDock({
         </div>
       </header>
       {workspace && (
-        <label className="session-provider">
-          Agent
-          <select
-            value={chat.provider}
-            disabled={running || chat.pending || Boolean(permission)}
-            onChange={(event) => {
-              onProviderChange(event.currentTarget.value === 'codex' ? 'codex' : 'claude');
-            }}
-          >
-            <option value="claude">Claude</option>
-            <option value="codex">Codex</option>
-          </select>
-        </label>
+        <div className="session-context">
+          <label className="session-provider">
+            Agent
+            <select
+              value={chat.provider}
+              disabled={chat.pending}
+              onChange={(event) => {
+                onProviderChange(event.currentTarget.value === 'codex' ? 'codex' : 'claude');
+              }}
+            >
+              <option value="claude">Claude</option>
+              <option value="codex">Codex</option>
+            </select>
+          </label>
+          {identity && (
+            <p className="session-worktree" title={identity}>
+              {identity}
+            </p>
+          )}
+        </div>
       )}
       <div className="sr-only" role="status">
         {permission
-          ? `Permission needed for ${permission.tool}. ${chat.permissions.length} pending.`
+          ? `${chat.name}${identity ? ` · ${identity}` : ''} needs permission for ${permission.tool}. ${chat.permissions.length} pending.`
           : running
             ? `${chat.name} is running.`
             : ''}
@@ -664,6 +674,7 @@ export function SessionDock({
         />
       )}
       {workspace &&
+        (archived || chat.status !== 'closed') &&
         (archived ? (
           <div className="session-composer session-resume">
             {chat.resumable ? (

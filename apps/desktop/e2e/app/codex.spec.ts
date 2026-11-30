@@ -111,7 +111,7 @@ test('uses the Codex chat, approval, live configuration and saved replay', async
   await send('[approve] Read the project notes');
   const approval = dock.getByRole('region', { name: /^Allow / });
   await expect(approval.getByLabel('Tool arguments')).toContainText('notes.txt');
-  await expect(provider).toBeDisabled();
+  await expect(provider).toBeEnabled();
   await approval.getByRole('button', { name: 'Approve', exact: true }).click();
   await expect(completed).toHaveCount(1);
   await expect(agents).toContainText('gpt-6.2-sol · low');

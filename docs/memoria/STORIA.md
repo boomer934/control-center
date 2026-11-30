@@ -1,5 +1,12 @@
 # Storia del progetto
 
+## 2026-11-30 — Sessioni simultanee, Vista Live e replay (5g.2)
+
+- **Fatto.** Chat, approvazioni e Stop restano associati alla sessione mentre si cambia worktree. La timeline usa provider, worktree e branch del contratto 5g.1 e della cronologia. Selezionare un evento apre la mappa e l’ispettore del suo worktree. Ripresa dalla cronologia dopo il riavvio.
+- **Decisioni.** Timeline condivisa e mappa del worktree selezionato. I test usano lo stesso percorso relativo `src/index.ts` in due worktree Git. Le fixture conservano i casi Job Object e il finto Codex emette un’interruzione se l’app annulla una patch in attesa.
+- **Verifiche.** `pnpm verify` 691 passati, 5 saltati. 44 E2E mirati passati, inclusa la prova con le CLI reali su Windows. Impeccable sui due temi a 960×600 e 1440×900, controlli con movimento ridotto e zoom 125%. Benchmark a 500 nodi con 20 eventi/s su due flussi: 36,3% del thread principale e 152,9 fps sul desktop locale.
+- **Da chiudere.** Revisione incrociata Claude e CI della PR prima del merge.
+
 ## 2026-11-30 — 5g.1 unita dopo la seconda revisione
 
 - **Fatto.** Ricontrollato `76d0c97`. Il pannello Git e i turni si escludono per worktree anche per le sessioni aperte in sottocartelle. Il main verifica la chiave prima di ogni turno. Chiusi i due rilievi. `pnpm verify` con 659 test passati e 5 saltati. Tutti i check della PR, inclusi gli E2E Electron di Windows, sono verdi. [Seconda revisione](https://github.com/boomer934/control-center/pull/96#pullrequestreview-6117704911)

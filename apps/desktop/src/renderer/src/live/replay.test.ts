@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { HOLD_MS, MapActivity } from './activity';
 import { fixture } from './labFixtures';
-import { buildTimeline, ReplayActivity } from './replay';
+import { buildSessionTimeline, buildTimeline, ReplayActivity } from './replay';
 
 describe('replay projection', () => {
   it.each(['sessione-01', 'sessione-02', 'sessione-03', 'sessione-07'])(
@@ -35,6 +35,29 @@ describe('replay projection', () => {
 });
 
 describe('timeline lanes', () => {
+  it('keeps identical agent, path and tool ids in their original sessions', () => {
+    const events = fixture('sessione-01');
+    const timeline = buildSessionTimeline(
+      (['claude', 'codex'] as const).map((provider) => ({
+        identity: {
+          id: provider,
+          workspaceId: provider,
+          provider,
+          worktree: { kind: 'worktree', name: `${provider}-tree`, branch: provider },
+        },
+        records: [{ kind: 'events', events: events.map((event) => ({ ...event, provider })) }],
+        status: 'Ready',
+      })),
+    )!;
+    expect(timeline.lanes.map((lane) => lane.id)).toEqual(['claude:main', 'codex:main']);
+    for (const lane of timeline.lanes) {
+      expect(lane.session?.worktree?.branch).toBe(lane.session?.provider);
+      const read = lane.marks.find((mark) => mark.label === 'Read · src/cart.js');
+      expect(read?.event?.provider).toBe(lane.session?.provider);
+      expect(read?.end).toBeGreaterThanOrEqual(read!.at);
+    }
+  });
+
   it('keeps a single mark per read, with the actual call interval', () => {
     const events = fixture('sessione-01');
     const timeline = buildTimeline([{ kind: 'events', events }])!;

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { CodexStartResult } from '@control-center/ipc-contract/codex';
 import type { AgentCatalog, AgentConfig } from '@control-center/ipc-contract';
 import type {
@@ -8,6 +8,7 @@ import type {
   ClaudePermissionChoice,
   ClaudeStartResult,
   ClaudeUpdate,
+  ClaudeWorktree,
 } from '@control-center/ipc-contract/claude';
 
 export type ChatProvider = 'claude' | 'codex';
@@ -23,11 +24,22 @@ interface Chat {
   permissions: ClaudePermission[];
   draft: string;
   catalog?: AgentCatalog | undefined;
-  /** The worktree and branch the main bound the open session to (5g.1); the UI is 5g.2's. */
-  worktree?: { name: string; branch: string | null };
+  worktree?: ClaudeWorktree;
   dismissedModelWarning?: boolean;
   muteModelWarnings?: boolean;
   error?: string;
+}
+
+export interface SessionIdentity {
+  id: string;
+  workspaceId: string;
+  workspaceName?: string;
+  provider: ChatProvider;
+  worktree?: ClaudeWorktree;
+}
+
+export function worktreeLabel({ name, branch }: ClaudeWorktree): string {
+  return branch ? `${name} · ${branch}` : name;
 }
 
 const blank: Chat = { status: 'idle', records: [], partial: '', permissions: [], draft: '' };
@@ -76,16 +88,42 @@ function applyUpdate(chat: Chat, update: ClaudeUpdate): Chat {
         records: [...chat.records, { kind: 'checkpoint-warning', code: update.code }],
       };
     case 'worktree':
-      return { ...chat, worktree: { name: update.name, branch: update.branch } };
+      return {
+        ...chat,
+        worktree: { kind: 'worktree', name: update.name, branch: update.branch },
+      };
   }
 }
 
 export function useAgentChat(provider: ChatProvider, workspaceId?: string) {
   const [chats, setChats] = useState<Record<string, Chat>>({});
   const owners = useRef(new Map<string, string>());
-  const [pending, setPending] = useState<string | null>(null);
-  const busy = useRef(false);
+  const [pending, setPending] = useState<ReadonlySet<string>>(() => new Set());
+  const busy = useRef(new Set<string>());
   const chat = (workspaceId && chats[workspaceId]) || blank;
+  const sessions = useMemo(
+    () =>
+      Object.entries(chats).flatMap(([workspaceId, chat]) => {
+        const id = chat.id ?? chat.historyId;
+        if (!id) return [];
+        return [
+          {
+            identity: { id, workspaceId, provider, worktree: chat.worktree },
+            records: chat.records,
+            status: chat.permissions.length
+              ? 'Approval needed'
+              : chat.status === 'running'
+                ? 'Working'
+                : chat.status === 'closed'
+                  ? 'Closed'
+                  : chat.id
+                    ? 'Ready'
+                    : 'Saved session',
+          },
+        ];
+      }),
+    [chats, provider],
+  );
   const api = window.api[provider];
   const name = providerName[provider];
   const listHistory = useCallback(
@@ -112,12 +150,12 @@ export function useAgentChat(provider: ChatProvider, workspaceId?: string) {
   const perform = async <T>(action: (workspace: string) => Promise<T>, busyMessage?: string) => {
     if (!workspaceId) return;
     const workspace = workspaceId;
-    if (busy.current) {
+    if (busy.current.has(workspace)) {
       if (busyMessage) update(workspace, (value) => ({ ...value, error: busyMessage }));
       return;
     }
-    busy.current = true;
-    setPending(workspace);
+    busy.current.add(workspace);
+    setPending(new Set(busy.current));
     update(workspace, (value) => ({ ...value, error: undefined }));
     try {
       return await action(workspace);
@@ -127,8 +165,8 @@ export function useAgentChat(provider: ChatProvider, workspaceId?: string) {
         error: `${name} session action failed. Try again.`,
       }));
     } finally {
-      busy.current = false;
-      setPending(null);
+      busy.current.delete(workspace);
+      setPending(new Set(busy.current));
     }
   };
 
@@ -168,7 +206,8 @@ export function useAgentChat(provider: ChatProvider, workspaceId?: string) {
     ...chat,
     provider,
     name,
-    pending: pending !== null,
+    pending: workspaceId !== undefined && pending.has(workspaceId),
+    sessions,
     setDraft(draft: string) {
       if (workspaceId) update(workspaceId, (value) => ({ ...value, draft }));
     },
@@ -185,7 +224,8 @@ export function useAgentChat(provider: ChatProvider, workspaceId?: string) {
           return;
         }
         await close();
-        update(workspace, () => ({ ...blank, ...previous, historyId }));
+        const worktree = previous.records.findLast((record) => record.kind === 'worktree');
+        update(workspace, () => ({ ...blank, ...previous, historyId, worktree }));
         return true;
       }),
     resume: () =>
@@ -225,7 +265,7 @@ export function useAgentChat(provider: ChatProvider, workspaceId?: string) {
       }),
     send: (text: string) =>
       perform(async (workspace) => {
-        if (chat.status === 'running' || (chat.historyId && !chat.id)) return;
+        if (chat.status !== 'idle' || (chat.historyId && !chat.id)) return;
         const id = chat.id ?? (await open(workspace));
         if (!id) return;
         const result = await api.send({ id, text });
@@ -237,7 +277,6 @@ export function useAgentChat(provider: ChatProvider, workspaceId?: string) {
           owners.current.delete(id);
           update(workspace, (value) => ({
             ...value,
-            id: undefined,
             catalog: undefined,
             status: 'closed',
             permissions: [],
@@ -246,9 +285,11 @@ export function useAgentChat(provider: ChatProvider, workspaceId?: string) {
         update(workspace, (value) => ({
           ...value,
           error:
-            result === 'checkpoint-busy'
-              ? 'Finish the current Git operation and retry.'
-              : 'The message could not be sent. Try again.',
+            result === 'busy'
+              ? 'A turn or Git operation is already running in this worktree. Try again when it finishes.'
+              : result === 'checkpoint-busy'
+                ? 'Finish the current Git operation and retry.'
+                : 'The message could not be sent. Try again.',
         }));
       }),
     interrupt: () =>

@@ -26,7 +26,7 @@ import { ShortcutHelp } from './palette/ShortcutHelp';
 import { describeProject, useProjectModel } from './project/useProjectModel';
 import { ComponentsPage } from './pages/ComponentsPage';
 import { ActivityBar } from './shell/ActivityBar';
-import { useRoute, type RouteId } from './shell/route';
+import { parseRoute, useRoute, type RouteId } from './shell/route';
 import { StatusBar } from './shell/StatusBar';
 import { UpdateSettings } from './shell/UpdateSettings';
 import { useWorkspaceLayout } from './shell/workspaceLayout';
@@ -319,6 +319,14 @@ function AppShell({
   useEffect(() => {
     if (route === 'capabilities' && cliUpdates.length > 0) clearVersionChanges();
   }, [route, cliUpdates.length, clearVersionChanges]);
+  // Opening the view clears the notice even if the route leaves it before React renders it.
+  useEffect(() => {
+    const onHash = (event: HashChangeEvent) => {
+      if (parseRoute(new URL(event.newURL).hash) === 'capabilities') clearVersionChanges();
+    };
+    window.addEventListener('hashchange', onHash);
+    return () => window.removeEventListener('hashchange', onHash);
+  }, [clearVersionChanges]);
   const theme = useTheme();
   const total = errors.groups.reduce((n, g) => n + g.count, 0);
   const [update, setUpdate] = useState<AppUpdateStatus | null>(null);

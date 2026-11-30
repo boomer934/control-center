@@ -1,5 +1,18 @@
 # Storia del progetto
 
+## 2026-11-30 — Revisione Claude dell’updater Windows (PR #83)
+
+- **Fatto.** Il workflow crea il tag della bozza, verifica che punti allo SHA di Release Please e riprende una bozza con l’input `tag`. Le azioni di rilascio sono fissate a SHA. Un file o una directory piena all’indirizzo della preferenza non impediscono la riattivazione. Se il riavvio viene rifiutato, l’app apre Settings e mostra l’avviso.
+- **Decisioni.** L’ADR degli aggiornamenti passa a 0020 per evitare la collisione con l’ADR 0019 della PR #86. Il riavvio esplicito aspetta la chiusura delle sessioni e il salvataggio della cronologia prima di lanciare NSIS.
+- **Problemi e verifiche.** Con due installer reali su feed locale e un ritardo controllato di 12 s, prima della correzione NSIS interrompeva la chiusura. Dopo la correzione, cronologia salvata, uscita pulita e riapertura alla versione 90.1.0. `pnpm verify` verde (605 test passati, 5 saltati). Verificati il percorso di errore in Electron, `actionlint` e i casi di corrispondenza tra tag, commit e bozza. Resta la prova con le prime due release GitHub dotate di installer.
+
+## 2026-11-27 — Aggiornamenti Windows e installer NSIS (5h.7)
+
+- **Fatto.** Codex è subentrato per crediti Claude esauriti e ha implementato la 5h.7 in `control-center-5h7` su `codex/5h7-auto-update`. In `STATO.md` la corsia Claude riparte dalla 5h.2 già unita (PR #81), con la 5h.6 dopo la sonda 5h.4.
+- **Decisioni.** Anticipati installer NSIS x64, canale stabile e manifesti, versione dal pacchetto radice. Release Please pubblica la bozza solo dopo l'allegato dei tre asset. Il main conserva l'opt-out, invia `app:update-status` e installa alla chiusura o con «Restart to update». Firma e beta in Fase 10 (ADR 0020).
+- **Verifica.** `pnpm verify` con 602 test passati e 5 saltati. `pnpm dist` con ConPTY precompilato, SHA-512 dell'installer confrontato con `latest.yml`, `actionlint`, 18 E2E di sicurezza e 10 E2E del pacchetto. Prova installata 90.0.0 → 90.1.0 su feed isolato, con pulsante di riavvio e alla chiusura normale senza riapertura. Verifica Impeccable a 960×600 nei due temi.
+- **Resta.** Revisione della PR, CI e aggiornamento da GitHub con due release ufficiali dotate di installer.
+
 Diario delle sessioni, con la voce più recente in alto. Ogni voce: cosa è stato fatto, decisioni prese, problemi incontrati.
 
 ---

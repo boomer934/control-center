@@ -1,10 +1,12 @@
 import { Glyph, Icon } from '../ui/icons';
+import { hrefOf } from './route';
 import type { Density, ThemePref } from '../theme/theme';
 import type { WorkspaceDto } from '@control-center/ipc-contract/workspace';
 import type { AppUpdateStatus } from '@control-center/ipc-contract';
 
 interface StatusBarProps {
   errorCount: number;
+  cliUpdates: { name: string; version: string | null }[];
   problemsOpen: boolean;
   onToggleProblems(): void;
   theme: ThemePref;
@@ -24,6 +26,7 @@ interface StatusBarProps {
  */
 export function StatusBar({
   errorCount,
+  cliUpdates,
   problemsOpen,
   onToggleProblems,
   theme,
@@ -87,6 +90,18 @@ export function StatusBar({
           <button type="button" className="status-btn" onClick={openUpdateSettings}>
             Update failed
           </button>
+        </span>
+      )}
+      {cliUpdates.length > 0 && (
+        <span>
+          <a
+            className="status-btn"
+            href={hrefOf('capabilities')}
+            title={cliUpdates.map(({ name, version }) => `${name} ${version}`).join(', ')}
+          >
+            <Icon name="sparkle" className="g" />
+            {cliUpdates.length === 1 ? `${cliUpdates[0]?.name} CLI updated` : 'Agent CLIs updated'}
+          </a>
         </span>
       )}
       <span className="r">

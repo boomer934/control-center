@@ -1,0 +1,186 @@
+.cap-body {
+  gap: var(--sp-8);
+  max-inline-size: calc(var(--sp-10) * 21);
+  margin-inline: auto;
+  padding: clamp(var(--sp-5), 4%, var(--sp-9));
+  overflow-wrap: anywhere;
+}
+
+.cap-title h1 {
+  font-size: calc(var(--fs-xl) + var(--sp-2));
+  line-height: var(--lh-tight);
+  margin: 0 0 var(--sp-3);
+}
+
+.cap-title p,
+.cap-feedback,
+.cap-source,
+.cap-entry-version,
+.cap-entries p {
+  color: var(--fg-2);
+}
+
+.cap-title p,
+.cap-feedback,
+.cap-source,
+.cap-entries p {
+  margin: 0;
+}
+
+.cap-section,
+.cap-groups {
+  display: grid;
+  gap: var(--sp-5);
+  min-inline-size: 0;
+}
+
+.cap-section-heading,
+.cap-entry-line,
+.cap-agent h3 {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: var(--sp-3) var(--sp-5);
+}
+
+.cap-section-heading {
+  justify-content: space-between;
+  align-items: center;
+}
+
+.cap-section h2 {
+  margin: 0;
+  font-size: var(--fs-l);
+}
+
+.cap-feedback:empty {
+  margin-block-end: calc(-1 * var(--sp-5));
+}
+
+.cap-empty {
+  margin: 0;
+  padding: var(--sp-5);
+  color: var(--fg-2);
+  border: var(--sz-hair) dashed var(--line-2);
+  border-radius: var(--r-2);
+}
+
+.cap-empty p {
+  margin: 0;
+}
+
+.cap-agent {
+  border: var(--sz-hair) solid var(--line-2);
+  border-radius: var(--r-2);
+  background: var(--bg-2);
+}
+
+.cap-agent h3 {
+  margin: 0;
+  padding: var(--sp-4) var(--sp-5);
+  font-size: var(--fs-m);
+}
+
+.cap-agent h3 span,
+.cap-kind summary span,
+.cap-entry-version,
+.cap-tags {
+  color: var(--fg-2);
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-regular);
+}
+
+.cap-entry-version {
+  font-size: var(--fs-m);
+}
+
+.cap-agent .cap-empty {
+  margin: 0 var(--sp-5) var(--sp-5);
+}
+
+.cap-kind {
+  border-block-start: var(--sz-hair) solid var(--line);
+}
+
+.cap-kind summary {
+  padding: var(--sp-4) var(--sp-5);
+  cursor: pointer;
+}
+
+.cap-kind summary span {
+  margin-inline-start: var(--sp-3);
+}
+
+.cap-kind summary:hover {
+  background: var(--bg-3);
+}
+
+.cap-kind summary:focus-visible {
+  outline-offset: calc(-1 * var(--sz-stroke));
+}
+
+.cap-entries,
+.cap-tags {
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+
+.cap-entries > li {
+  display: grid;
+  gap: var(--sp-3);
+  padding: var(--sp-4) var(--sp-5);
+  border-block-start: var(--sz-hair) solid var(--line);
+}
+
+.cap-entries p {
+  max-inline-size: 70ch;
+}
+
+.cap-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2) var(--sp-4);
+}
+
+.cap-change {
+  color: var(--fg-2);
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-semibold);
+}
+
+.cap-change[data-change='new'] {
+  color: var(--st-reading);
+}
+
+.cap-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-4);
+}
+
+.cap-filters .input {
+  flex: 1 1 calc(var(--sp-10) * 4);
+  min-inline-size: 0;
+}
+
+.cap-filters input::placeholder {
+  color: var(--fg-2);
+}
+
+.cap-filters select {
+  max-inline-size: 100%;
+  min-block-size: var(--sz-ctl-l);
+  color: var(--fg-1);
+  background: var(--bg-2);
+  border: var(--sz-hair) solid var(--line-2);
+  border-radius: var(--r-1);
+  padding-inline: var(--sp-4);
+  font: inherit;
+}
+
+:root[data-theme='dark'] .cap-filters select {
+  color-scheme: dark;
+}

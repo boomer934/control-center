@@ -8,7 +8,7 @@ import { SECTIONS, type SectionId } from '../keys/registry';
  */
 export const MAP_LAB: boolean = __CC_E2E_FAULTS__ || import.meta.env.DEV;
 
-/** Views of the app: the seven sections plus the internal pages. */
+/** Views of the app: sections from the activity bar plus the internal pages. */
 export type RouteId = SectionId | 'components' | 'map-lab';
 
 const ROUTE_IDS: readonly string[] = [

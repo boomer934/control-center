@@ -19,6 +19,8 @@ import { makeResolveFile } from './live/resolve';
 import { useReplay } from './live/useReplay';
 import { indexSnapshot } from './live/visible';
 import { useShortcuts } from './keys/useShortcuts';
+import { CAPABILITY_AGENTS, CapabilitiesView } from './capabilities/CapabilitiesView';
+import { useCapabilities } from './capabilities/useCapabilities';
 import { CommandPalette, type PaletteCommand } from './palette/CommandPalette';
 import { ShortcutHelp } from './palette/ShortcutHelp';
 import { describeProject, useProjectModel } from './project/useProjectModel';
@@ -303,6 +305,17 @@ function AppShell({
   const [palette, setPalette] = useState<'commands' | 'workspace' | null>(null);
   const [helpOpen, setHelpOpen] = useState(false);
   const errors = useErrorList();
+  const capabilities = useCapabilities();
+  const { clearVersionChanges } = capabilities;
+  const capabilityNews =
+    capabilities.list?.entries.filter((entry) => entry.status !== 'seen').length ?? 0;
+  const cliUpdates = capabilities.versionChanges.map(({ agent, version }) => ({
+    name: CAPABILITY_AGENTS[agent],
+    version,
+  }));
+  useEffect(() => {
+    if (route === 'capabilities' && cliUpdates.length > 0) clearVersionChanges();
+  }, [route, cliUpdates.length, clearVersionChanges]);
   const theme = useTheme();
   const total = errors.groups.reduce((n, g) => n + g.count, 0);
   const [update, setUpdate] = useState<AppUpdateStatus | null>(null);
@@ -530,6 +543,13 @@ function AppShell({
           chooseWorkspace={toggleWorkspaces}
         />
       </>
+    ) : route === 'capabilities' ? (
+      <CapabilitiesView
+        list={capabilities.list}
+        failed={capabilities.failed}
+        onRetry={() => void capabilities.refresh()}
+        onMarkSeen={capabilities.markSeen}
+      />
     ) : route === 'components' ? (
       <ComponentsPage />
     ) : route === 'map-lab' ? (
@@ -595,6 +615,7 @@ function AppShell({
         current={route}
         compact={compactBar}
         errorCount={total}
+        capabilityNews={capabilityNews}
         workspace={workspaces.active}
         onChooseWorkspace={toggleWorkspaces}
       />
@@ -704,6 +725,7 @@ function AppShell({
         </Group>
       </div>
       <StatusBar
+        cliUpdates={route === 'capabilities' ? [] : cliUpdates}
         errorCount={total}
         problemsOpen={bottomOpen && bottomDock === 'problems'}
         onToggleProblems={toggleProblems}

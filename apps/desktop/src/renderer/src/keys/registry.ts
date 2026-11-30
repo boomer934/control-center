@@ -1,6 +1,6 @@
 import type { Shortcut } from './shortcuts';
 
-/** Sections of the activity bar, in the order of architettura.md (Ctrl+1 … Ctrl+7). */
+/** Sections of the activity bar, in the order of architettura.md (Ctrl+1 … Ctrl+8). */
 export const SECTIONS = [
   { id: 'live', label: 'Live', icon: 'live' },
   { id: 'infra', label: 'Infra', icon: 'infra' },
@@ -9,6 +9,7 @@ export const SECTIONS = [
   { id: 'git', label: 'Git', icon: 'git' },
   { id: 'tele', label: 'Telemetry', icon: 'tele' },
   { id: 'settings', label: 'Settings', icon: 'gear' },
+  { id: 'capabilities', label: 'News & capabilities', icon: 'sparkle' },
 ] as const;
 
 export type SectionId = (typeof SECTIONS)[number]['id'];

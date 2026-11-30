@@ -10,13 +10,14 @@ import {
   type ProjectSnapshot,
 } from '@control-center/project-model/schema';
 import { routeParam } from '../shell/route';
-import type { ChatProvider } from '../chat/useAgentChat';
+import type { ChatProvider } from '../chat/identity';
 import { FIXTURE_PROJECT, fixture, projectFile as file } from './labFixtures';
 import { makeResolveFile } from './resolve';
 import { indexSnapshot } from './visible';
 import { LiveMap, type DiffPreview } from './LiveMap';
 import { LiveInspection } from './LiveInspection';
-import { buildSessionTimeline, type SessionStream } from './replay';
+import type { SessionStream } from './replay';
+import { useSessionTimeline } from './useSessionTimeline';
 import { SessionTimeline } from './SessionTimeline';
 import type { EventRecord } from './useMapActivity';
 import { useReplay } from './useReplay';
@@ -202,21 +203,24 @@ function Bench() {
   const claude = useBench(snapshot, running, 'claude');
   const codex = useBench(snapshot, running, 'codex');
   const records = provider === 'claude' ? claude : codex;
-  const timeline = useMemo(() => {
-    const streams: SessionStream[] = [
+  const streams = useMemo(
+    (): SessionStream[] => [
       {
         identity: { id: 'claude', provider: 'claude', workspaceId: 'claude' },
-        records: claude.slice(1),
+        records: claude,
         status: 'Working',
+        live: true,
       },
       {
         identity: { id: 'codex', provider: 'codex', workspaceId: 'codex' },
-        records: codex.slice(1),
+        records: codex,
         status: 'Working',
+        live: true,
       },
-    ];
-    return buildSessionTimeline(streams);
-  }, [claude, codex]);
+    ],
+    [claude, codex],
+  );
+  const timeline = useSessionTimeline(streams);
   const replay = useReplay([], false, timeline);
   useEffect(() => {
     (window as unknown as { __mapBench?: (on: boolean) => void }).__mapBench = setRunning;

@@ -1,7 +1,7 @@
 import type { AgentEvent, AgentId, ToolKind } from '@control-center/event-schema';
 import type { GitCheckpoint } from '@control-center/ipc-contract';
 import type { TerminalError } from '@control-center/ipc-contract/terminal';
-import { providerName, type SessionIdentity } from '../chat/useAgentChat';
+import { providerName, type SessionIdentity } from '../chat/identity';
 import {
   configurationLabel,
   HOLD_MS,
@@ -105,30 +105,64 @@ export interface SessionStream {
   identity: SessionIdentity;
   records: readonly ReplayRecord[];
   status: string;
+  /** An open session (not a saved replay): it sets the shared time scale. */
+  live?: boolean;
 }
 
-/** Build inside each session before joining the clocks: agent and tool ids are local to a run. */
-export function buildSessionTimeline(sessions: readonly SessionStream[]): Timeline | undefined {
-  const lanes: Timeline['lanes'] = [];
+// Record arrays are replaced, never mutated, on each update: an unchanged session is not rebuilt.
+const timelines = new WeakMap<readonly ReplayRecord[], Timeline | undefined>();
+function cachedTimeline(records: readonly ReplayRecord[]): Timeline | undefined {
+  if (!timelines.has(records)) timelines.set(records, buildTimeline(records));
+  return timelines.get(records);
+}
+
+/**
+ * Build inside each session before joining the clocks: agent and tool ids are local to a run.
+ * The scale covers the open sessions and the active one, so an old replay held for another
+ * workspace does not stretch it; marks outside the scale are left out of the lanes.
+ */
+export function buildSessionTimeline(
+  sessions: readonly SessionStream[],
+  activeId?: string,
+): Timeline | undefined {
+  if (!sessions.length) return undefined;
+  const built = sessions.map((session) => ({
+    ...session,
+    timeline: cachedTimeline(session.records),
+  }));
+  const scaled = built.filter(
+    ({ identity, live, timeline }) => timeline && (live || identity.id === activeId),
+  );
   const stops = new Set<number>();
   let start = Infinity;
   let end = -Infinity;
-  for (const { identity, records, status } of sessions) {
-    const timeline = buildTimeline(records);
-    const name = providerName[identity.provider];
-    if (timeline) {
-      start = Math.min(start, timeline.start);
-      end = Math.max(end, timeline.end);
-      for (const stop of timeline.stops) stops.add(stop);
-    }
+  for (const { timeline } of scaled.length ? scaled : built) {
+    if (!timeline) continue;
+    start = Math.min(start, timeline.start);
+    end = Math.max(end, timeline.end);
+    for (const stop of timeline.stops) stops.add(stop);
+  }
+  const inRange = (marks: TimelineMark[]) =>
+    marks.filter((mark) => (mark.end ?? mark.at) >= start && mark.at <= end);
 
+  const lanes: Timeline['lanes'] = [];
+  for (const { identity, status, timeline } of built) {
+    const name = providerName[identity.provider];
     const main = timeline?.lanes.find((lane) => lane.id === 'main');
     const rootId = `${identity.id}:main`;
-    lanes.push({ id: rootId, name, depth: 0, session: identity, status, marks: main?.marks ?? [] });
+    lanes.push({
+      id: rootId,
+      name,
+      depth: 0,
+      session: identity,
+      status,
+      marks: inRange(main?.marks ?? []),
+    });
     for (const lane of timeline?.lanes ?? []) {
       if (lane === main) continue;
       lanes.push({
         ...lane,
+        marks: inRange(lane.marks),
         depth: Math.max(1, lane.depth),
         id: `${identity.id}:${lane.id}`,
         parent: lane.parent ? `${identity.id}:${lane.parent}` : rootId,
@@ -136,7 +170,6 @@ export function buildSessionTimeline(sessions: readonly SessionStream[]): Timeli
       });
     }
   }
-  if (!lanes.length) return undefined;
   if (!stops.size) return { lanes, start: 0, end: 1, stops: [] };
   return { lanes, start, end, stops: [...stops].sort((a, b) => a - b) };
 }

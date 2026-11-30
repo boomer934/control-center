@@ -58,6 +58,30 @@ describe('timeline lanes', () => {
     }
   });
 
+  it('scales the shared timeline to open sessions, not to an old replay', () => {
+    const events = fixture('sessione-01');
+    const days = 3 * 24 * 60 * 60 * 1000;
+    const shifted = events.map((event) => ({
+      ...event,
+      timestamp: new Date(Date.parse(event.timestamp) - days).toISOString(),
+    }));
+    const stream = (id: string, list: typeof events, live: boolean) => ({
+      identity: { id, workspaceId: id, provider: 'claude' as const },
+      records: [{ kind: 'events' as const, events: list }],
+      status: 'Ready',
+      live,
+    });
+    const own = buildTimeline([{ kind: 'events', events }])!;
+    const old = stream('old', shifted, false);
+    const timeline = buildSessionTimeline([old, stream('live', events, true)], 'live')!;
+    expect([timeline.start, timeline.end]).toEqual([own.start, own.end]);
+    expect(timeline.lanes.find((lane) => lane.id === 'old:main')?.marks).toEqual([]);
+    // Once the replay is the active session, it sets the scale too.
+    expect(buildSessionTimeline([old, stream('live', events, true)], 'old')!.start).toBe(
+      Date.parse(shifted[0]!.timestamp),
+    );
+  });
+
   it('keeps a single mark per read, with the actual call interval', () => {
     const events = fixture('sessione-01');
     const timeline = buildTimeline([{ kind: 'events', events }])!;

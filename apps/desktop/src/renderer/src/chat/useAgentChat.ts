@@ -10,9 +10,9 @@ import type {
   ClaudeUpdate,
   ClaudeWorktree,
 } from '@control-center/ipc-contract/claude';
+import { providerName, type ChatProvider } from './identity';
 
-export type ChatProvider = 'claude' | 'codex';
-export const providerName = { claude: 'Claude', codex: 'Codex' } as const;
+export { providerName, worktreeLabel, type ChatProvider, type SessionIdentity } from './identity';
 
 interface Chat {
   id?: string;
@@ -28,18 +28,6 @@ interface Chat {
   dismissedModelWarning?: boolean;
   muteModelWarnings?: boolean;
   error?: string;
-}
-
-export interface SessionIdentity {
-  id: string;
-  workspaceId: string;
-  workspaceName?: string;
-  provider: ChatProvider;
-  worktree?: ClaudeWorktree;
-}
-
-export function worktreeLabel({ name, branch }: ClaudeWorktree): string {
-  return branch ? `${name} · ${branch}` : name;
 }
 
 const blank: Chat = { status: 'idle', records: [], partial: '', permissions: [], draft: '' };
@@ -110,6 +98,8 @@ export function useAgentChat(provider: ChatProvider, workspaceId?: string) {
           {
             identity: { id, workspaceId, provider, worktree: chat.worktree },
             records: chat.records,
+            live: Boolean(chat.id),
+            permissions: chat.permissions.length,
             status: chat.permissions.length
               ? 'Approval needed'
               : chat.status === 'running'
@@ -261,7 +251,11 @@ export function useAgentChat(provider: ChatProvider, workspaceId?: string) {
       perform(async (workspace) => {
         if (chat.status === 'running') return;
         await close();
-        update(workspace, () => blank);
+        // A closed session hides its composer: keep the unsent message for the new chat.
+        update(workspace, (value) => ({
+          ...blank,
+          draft: value.status === 'closed' ? value.draft : '',
+        }));
       }),
     send: (text: string) =>
       perform(async (workspace) => {
@@ -285,11 +279,13 @@ export function useAgentChat(provider: ChatProvider, workspaceId?: string) {
         update(workspace, (value) => ({
           ...value,
           error:
-            result === 'busy'
-              ? 'A turn or Git operation is already running in this worktree. Try again when it finishes.'
-              : result === 'checkpoint-busy'
-                ? 'Finish the current Git operation and retry.'
-                : 'The message could not be sent. Try again.',
+            result === 'closed'
+              ? 'This session ended. Start a new chat or resume it from History.'
+              : result === 'busy'
+                ? 'A turn or Git operation is already running in this worktree. Try again when it finishes.'
+                : result === 'checkpoint-busy'
+                  ? 'Finish the current Git operation and retry.'
+                  : 'The message could not be sent. Try again.',
         }));
       }),
     interrupt: () =>

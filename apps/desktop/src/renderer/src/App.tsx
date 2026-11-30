@@ -20,7 +20,8 @@ import { SECTIONS, shortcutFor, type SectionId } from './keys/registry';
 import { LiveMap, type DiffPreview } from './live/LiveMap';
 import { LiveInspection } from './live/LiveInspection';
 import { SessionTimeline } from './live/SessionTimeline';
-import { buildSessionTimeline, type Timeline, type TimelineMark } from './live/replay';
+import type { Timeline, TimelineMark } from './live/replay';
+import { useSessionTimeline } from './live/useSessionTimeline';
 import { makeResolveFile } from './live/resolve';
 import { useReplay } from './live/useReplay';
 import { indexSnapshot } from './live/visible';
@@ -257,18 +258,19 @@ export function App() {
   const claude = useAgentChat('claude', workspaceId);
   const codex = useAgentChat('codex', workspaceId);
   const provider = (workspaceId && providers[workspaceId]) || 'claude';
-  const sessionTimeline = useMemo(() => {
+  const active = provider === 'claude' ? claude : codex;
+  const activeId = active.id ?? active.historyId;
+  const sessionStreams = useMemo(() => {
     const workspaceNames = new Map(workspaces.recent.map(({ id, name }) => [id, name]));
-    return buildSessionTimeline(
-      [...claude.sessions, ...codex.sessions].map((session) => ({
-        ...session,
-        identity: {
-          ...session.identity,
-          workspaceName: workspaceNames.get(session.identity.workspaceId),
-        },
-      })),
-    );
+    return [...claude.sessions, ...codex.sessions].map((session) => ({
+      ...session,
+      identity: {
+        ...session.identity,
+        workspaceName: workspaceNames.get(session.identity.workspaceId),
+      },
+    }));
   }, [claude.sessions, codex.sessions, workspaces.recent]);
+  const sessionTimeline = useSessionTimeline(sessionStreams, activeId);
   const terminals = useTerminals();
   useEffect(() => {
     let alive = true;
@@ -374,6 +376,13 @@ function AppShell({
   const [info, setInfo] = useState<InfoState>({ kind: 'loading' });
   const workspaceId = workspaces.active?.id;
   const chat = provider === 'claude' ? claude : codex;
+  // Both agents can run in this worktree: Git and checkpoint actions wait for either one.
+  const worktreeBusy =
+    claude.status === 'running' || claude.pending || codex.status === 'running' || codex.pending;
+  // A session out of view may be the one waiting for approval.
+  const waitingElsewhere = chat.permissions.length
+    ? undefined
+    : [...claude.sessions, ...codex.sessions].find((session) => session.permissions > 0);
   const activeSelection =
     timelineSelection?.id === (chat.id ?? chat.historyId) ? timelineSelection : undefined;
   const [checkpoint, setCheckpoint] = useState<{ value: GitCheckpoint; readOnly: boolean }>();
@@ -651,7 +660,7 @@ function AppShell({
                   setDraftFocus(true);
                 }
           }
-          reviewDisabled={chat.status === 'running' || chat.pending}
+          reviewDisabled={worktreeBusy}
           openGit={() => go('git')}
           chooseWorkspace={toggleWorkspaces}
         />
@@ -675,7 +684,7 @@ function AppShell({
       <GitView
         key={workspaceId}
         workspaceId={workspaceId}
-        running={chat.status === 'running' || chat.pending}
+        running={worktreeBusy}
         revision={gitRevision}
         onCheckpoint={reviewCheckpoint}
         onDraft={
@@ -848,8 +857,16 @@ function AppShell({
         onToggleProblems={toggleProblems}
         workspace={workspaces.active}
         sessionName={chat.id ? chat.name : undefined}
-        waiting={chat.permissions.length > 0}
+        waiting={chat.permissions.length > 0 || Boolean(waitingElsewhere)}
         onShowSession={() => {
+          setShowHistory(false);
+          const waiting = waitingElsewhere?.identity;
+          if (waiting && waiting.workspaceId !== workspaceId) {
+            // The new workspace opens on the Live view with its session dock (restoreTimelineFocus).
+            void switchSession(waiting);
+            return;
+          }
+          if (waiting) setProvider(waiting.provider);
           setLayout((value) => ({ ...value, rightOpen: true }));
           setPermissionFocus((value) => value + 1);
         }}

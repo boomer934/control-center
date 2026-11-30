@@ -43,7 +43,8 @@ export function useReplay(
     if (playFrom !== undefined) {
       setPlayFrom(undefined);
     } else {
-      const from = at === undefined || at === range.end ? range.start : at;
+      // Play the active session's own run, not the gap before it on the shared scale.
+      const from = at === undefined || at === range.end ? (timeline ?? range).start : at;
       seek(from);
       setPlayFrom({ at: from, clock: performance.now() });
     }

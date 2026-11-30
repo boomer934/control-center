@@ -21,6 +21,14 @@ In ordine. Il riferimento tra parentesi è alla fase di `PIANO.md`. Le voci fatt
 - ✅ **[Claude] (5g.1)** Unita su `main` con la [PR #96](https://github.com/boomer934/control-center/pull/96) (`a12525f`, ADR 0021) dopo la revisione incrociata di Codex (due rilievi corretti).
 - ✅ **[Claude] (F4.1, ADR 0022)** Job Object per le run di `claude` e l'app-server `codex` unito con la [PR #98](https://github.com/boomer934/control-center/pull/98) (`5dfec3f`).
 - **[Claude] (5g.2, revisione)** Alla PR della 5g.2: `/code-review high` e prova dei criteri della 5g con le due CLI reali su Windows.
+- **[Codex] (5g.2, disegno della timeline — subentro Claude, Opus 5.5 high)** Il benchmark della mappa con i 500 eventi iniziali è al 60,4% del thread principale (limite 50%). Piano:
+  1. Spostare `packLane` da `SessionTimeline.tsx` a `live/timelineLayout.ts` (puro, testabile). Algoritmo lineare: segni già ordinati per tempo, si tiene solo la fine di ogni riga, massimo 3 righe per corsia.
+  2. Raggruppamento: colonne larghe quanto un segno (`MARK_WIDTH`, ~20 colonne). I segni che non trovano posto diventano un gruppo, un solo pulsante con il conteggio («+42»). Al massimo ~60 pulsanti per corsia.
+  3. Precedenza nelle righe a checkpoint, errori, approvazioni e segno selezionato: entrano in un gruppo solo se sono più dei posti della colonna.
+  4. Gruppo: clic o Invio portano il replay all'inizio del gruppo e selezionano il primo segno; etichetta accessibile con conteggio, tipo prevalente e intervallo («42 events, mostly Read, 0:12–0:14»). Le frecce del cursore restano sugli stop. Solo token esistenti (tono neutro, icona del tipo prevalente).
+  5. Ogni corsia diventa un componente memoizzato: le corsie di una sessione invariata non si ridisegnano se la scala non cambia.
+  6. Verifica: Vitest su `timelineLayout` (1.500 segni nello stesso istante → al massimo 60 elementi; prioritari visibili; selezionato mai in un gruppo; pochi segni → risultato uguale a oggi). E2E `map.spec.ts` (benchmark sotto il 50%), `live-sessions`, `claude`, `codex`. Impeccable sulla timeline nei due temi a 960×600 e 1440×900.
+  7. Tenere `useSessionTimeline` a 4 aggiornamenti/s solo se serve ancora. Commit, push su `feat/5g2-live-sessions` (autorizzato dall'utente), voce in STORIA.
 - **[Codex] (5g.2, pronta per revisione)** Chat simultanee, corsie per sessione in Vista Live e replay per worktree completati in `feat/5g2-live-sessions`. E2E con fixture e con le due CLI reali su Windows, benchmark e revisione Impeccable eseguiti. Attendere la revisione Claude e la CI della PR prima del merge.
 
 Prima di chiudere la 5g, eseguire i [criteri di accettazione](PIANO.md#criteri-di-accettazione-per-le-sessioni-simultanee) su Windows. Includere due richieste pendenti, un arresto con l'altra sessione attiva, lo stesso percorso relativo in due worktree e la revisione UI in Electron.

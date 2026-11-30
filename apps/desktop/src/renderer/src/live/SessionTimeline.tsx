@@ -9,7 +9,7 @@ import {
   type KeyboardEvent,
 } from 'react';
 import type { GitCheckpoint } from '@control-center/ipc-contract';
-import { worktreeLabel, type SessionIdentity } from '../chat/useAgentChat';
+import { worktreeLabel, type SessionIdentity } from '../chat/identity';
 import { Glyph } from '../ui/icons';
 import { Button } from '../ui/primitives';
 import { elapsedTime, type Timeline, type TimelineMark } from './replay';
@@ -226,7 +226,8 @@ export function SessionTimeline({
       seek(Math.min(timeline.end, Math.max(timeline.start, position + direction * 10_000)));
       return;
     }
-    const stops = timeline.stops;
+    // Step through the active session's own stops: the map only shows that session.
+    const stops = (replay.timeline ?? timeline).stops;
     const next =
       direction < 0 ? stops.findLast((t) => t < position) : stops.find((t) => t > position);
     seek(next ?? (direction < 0 ? timeline.start : timeline.end));

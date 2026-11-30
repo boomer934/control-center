@@ -187,6 +187,12 @@ Test: **R** = `apps/desktop/src/main/codex/rpc.test.ts`, **N** = `codex/inventor
 - Retention configurabile + "cancella tutto".
 - Servizi interni solo su localhost.
 
+## Sonda di compatibilità delle CLI (5h.4)
+
+- Le versioni esatte selezionano solo i due pacchetti ufficiali da npm. Installazione in directory temporanee con gli script npm disabilitati. Le CLI vengono eseguite senza shell, con home e configurazione temporanee e senza ereditare le variabili delle credenziali.
+- Claude legge versione e help e verifica il riconoscimento di un flag senza passargli un valore. Codex elenca le feature e genera lo schema del protocollo in locale. Le sonde hanno limiti di tempo e output e non aprono sessioni. Su Windows la sonda usa `taskkill /T /F` da System32 per terminare il launcher ancora attivo e i suoi discendenti.
+- Il report JSON contiene differenze strutturate e nomi delle fasi fallite. Lo stdout e lo stderr delle CLI restano interni alla sonda.
+
 ## Da fare
 
 - Fissare a SHA di commit le azioni del workflow CI. Il workflow di rilascio usa già SHA.

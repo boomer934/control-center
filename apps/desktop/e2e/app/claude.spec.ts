@@ -422,19 +422,23 @@ test('runs a Claude session from the renderer and streams its AgentEvents', asyn
 });
 
 test('offers the models Claude Code lists and keeps its capabilities without a chat', async () => {
+  // Listing capabilities starts both probes without a chat. A Codex update can arrive first.
+  const before = await page.evaluate(() => window.api.capabilities.list());
+  expect(before.agents.find((agent) => agent.agent === 'claude')?.state).toBe('not-read');
+  await expect
+    .poll(
+      () =>
+        page.evaluate(async () => {
+          const snapshot = await window.api.capabilities.list();
+          return snapshot.agents.find((agent) => agent.agent === 'claude');
+        }),
+      { timeout: 30_000 },
+    )
+    .toMatchObject({ state: 'ready', version: '2.1.326' });
+
   const result = await page.evaluate(async () => {
     const api = window.api;
-    // the capability list first: it starts the probe (initialize) without any session
-    const changed = new Promise<number>((r) => {
-      const stop = api.capabilities.onChanged(({ revision }) => {
-        stop();
-        r(revision);
-      });
-    });
-    const before = await api.capabilities.list();
-    await Promise.race([changed, new Promise((r) => setTimeout(r, 30_000))]);
     const after = await api.capabilities.list();
-
     const state = await api.workspace.getState();
     const id = crypto.randomUUID();
     const catalog = new Promise<string[][]>((r) => {
@@ -450,13 +454,10 @@ test('offers the models Claude Code lists and keeps its capabilities without a c
       new Promise<string[][]>((r) => setTimeout(() => r([]), 30_000)),
     ]);
     await api.claude.close({ id });
-    const seen = await api.capabilities.markSeen({ revision: after.revision });
-    return { before, after, models, seen };
+    const { revision } = await api.capabilities.list();
+    const seen = await api.capabilities.markSeen({ revision });
+    return { after, models, seen };
   });
-
-  expect(result.before.agents.find((a) => a.agent === 'claude')?.state).toBe('not-read');
-  const claude = result.after.agents.find((a) => a.agent === 'claude');
-  expect(claude).toMatchObject({ state: 'ready', version: '2.1.326' });
   const ids = result.after.entries
     .filter((e) => e.agent === 'claude')
     .map((e) => `${e.kind}:${e.id}`);

@@ -6,8 +6,12 @@ export interface Job {
 export interface JobObjectAddon {
   /** A new job with KILL_ON_JOB_CLOSE and no breakaway. */
   create(): Job;
-  /** Puts a live child process in the job; throws with code `WIN32_<n>` on failure. */
-  assign(job: Job, pid: number): void;
+  /**
+   * Puts a live child process in the job, with the descendants it already started (recognised by
+   * parent PID and creation time); returns how many descendants it added. Throws with code
+   * `WIN32_<n>` when the process itself cannot be assigned.
+   */
+  assign(job: Job, pid: number): number;
   /** How many processes are in the job now. */
   activeProcesses(job: Job): number;
   /** Ends every process in the job; the job stays open. */

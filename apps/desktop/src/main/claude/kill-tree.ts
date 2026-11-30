@@ -2,9 +2,10 @@
 // tools): on Windows killing the process alone would leave its children running in the workspace.
 //
 // When the child is in a Job Object (`agents/process-group.ts`, ADR 0022), ending the job ends the
-// whole tree and taskkill is not needed. Otherwise `taskkill /T` follows the parent links that
-// still exist, so a process whose parent already exited (or one started detached) escapes it (see
-// SICUREZZA.md). A failed taskkill is retried once, then reported and the run's own process
+// whole tree and taskkill does not run: `taskkill /T` picks descendants by their recorded parent
+// PID, which Windows never clears, so once that PID is reused it also kills unrelated processes;
+// and it misses a process whose parent already exited. taskkill is the fallback for a child with
+// no job (see SICUREZZA.md). A failed taskkill is retried once, then reported and the run's own process
 // killed. taskkill names the run by PID, and Windows reuses a PID once its process is gone: no
 // attempt starts after the run's process has exited, and a pending retry is cancelled when it
 // exits.

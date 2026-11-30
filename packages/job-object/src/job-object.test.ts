@@ -18,7 +18,13 @@ const ORPHAN_MAKER = `
   setTimeout(() => {}, 200);
 `;
 
+// only PIDs whose end was not seen: a PID that ended may already name another process
 const leftovers: number[] = [];
+function ended(pid: number): boolean {
+  const gone = !alive(pid);
+  if (gone && leftovers.includes(pid)) leftovers.splice(leftovers.indexOf(pid), 1);
+  return gone;
+}
 afterEach(() => {
   for (const pid of leftovers.splice(0)) {
     try {
@@ -77,10 +83,62 @@ describe.skipIf(!onWindows)('job-object addon (Windows)', () => {
       expect(await until(() => addon!.activeProcesses(job) === 1)).toBe(true);
 
       addon!.terminate(job, 1);
-      expect(await until(() => !alive(orphan))).toBe(true);
+      expect(await until(() => ended(orphan))).toBe(true);
       expect(addon!.activeProcesses(job)).toBe(0);
     } finally {
       addon!.close(job);
+    }
+  });
+
+  it('adopts a descendant started before the assignment (the npm wrapper window)', async () => {
+    const job = addon!.create();
+    try {
+      // the wrapper starts its real process at once and keeps running: assigned only afterwards
+      const wrapper = spawn(
+        process.execPath,
+        [
+          '-e',
+          `const g = require('node:child_process').spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore', windowsHide: true });
+           process.stdout.write(String(g.pid)); setInterval(() => {}, 1000);`,
+        ],
+        { stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true },
+      );
+      wrapper.stdout.setEncoding('utf8');
+      const early = Number(
+        await new Promise<string>((resolve) => wrapper.stdout.once('data', resolve)),
+      );
+      leftovers.push(early, wrapper.pid!);
+      expect(addon!.assign(job, wrapper.pid!)).toBeGreaterThanOrEqual(1);
+      expect(addon!.activeProcesses(job)).toBeGreaterThanOrEqual(2);
+
+      addon!.terminate(job, 1);
+      expect(await until(() => ended(early) && ended(wrapper.pid!))).toBe(true);
+    } finally {
+      addon!.close(job);
+    }
+  });
+
+  it('leaves a process outside the child tree alone', async () => {
+    // a reused parent PID cannot be staged here; the creation-time check in assign() covers it
+    const job = addon!.create();
+    const bystander = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], {
+      stdio: 'ignore',
+      windowsHide: true,
+    });
+    leftovers.push(bystander.pid!);
+    try {
+      const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], {
+        stdio: 'ignore',
+        windowsHide: true,
+      });
+      leftovers.push(child.pid!);
+      addon!.assign(job, child.pid!);
+      addon!.terminate(job, 1);
+      expect(await until(() => ended(child.pid!))).toBe(true);
+      expect(alive(bystander.pid!)).toBe(true);
+    } finally {
+      addon!.close(job);
+      bystander.kill();
     }
   });
 
@@ -107,7 +165,7 @@ describe.skipIf(!onWindows)('job-object addon (Windows)', () => {
     const orphan = Number(await output(owner));
     leftovers.push(orphan);
     expect(orphan).toBeGreaterThan(0);
-    expect(await until(() => !alive(orphan))).toBe(true);
+    expect(await until(() => ended(orphan))).toBe(true);
   });
 
   it('refuses values that are not open jobs', () => {
@@ -122,7 +180,18 @@ describe.skipIf(!onWindows)('job-object addon (Windows)', () => {
     );
     const open = addon!.create();
     try {
-      expect(() => addon!.assign(open, 0)).toThrow(expect.objectContaining({ code: 'JOB_USAGE' }));
+      // never converted to another value: 2^32 + 4 would otherwise name PID 4
+      for (const pid of [0, -1, 1.5, 2 ** 32 + 4, Number.NaN, Infinity, '4', null]) {
+        expect(() => addon!.assign(open, pid as number), String(pid)).toThrow(
+          expect.objectContaining({ code: 'JOB_USAGE' }),
+        );
+      }
+      for (const code of [-1, 0.5, 2 ** 32, Number.NaN, '1']) {
+        expect(() => addon!.terminate(open, code as number), String(code)).toThrow(
+          expect.objectContaining({ code: 'JOB_USAGE' }),
+        );
+      }
+      addon!.terminate(open, 2 ** 32 - 1); // the largest exit code is accepted (empty job)
     } finally {
       addon!.close(open);
     }

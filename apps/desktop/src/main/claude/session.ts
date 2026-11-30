@@ -32,7 +32,7 @@ import { z } from 'zod';
 import { superviseChild } from '../errors/children';
 import { TESTED_CLAUDE_VERSIONS, type Program } from './cli';
 import { killTree, type Teardown } from './kill-tree';
-import { createProcessGroup } from '../agents/process-group';
+import { createProcessGroup, DRAIN_MS } from '../agents/process-group';
 import { ClaudeNativeSessionId } from './history';
 import { parseClaudeInitLine } from './catalog';
 import { claudeConfigArgs } from './models';
@@ -480,6 +480,7 @@ export async function openClaudeSession(options: ClaudeSessionOptions): Promise<
         // nothing of the teardown outlives close(): a late taskkill could name a reused PID
         teardown.abandon();
       }
+      await processes.drain(DRAIN_MS);
       processes.close();
       setStatus('closed');
       await server?.close();

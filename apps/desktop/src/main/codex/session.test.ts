@@ -389,4 +389,63 @@ describe('openCodexSession', () => {
     expect(h.session.send('more', NONE)).toBe('closed');
     expect(h.reports.filter((r) => r.name === 'CodexServerExited')).toEqual([]);
   });
+
+  describe.skipIf(process.platform !== 'win32')('Job Object (ADR 0022)', () => {
+    const alive = (pid: number) => {
+      try {
+        process.kill(pid, 0);
+        return true;
+      } catch {
+        return false;
+      }
+    };
+    const until = async (check: () => boolean, ms = 8000) => {
+      const end = Date.now() + ms;
+      while (Date.now() < end && !check()) await new Promise((r) => setTimeout(r, 50));
+      return check();
+    };
+    const orphanOf = async (file: string) => {
+      expect(await until(() => existsSync(file) && readFileSync(file, 'utf8') !== '')).toBe(true);
+      const pid = Number(readFileSync(file, 'utf8'));
+      orphans.push(pid);
+      return pid;
+    };
+    // only PIDs whose end was not seen: a PID that ended may already name another process
+    const orphans: number[] = [];
+    const ended = (pid: number) => {
+      const gone = !alive(pid);
+      if (gone) orphans.splice(orphans.indexOf(pid), 1);
+      return gone;
+    };
+    afterEach(() => {
+      for (const pid of orphans.splice(0)) {
+        try {
+          process.kill(pid);
+        } catch {
+          // already gone
+        }
+      }
+    });
+
+    it('ends a detached process the server started when the session closes', async () => {
+      const file = join(tempDir('cc-codex-orphan-'), 'pid');
+      const h = await open({ fakeEnv: { FAKE_CODEX_ORPHAN: file } });
+      h.session.send('[orphan] start a server', NONE);
+      const orphan = await orphanOf(file);
+      expect(alive(orphan)).toBe(true);
+      await h.session.close();
+      expect(ended(orphan)).toBe(true);
+      expect(h.reports.filter((r) => r.name === 'ProcessJobUnavailable')).toEqual([]);
+    });
+
+    it('ends what the server left behind when the server exits by itself', async () => {
+      const file = join(tempDir('cc-codex-orphan-'), 'pid');
+      const h = await open({ fakeEnv: { FAKE_CODEX_ORPHAN: file } });
+      h.session.send('[orphan-exit] crash', NONE);
+      const orphan = await orphanOf(file);
+      await h.idle();
+      expect(h.session.status).toBe('closed');
+      expect(await until(() => ended(orphan))).toBe(true);
+    });
+  });
 });

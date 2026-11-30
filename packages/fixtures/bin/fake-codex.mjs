@@ -17,6 +17,8 @@
 //   [early]      also asks approval for another turn before answering `turn/start`
 //   [reroute]    the provider reroutes the turn to another model
 //   [fail]       the turn fails with an error
+//   [orphan]     starts a detached process that outlives this one, then like [hang]
+//   [orphan-exit] starts a detached process, then the server exits
 //
 // Environment:
 //   FAKE_CODEX_VERSION     version in the `initialize` user agent (default 0.171.0-alpha.13.2)
@@ -24,7 +26,9 @@
 //   FAKE_CODEX_ACCOUNT_REPLY  empty: `account/read` answers without an `account` field
 //   FAKE_CODEX_REVIEWER    approvals reviewer reported for the thread, whatever the app asked
 //   FAKE_CODEX_LOG         file to which every request the app sent is appended, one JSON per line
-import { appendFileSync, readFileSync } from 'node:fs';
+//   FAKE_CODEX_ORPHAN      file to which [orphan] and [orphan-exit] write the detached process's PID
+import { spawn } from 'node:child_process';
+import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
@@ -118,8 +122,25 @@ const item = (method, turnId, value) =>
     completedAtMs: Date.now(),
   });
 
+/** A process that outlives the server: detached, so `taskkill /T` cannot find it once we exit. */
+function startOrphan() {
+  const orphan = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], {
+    detached: true,
+    stdio: 'ignore',
+    windowsHide: true,
+  });
+  orphan.unref();
+  if (process.env.FAKE_CODEX_ORPHAN)
+    writeFileSync(process.env.FAKE_CODEX_ORPHAN, String(orphan.pid));
+}
+
 async function playTurn(turnId, text) {
   const ok = (when) => current?.id === turnId && !current.interrupted && when !== false;
+  if (text.includes('[orphan-exit]')) {
+    startOrphan();
+    process.exit(1);
+  }
+  if (text.includes('[orphan]')) startOrphan();
   notify('turn/started', {
     threadId,
     turn: { id: turnId, items: [], status: 'inProgress', error: null },
@@ -176,7 +197,7 @@ async function playTurn(turnId, text) {
     notify('item/agentMessage/delta', { threadId, turnId, itemId: message.id, delta });
     await sleep(10);
   }
-  if (text.includes('[hang]') || text.includes('[deaf]')) {
+  if (text.includes('[hang]') || text.includes('[deaf]') || text.includes('[orphan]')) {
     await new Promise((resolve) => (current.resolveInterrupt = resolve));
     return;
   }

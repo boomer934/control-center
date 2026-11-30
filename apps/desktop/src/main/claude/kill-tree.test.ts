@@ -93,6 +93,23 @@ describe('killTree with a Job Object', () => {
     expect(taskkill.attempts[0]?.args).toEqual(['/PID', '4242', '/T', '/F']);
   });
 
+  it('reports a failed taskkill when there is no job to end', async () => {
+    const child = fakeChild();
+    const taskkill = fakeTaskkill();
+    let failures = 0;
+    const teardown = killTree(asChild(child), () => failures++, {
+      ...win,
+      run: taskkill.run,
+      endJob: () => false,
+    });
+    taskkill.attempts[0]!.answer({ code: 1 });
+    await new Promise((r) => setTimeout(r, 20));
+    taskkill.attempts[1]!.answer({ code: 1 });
+    await teardown.done;
+    expect(failures).toBe(1);
+    expect(child.killed).toBe(true);
+  });
+
   it('runs no synchronous taskkill on quit when the job ends', () => {
     const child = fakeChild();
     let sync = 0;

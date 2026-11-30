@@ -41,6 +41,7 @@ function fakeAddon(failAssign = false) {
       if (failAssign) throw Object.assign(new Error('denied'), { code: 'WIN32_5' });
       of(job).pids.push(pid);
       of(job).active = 1;
+      return 0;
     },
     activeProcesses: (job) => of(job).active,
     terminate: (job, code) => {
@@ -55,7 +56,7 @@ function fakeAddon(failAssign = false) {
   return { jobs, addon };
 }
 
-const win = { platform: 'win32' as const, releaseCheckMs: 0 };
+const win = { platform: 'win32' as const, releaseCheckMs: 0, releaseRecheckMs: 5 };
 const tick = () => new Promise((r) => setTimeout(r, 5));
 
 describe('createProcessGroup', () => {
@@ -91,6 +92,52 @@ describe('createProcessGroup', () => {
     group.close();
     expect(jobs[1]?.terminated).toEqual([JOB_EXIT_CODE]);
     expect(jobs[1]?.closed).toBe(true);
+  });
+
+  it('checks a kept job again and releases it once what the child left has exited', async () => {
+    const { jobs, addon } = fakeAddon();
+    const group = createProcessGroup({ ...win, addon });
+    const child = fakeChild();
+    group.contain(asChild(child));
+    jobs[0]!.active = 1; // a process the child started outlives it
+    child.exit();
+    await tick();
+    expect(jobs[0]?.closed).toBe(false);
+    jobs[0]!.active = 0; // and exits later
+    await new Promise((r) => setTimeout(r, 30));
+    expect(jobs[0]?.closed).toBe(true);
+    expect(jobs[0]?.terminated).toEqual([]);
+  });
+
+  it('drain ends every job and waits until their processes are gone', async () => {
+    const { jobs, addon } = fakeAddon();
+    let stubborn = 3; // the job reports processes for a few polls after the termination
+    const slow: JobObjectAddon = {
+      ...addon,
+      activeProcesses: (job) => (stubborn-- > 0 ? 1 : addon.activeProcesses(job)),
+    };
+    const group = createProcessGroup({ ...win, addon: slow });
+    group.contain(asChild(fakeChild(10)));
+    group.contain(asChild(fakeChild(20)));
+    await group.drain(2000);
+    expect(jobs.map((j) => j.terminated)).toEqual([[JOB_EXIT_CODE], [JOB_EXIT_CODE]]);
+    expect(stubborn).toBeLessThan(0);
+    expect(jobs.every((j) => !j.closed)).toBe(true);
+    group.close();
+    expect(jobs.every((j) => j.closed)).toBe(true);
+  });
+
+  it('drain gives up after its time limit', async () => {
+    const { addon } = fakeAddon();
+    const group = createProcessGroup({
+      ...win,
+      addon: { ...addon, activeProcesses: () => 1 },
+    });
+    group.contain(asChild(fakeChild()));
+    const started = Date.now();
+    await group.drain(120);
+    expect(Date.now() - started).toBeGreaterThanOrEqual(100);
+    expect(Date.now() - started).toBeLessThan(1000);
   });
 
   it('contains nothing once closed, and close is idempotent', () => {

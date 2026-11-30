@@ -4,6 +4,12 @@
 // with JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE and its handle is not inheritable: if the app dies, the
 // system closes the handle and ends the processes. No breakaway is allowed (ADR 0022).
 //
+// A child can start processes in the moment between its spawn and its assignment (the npm wrapper
+// of codex starts codex.exe at once): assign() also puts in the job the descendants the child has
+// already started. A descendant is recognised by its parent PID *and* by being created after its
+// parent: Windows never clears a recorded parent PID, so a process whose parent died long ago may
+// carry a PID that now names the child, and it must not be taken (taskkill /T makes that mistake).
+//
 // The surface is deliberately small: create, assign by PID, count, terminate, close. Nothing here
 // takes a path, a command line or a string from the caller.
 #include <node_api.h>
@@ -12,6 +18,12 @@
 
 #ifdef _WIN32
 #include <windows.h>
+// after windows.h
+#include <tlhelp32.h>
+
+/** How deep and how many descendants assign() adopts: the window it covers is a few milliseconds. */
+#define ADOPT_MAX_DEPTH 8
+#define ADOPT_MAX_PROCESSES 256
 
 // Tags the externals this module hands out, so a foreign external is never read as a job.
 static const napi_type_tag JOB_TAG = {0x6a6f622d6f626a65ULL, 0x63742d636f6e7472ULL};
@@ -47,6 +59,23 @@ static napi_value throw_win32(napi_env env, const char *operation, DWORD error) 
 static napi_value throw_usage(napi_env env, const char *message) {
   napi_throw_type_error(env, "JOB_USAGE", message);
   return NULL;
+}
+
+/**
+ * Reads a whole number in [min, UINT32_MAX]. napi_get_value_uint32 would accept 1.5, -1 or 2^32
+ * and convert them to another value (another process's PID): those are refused instead.
+ */
+static bool read_uint32(napi_env env, napi_value value, uint32_t min, uint32_t *out) {
+  napi_valuetype type;
+  if (napi_typeof(env, value, &type) != napi_ok || type != napi_number) return false;
+  double number = 0;
+  if (napi_get_value_double(env, value, &number) != napi_ok) return false;
+  // NaN fails both comparisons
+  if (!(number >= (double)min && number <= 4294967295.0)) return false;
+  uint32_t whole = (uint32_t)number;
+  if ((double)whole != number) return false;
+  *out = whole;
+  return true;
 }
 
 /** Reads argument `index` as a job created by this module and still open. */
@@ -111,22 +140,77 @@ static napi_value create(napi_env env, napi_callback_info info) {
   return result;
 }
 
-/** assign(job, pid): the caller guarantees the process is its own live child (no PID reuse). */
+static ULONGLONG creation_time(HANDLE process) {
+  FILETIME created, exited, kernel, user;
+  if (!GetProcessTimes(process, &created, &exited, &kernel, &user)) return 0;
+  return ((ULONGLONG)created.dwHighDateTime << 32) | created.dwLowDateTime;
+}
+
+/**
+ * Puts in the job the live processes started by `parent` (created at `parent_created`) and,
+ * recursively, by them. Returns how many it put in the job. Best effort: a process that cannot be
+ * opened or assigned is skipped (it is then not in the job, as before this function).
+ */
+static uint32_t adopt_descendants(HANDLE job, DWORD parent, ULONGLONG parent_created, int depth,
+                                  uint32_t *budget) {
+  if (depth >= ADOPT_MAX_DEPTH || *budget == 0 || parent_created == 0) return 0;
+  HANDLE snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+  if (snapshot == INVALID_HANDLE_VALUE) return 0;
+  uint32_t adopted = 0;
+  PROCESSENTRY32W entry;
+  entry.dwSize = sizeof entry;
+  for (BOOL more = Process32FirstW(snapshot, &entry); more && *budget > 0;
+       more = Process32NextW(snapshot, &entry)) {
+    if (entry.th32ParentProcessID != parent || entry.th32ProcessID == parent) continue;
+    HANDLE process = OpenProcess(PROCESS_SET_QUOTA | PROCESS_TERMINATE |
+                                     PROCESS_QUERY_LIMITED_INFORMATION,
+                                 FALSE, entry.th32ProcessID);
+    if (process == NULL) continue;
+    ULONGLONG created = creation_time(process);
+    // older than its recorded parent: a stale parent PID, not a child of this one
+    if (created != 0 && created >= parent_created) {
+      (*budget)--;
+      BOOL in_job = FALSE;
+      if (IsProcessInJob(process, job, &in_job) && !in_job &&
+          AssignProcessToJobObject(job, process)) {
+        adopted++;
+      }
+      adopted += adopt_descendants(job, entry.th32ProcessID, created, depth + 1, budget);
+    }
+    CloseHandle(process);
+  }
+  CloseHandle(snapshot);
+  return adopted;
+}
+
+/**
+ * assign(job, pid): puts the process and the descendants it already started in the job; returns
+ * how many descendants it added. The caller guarantees the process is its own live child (no PID
+ * reuse).
+ */
 static napi_value assign(napi_env env, napi_callback_info info) {
   napi_value args[2];
   Job *job = job_arg(env, info, 2, args);
   if (job == NULL) return NULL;
   uint32_t pid = 0;
-  if (napi_get_value_uint32(env, args[1], &pid) != napi_ok || pid == 0) {
+  if (!read_uint32(env, args[1], 1, &pid)) {
     return throw_usage(env, "pid must be a positive integer");
   }
-  HANDLE process = OpenProcess(PROCESS_SET_QUOTA | PROCESS_TERMINATE, FALSE, (DWORD)pid);
+  HANDLE process = OpenProcess(PROCESS_SET_QUOTA | PROCESS_TERMINATE |
+                                   PROCESS_QUERY_LIMITED_INFORMATION,
+                               FALSE, (DWORD)pid);
   if (process == NULL) return throw_win32(env, "OpenProcess", GetLastError());
   BOOL assigned = AssignProcessToJobObject(job->handle, process);
   DWORD error = assigned ? ERROR_SUCCESS : GetLastError();
+  ULONGLONG created = assigned ? creation_time(process) : 0;
   CloseHandle(process);
   if (!assigned) return throw_win32(env, "AssignProcessToJobObject", error);
-  return NULL;
+  // from now on the process's new children are in the job by inheritance; these are the earlier ones
+  uint32_t budget = ADOPT_MAX_PROCESSES;
+  uint32_t adopted = adopt_descendants(job->handle, (DWORD)pid, created, 0, &budget);
+  napi_value result;
+  napi_create_uint32(env, adopted, &result);
+  return result;
 }
 
 /** activeProcesses(job): how many processes are in the job now. */
@@ -151,7 +235,7 @@ static napi_value terminate(napi_env env, napi_callback_info info) {
   Job *job = job_arg(env, info, 2, args);
   if (job == NULL) return NULL;
   uint32_t exit_code = 1;
-  if (napi_get_value_uint32(env, args[1], &exit_code) != napi_ok) {
+  if (!read_uint32(env, args[1], 0, &exit_code)) {
     return throw_usage(env, "exitCode must be an unsigned integer");
   }
   if (!TerminateJobObject(job->handle, (UINT)exit_code)) {

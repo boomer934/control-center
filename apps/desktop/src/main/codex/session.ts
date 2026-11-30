@@ -29,7 +29,7 @@ import type { AgentOpenOptions, AgentSession, AgentSessionStatus } from '../agen
 import type { Program } from '../claude/cli';
 import { ClaudeNativeSessionId } from '../claude/history';
 import { killTree, type KillTreeOptions, type Teardown } from '../claude/kill-tree';
-import { createProcessGroup } from '../agents/process-group';
+import { createProcessGroup, DRAIN_MS } from '../agents/process-group';
 import { superviseChild } from '../errors/children';
 import { codexVersion, TESTED_CODEX_VERSIONS } from './cli';
 import { CODEX_SESSION_METHODS } from './methods';
@@ -441,6 +441,9 @@ export async function openCodexSession(options: CodexSessionOptions): Promise<Co
           name: 'CodexServerExited',
           message: 'The Codex server stopped: reopen the session',
         });
+      // the server is gone: what it left in the job ends now, whatever the session state (close()
+      // and terminate() skip a closed session); close() below also waits for the same drain
+      void processes.drain(DRAIN_MS).finally(() => processes.close());
       setStatus('closed');
       resolve();
     });
@@ -692,6 +695,7 @@ export async function openCodexSession(options: CodexSessionOptions): Promise<Co
       clearTimeout(timer);
       // nothing of the teardown outlives close(): a late taskkill could name a reused PID
       teardown.abandon();
+      await processes.drain(DRAIN_MS);
       processes.close();
       rpc.close();
     },

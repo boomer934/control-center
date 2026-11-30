@@ -1,5 +1,10 @@
 # Storia del progetto
 
+## 2026-11-30 — 5g.1 unita
+
+- **Fatto.** La [PR #96](https://github.com/boomer934/control-center/pull/96) è unita su `main` (`a12525f`) con la CI verde. Branch locale `feat/5g1-session-isolation` cancellato; la memoria della corsia Claude la riporta come unita.
+- **Decisioni.** Mentre Codex fa la 5g.2 (`feat/5g2-live-sessions`), la corsia Claude prende il Job Object per le run delle CLI (F4.1): con due sessioni simultanee un processo orfano rimasto dopo `taskkill /T` tiene file e worktree occupati. Poi revisione della 5g.2 e prova dei criteri della 5g.
+
 ## 2026-11-30 — Isolamento delle sessioni simultanee nel main (5g.1)
 
 - **Fatto.** Su `feat/5g1-session-isolation` i turni si escludono per worktree Git (chiave canonica dalla radice del worktree), tra provider, finestre e pannello Git. `send`, `respond` e il checkpoint verificano la radice della sessione invece del workspace attivo. Il contratto ha il nuovo aggiornamento e record di cronologia `worktree` (nome della cartella e branch). Nuovi `agents/worktree.ts`, `readWorktree` in `git/repository.ts`, ADR 0021, `SICUREZZA.md` aggiornato. Il renderer salva il worktree nella chat senza mostrarlo.

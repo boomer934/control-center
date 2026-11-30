@@ -1,5 +1,5 @@
 {
-  "version": "0.171.0-alpha.13.2",
+  "version": "0.172.0",
   "methods": {
     "ClientRequest": [
       "account/bedrock/checkGovCloudRequirements",
@@ -750,8 +750,8 @@
       "enabled": true
     },
     "code_mode_host_grpc": {
-      "stage": "stable",
-      "enabled": true
+      "stage": "removed",
+      "enabled": false
     },
     "code_mode_host_output_truncation": {
       "stage": "stable",
@@ -806,6 +806,10 @@
       "enabled": true
     },
     "concurrent_reasoning_summaries": {
+      "stage": "under development",
+      "enabled": false
+    },
+    "connector_tool_result_passthrough": {
       "stage": "under development",
       "enabled": false
     },
@@ -1094,8 +1098,8 @@
       "enabled": false
     },
     "mcp_lazy_stdio_startup": {
-      "stage": "under development",
-      "enabled": false
+      "stage": "stable",
+      "enabled": true
     },
     "mcp_oauth_refresh_coordination": {
       "stage": "stable",
@@ -1216,6 +1220,10 @@
     "realtime_conversation": {
       "stage": "removed",
       "enabled": true
+    },
+    "realtime_frames_local": {
+      "stage": "under development",
+      "enabled": false
     },
     "reasoning_effort_override": {
       "stage": "stable",

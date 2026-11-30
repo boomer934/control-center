@@ -17,6 +17,18 @@ Diario delle sessioni, con la voce più recente in alto. Ogni voce: cosa è stat
 
 ---
 
+## 2026-11-30 — Fixture Codex App Server (5h.3)
+
+- **Fatto.** Tre risposte del Codex App Server ripulite e servite da `fake-codex`: `experimentalFeature/list`, `skills/list` e `mcpServerStatus/list`.
+- **Decisioni.** Home isolata per la risposta MCP e percorsi fittizi nella skill. Il sanitizer ammette il campo `skills` solo nella posizione prevista della fixture dedicata.
+- **Verifica.** Controllo delle 19 fixture e `pnpm verify` verdi. Il test della sonda copre le risposte nuove e i metodi ancora non supportati.
+- **Problemi.** Restano revisione Claude e merge.
+
+## 2026-11-27 — Passaggio della revisione UI/UX a Codex
+
+- **Decisione.** Claude ha esaurito i crediti. Codex prende temporaneamente in carico la ripresa di `feat/revisione-frontend`.
+- **Fatto.** Verificati il commit locale `13589c8` e i worktree. Registrati rebase, collaudo Electron, push e PR come prossimi passi.
+
 ## 2026-11-30 — Revisione Claude della sonda di compatibilità (PR #82)
 
 - **Fatto.** Rebase dopo la #81. La sonda usa gli schemi Zod del pacchetto per dati, snapshot e versioni. I test coprono i dati inclusi nell’app, l’ordine dei passi, le CLI con launcher JavaScript, i fallimenti e l’isolamento delle credenziali.

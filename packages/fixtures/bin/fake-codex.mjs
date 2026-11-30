@@ -2,8 +2,9 @@
 // A stand-in for `codex app-server`, for tests only: the CI never calls the real service.
 //
 // It speaks the JSON-RPC of the real server over stdio (one JSON object per line, no `jsonrpc`
-// field, as checked against codex-cli 0.171.0-alpha.13.2) and plays a scripted turn for every
-// `turn/start`. Markers in the prompt choose the script:
+// field, as checked against codex-cli 0.171.0-alpha.13.2), serves sanitized app-server control
+// responses from ../sanitized, and plays a scripted turn for every `turn/start`. Markers in the
+// prompt choose the script:
 //
 //   (none)       a command that reads `notes.txt`, a patch that edits `src/app.ts`, an answer
 //   [approve]    the command asks for approval first (decline → the command is declined)
@@ -22,7 +23,7 @@
 //   FAKE_CODEX_ACCOUNT_REPLY  empty: `account/read` answers without an `account` field
 //   FAKE_CODEX_REVIEWER    approvals reviewer reported for the thread, whatever the app asked
 //   FAKE_CODEX_LOG         file to which every request the app sent is appended, one JSON per line
-import { appendFileSync } from 'node:fs';
+import { appendFileSync, readFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
@@ -35,6 +36,21 @@ if (argv[0] !== 'app-server') {
 const version = process.env.FAKE_CODEX_VERSION ?? '0.171.0-alpha.13.2';
 const log = process.env.FAKE_CODEX_LOG;
 const cwd = process.cwd();
+const CONTROL_FIXTURES = {
+  'experimentalFeature/list': 'codex-experimental-features.control.jsonl',
+  'skills/list': 'codex-skills.control.jsonl',
+  'mcpServerStatus/list': 'codex-mcp-servers.control.jsonl',
+};
+const CONTROL_RESULTS = Object.fromEntries(
+  Object.entries(CONTROL_FIXTURES).map(([method, file]) => {
+    const fixture = JSON.parse(
+      readFileSync(new URL(`../sanitized/${file}`, import.meta.url), 'utf8'),
+    );
+    if (fixture.method !== method || !fixture.result || typeof fixture.result !== 'object')
+      throw new Error(`invalid Codex control fixture: ${file}`);
+    return [method, fixture.result];
+  }),
+);
 const MODELS = [
   {
     id: 'gpt-6.2-sol',
@@ -290,6 +306,10 @@ function answer(id, method, params) {
       };
     case 'model/list':
       return { data: MODELS, nextCursor: null };
+    case 'experimentalFeature/list':
+    case 'skills/list':
+    case 'mcpServerStatus/list':
+      return JSON.parse(JSON.stringify(CONTROL_RESULTS[method]));
     case 'config/read':
       return {
         config: { model: 'gpt-6.2-sol', model_reasoning_effort: 'high' },

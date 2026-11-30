@@ -10,11 +10,11 @@ In ordine. Il riferimento tra parentesi è alla fase di `PIANO.md`. Le voci fatt
 
 - ✅ **[Claude] (5f.1)** PR A unita (PR #77, ADR 0017). PR B, sessione Codex nel main: unita (PR #79, ADR 0018).
 - ✅ **[Claude] (5h.1)** Unita su `main` (PR #80, `b4ad79f`).
+- **[Codex] (5h.3)** [PR #85](https://github.com/boomer934/control-center/pull/85) delle tre fixture previste dal punto C6 e del fake Codex. Revisione Claude e CI prima del merge. Restano come collaudo aggiuntivo fixture per hook e plugin installati e simulazione delle notifiche `deprecationNotice` e `skills/changed`.
 - ✅ **[Claude] (5h.2)** Unita in [PR #81](https://github.com/boomer934/control-center/pull/81) (`59db811`), inventario Codex e sonde con metodi di sola lettura.
 - ✅ **[Codex] (5h.4)** Sonda di compatibilità e `compat.json` unite in [PR #82](https://github.com/boomer934/control-center/pull/82). Il comando e il report per la 5h.6 sono descritti in [FASE_5h.md](FASE_5h.md#livello-2--dati-di-compatibilità-e-bot).
 - **[Codex] (5h.7)** Implementata in subentro per crediti Claude esauriti su `codex/5h7-auto-update` (ADR 0020). Rilievi Claude corretti nella PR #83. Restano CI, merge e verifica della consegna tramite GitHub con le prime due release dotate di installer.
 - **[Claude] (5h.6)** Dopo l'integrazione della sonda 5h.4, workflow `compat-watch` con auto-merge limitato a `compat.json` (serve un token dedicato e «Allow auto-merge» nella repo).
-- **[Codex] (5h.3)** Fixture e `fake-codex` in corso in `feat/5h3-codex-fixtures`. Verificare le risposte dell'inventario e completare i test di sonda e sessione (`deprecationNotice`, `skills/changed`).
 - **[Codex] (5h.5)** La 5h.2 è su `main`. Proseguire con la vista «Novità e capacità» (`gpt-6.2-sol` medium, Impeccable).
 - **[Codex] (5f.2)** Con la PR B su `main`: `window.api.codex` (stesse forme di `claude`, `codex:updated`) da collegare alla chat, al pannello agenti, alla Vista Live e al replay, con il selettore e l'avviso anche per Codex; completare `LiveCodexSession` (sottoagenti, piani, ragionamento) e preparare le fixture ripulite. Con la PR A su `main` si può già partire da selettore e avviso per Claude (aggiornamento `config` di `claude:updated`, `claude:configure`, eventi `session.configChanged`). Preparare fixture e test (le azioni rapide 5e+ sono già su `main`, PR #68 e #70) mentre Claude lavora al main. Collegare selettore e avviso nel compositore, pannello agenti, ispettore, normalizzatore, Vista Live e replay quando i contratti sono su `main`.
 - **[Claude + Codex] (5g)** Dopo la 5h e la prima sessione Codex funzionante, dare priorità all'esecuzione simultanea nello stesso repository con worktree separati. Claude prende l'isolamento nel main. Codex prende la Vista Live e la verifica con le due CLI.
@@ -24,9 +24,8 @@ Prima di chiudere la 5g, eseguire i [criteri di accettazione](PIANO.md#criteri-d
 ### Altri passi aperti
 
 1. **[Codex] (F6, dopo la 5g)** Infrastruttura: pannelli Docker (sola lettura di default), porte locali e GPU/Ollama, con stati vuoti corretti quando Docker, GPU o Ollama mancano; test di integrazione con servizi simulati. Parte dall'inventario in sola lettura della 5d (ADR 0014). Comprende i log dei container Docker nello stesso scanner del terminale (`createTerminalErrorScanner`, origine `docker`) e i dev server rilevati dalle porte oltre che dai banner. Revisione: Claude `/code-review high` su socket Docker e processi. Prima: riallineare il worktree `control-center-codex` a `main`.
-2. **[Claude]** Riprendere `feat/revisione-frontend` (orchestratore, icone dei file, dock della sessione): verificare che esista sul computer dell'utente e aprire la PR.
 
-3. **[Claude] (revisione frontend)** Revisione del frontend (ADR 0019): commit e PR da `feat/revisione-frontend`, baseline visive di mappa e componenti dall'artifact della CI, verifica del budget dei 60 fps sul runner.
+2. ✅ **[Claude] (revisione frontend)** Revisione del frontend (ADR 0019) unita con la [PR #86](https://github.com/boomer934/control-center/pull/86).
 
 ## Dopo
 

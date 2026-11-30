@@ -1,5 +1,6 @@
 # Stato attuale
 
+_Ultimo aggiornamento 2026-11-30 (5h.1 unita su `main` con la PR #80, `b4ad79f`; 5h.2 unita con la PR #81). Fase 5 (5a–5e+) chiusa: tutte le sotto-fasi su `main`, sintesi in `STORIA.md`. La specifica documentale della 5f è su `main` (PR #67, `c33838b`). La repo GitHub è pubblica dal 2026-11-27. Seguono 5f.2 (Codex) e 5h (Claude), poi 5g e la Fase 6._
 _Ultimo aggiornamento 2026-11-30. La 5h.2 è su `main` (PR #81) e la 5h.4 pure (PR #82). La 5h.7 è nella PR #83 su `codex/5h7-auto-update`, con i rilievi Claude corretti. La 5f.2 è in PR #78. La Fase 5 (5a–5e+) è chiusa, con sintesi in `STORIA.md`. La repo GitHub è pubblica dal 2026-11-27._
 
 ## Fase
@@ -17,6 +18,7 @@ _Ultimo aggiornamento 2026-11-30. La 5h.2 è su `main` (PR #81) e la 5h.4 pure (
 - **5f, specifica modello ed effort:** piano, corsie, prossimi passi e storia aggiornati; unita su `main` con la PR #67 (`c33838b`), CI verde. Prima dell'implementazione: contratto/processo in 5f.1 Claude, UI e replay in 5f.2 Codex.
 - **5f.1, PR A (contratto e Claude):** unita su `main` (PR #77, ADR 0017).
 - **5f.1, PR B (sessione Codex nel main):** unita su `main` (PR #79, `c9c38b9`, ADR 0018). Il commit del piano 5h (`e32f4e6`) era rimasto fuori dallo squash: riportato su `feat/capabilities-contract`.
+- **5h, capacità e aggiornamento automatico:** piano approvato in `FASE_5h.md`. 5h.1 (catalogo Claude e contratto `capabilities:*`) unita (PR #80, `b4ad79f`). 5h.2 (inventario Codex, metodi ammessi, sonda senza chat, riga `init` di Claude) unita con la PR #81.
 - **5h, capacità e aggiornamento automatico:** piano in `FASE_5h.md`. 5h.1 (catalogo Claude e contratto `capabilities:*`) unita (PR #80, `b4ad79f`). 5h.2 (inventario Codex, metodi ammessi, sonda senza chat, riga `init` di Claude) unita (PR #81, `59db811`). Per la 5h.7, installer NSIS x64, feed stabile e preferenza in Settings (ADR 0020).
 
 **Fase 4 — Prima versione usabile**: ✅ completata il 2026-11-18 (PR #35, #40, #42, #44, #47). Sintesi in `STORIA.md`, voce "Chiusura Fase 4"; il brief `FASE_4.md` è archiviato lì. Sotto-fasi: 4.0 (canale push, da `CORSIE.md`), 4.1 (bridge e sessione), 4.2 (workspace e terminale) e 4.3 (chat e permessi).
@@ -38,7 +40,7 @@ _Ultimo aggiornamento 2026-11-30. La 5h.2 è su `main` (PR #81) e la 5h.4 pure (
 
 ## Branch
 
-Claude è su `feat/codex-capabilities` nel worktree principale, pulito, con la 5h.2 già unita. Il branch locale `feat/revisione-frontend` (`13589c8`) resta da riallineare. Codex ha isolato la 5h.7 in `control-center-5h7` su `codex/5h7-auto-update`, partendo da `59db811`. La 5h.3 ha modifiche locali in `control-center-codex` su `feat/5h3-codex-fixtures`. La 5h.4 è in `control-center-5h4` su `feat/5h4-compat-probe` (PR #82).
+Claude: `feat/codex-capabilities` (5h.2) unito con la PR #81; `feat/capabilities-contract` è unito e si può cancellare. Worktree `..\control-center-5f1` e branch locali `feat/codex-session-main`/`feat/codex-session-contract` rimossi; resta da rimuovere `fix/hooks-bridge-hardening` (PR #76 unita). Inoltre `feat/revisione-frontend` (orchestratore, icone dei file, dock della sessione), non ancora in PR e non presente sul remoto: esiste in locale (un commit, `13589c8`, su una base vecchia di `main`), va ribasato. La chiusura della Fase 5 è sul branch della sessione cloud `claude/funny-archimedes-8ecsji`. Codex: `control-center-codex` è sul branch `feat/5h3-codex-fixtures`; `feat/5f2-model-effort-ui` resta locale.
 
 ## Punto di ripresa
 
@@ -110,12 +112,13 @@ Dal 2026-11-17 il lavoro va su due corsie parallele, Claude e Codex (ripartizion
 
 ### Corsia Codex
 
+- **5h.3 (2026-11-30):** tre risposte ripulite del Codex App Server (`experimentalFeature/list`, `skills/list`, `mcpServerStatus/list`) servite da `fake-codex` sul branch `feat/5h3-codex-fixtures`. Fixture MCP catturata con home isolata e nessun server configurato. Restano revisione Claude e merge.
+- **Prossima priorità:** 5h.5 in un worktree dedicato, dopo la PR della 5h.3 e con la 5h.2 già su `main`. La 5h.4 (PR #82), la 5h.7 (PR #83) e la revisione frontend (PR #86) sono su `main`. Poi 5g e Fase 6.
 - **5h.7 (2026-11-30):** corretti i rilievi Claude sulla PR #83. L’installer NSIS attende la chiusura delle sessioni e il salvataggio della cronologia prima del riavvio esplicito. Il workflow verifica tag e commit, e riprende una bozza con l’input `tag`. ADR 0020. Restano la CI sull’ultimo commit, il merge e il primo aggiornamento da GitHub Releases.
 
 - **Fatto (2026-11-27, 5h.4):** `feat/5h4-compat-probe` parte da `main` con la 5h.1 unita. `compat.json` è la fonte delle versioni verificate e dei fallback Claude nell'app. `scripts/compat/probe.mjs` verifica le CLI npm senza login e produce un report JSON per il bot.
 - **Verifica 5h.4:** sonde reali compatibili su Windows (Claude Code 2.1.322 e 2.1.326, Codex 0.171.0-alpha.13.2). `pnpm verify` con 585 test passati e 4 saltati. Build Electron e 27 test E2E mirati su Claude, Codex e sicurezza passati.
 - **Punto di ripresa 5h.4 (2026-11-30):** PR #82 ribasata dopo la #81 e rilievi Claude corretti. Verificate le CLI npm senza login e la terminazione dell’albero di processi su Windows. Unita su `main` con la PR #82 (2026-11-30). Il workflow resta nella 5h.6.
-- **Prossima priorità:** 5f, Codex in Vernier, poi 5g, uso simultaneo con Claude Code prima della Fase 6. La 5e+ è unita su `main` (PR #68 e #70, ADR 0016). La corsia Codex prepara fixture e verifiche e collega UI e normalizzatore dopo la consegna dei contratti su `main`. Il [collaudo 5g](PIANO.md#criteri-di-accettazione-per-le-sessioni-simultanee) richiede una prova parallela reale su Windows e una revisione Impeccable in Electron.
 - **Dopo la 5g (Fase 6):** pannelli Docker (sola lettura di default), porte locali e GPU/Ollama con stati vuoti corretti, a partire dall'inventario della 5d (ADR 0014). Goal in `PIANO.md`, modello ed effort in `CORSIE.md`. Prima riallineare il worktree a `main`.
 - **Fatto (2026-11-17):** la 4.3 aggiunge chat in streaming nel dock Session, Markdown e codice, strumenti richiudibili, permessi via stdin, Stop, riapertura e ripresa dalla cronologia JSONL per workspace. La Vista Live mostra la timeline essenziale.
 - **Verificato in locale:** `pnpm verify` verde (326 test passati, smoke test con CLI reale saltato) e 53 E2E Electron funzionali verdi, inclusi i due casi con il finto `claude`. Gli snapshot preesistenti dei componenti sono esclusi da questa esecuzione locale.

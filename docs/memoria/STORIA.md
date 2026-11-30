@@ -1,5 +1,11 @@
 # Storia del progetto
 
+## 2026-11-30 — Fine sessione: Job Object chiuso
+
+- **Fatto.** Su `main`: PR #98 (Job Object, `5dfec3f`), #99 (memoria) e #100 (correzioni delle revisioni a posteriori, `d415b41`). Il dettaglio delle revisioni è nelle voci sotto. Prompt di ripresa della 5g.2 preparato per Codex.
+- **Decisioni.** La #98, unita prima della revisione finale di Codex, è stata tenuta (scelta dell'utente) e rivista a posteriori su `main`. Rischio residuo dell'adozione (orologio portato indietro con PID riciclato, entro 10 s) accettato e documentato: eliminarlo richiede di creare il figlio nel job, impossibile con `child_process`.
+- **Problemi.** Un E2E di Claude ("checkpoint warning") è fallito una volta, poi verde in 5 esecuzioni. Codex non riesce a cancellare le sue cartelle temporanee di revisione (policy della sandbox): le ha rimosse Claude su richiesta dell'utente. Verifica finale: `pnpm verify` 689 test su 3 esecuzioni, E2E 29 verdi, CLI reali verdi.
+
 ## 2026-11-30 — Revisione di Codex a posteriori sul Job Object
 
 - **Fatto.** La #98 era stata unita prima della revisione finale di Codex; l'utente l'ha tenuta e Codex ha rivisto `5dfec3f`: "serve una correzione". [P2] Un discendente che eredita stdout del server Codex teneva aperte le pipe: `close` non arrivava e la pulizia non partiva. Ora il job termina su `exit` (promessa condivisa con `close()`) e le pipe rimaste si chiudono dopo 1 s. [P3] Adozione: ora di creazione anche non successiva allo snapshot (PID riciclato tra snapshot e `OpenProcess`); i limiti rimasti sono nell'ADR. [P3] Una seconda `close()` di Claude dopo `closed` aspettava meno della prima.

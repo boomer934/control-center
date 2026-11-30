@@ -20,8 +20,10 @@
 //
 // A run whose first input line is the `initialize` control request (the app's catalog probe)
 // answers it and waits for the end of the input, without a fixture and without a turn.
+// In permissions mode, [worktree-write] requests a real write to the test file src/index.ts.
 import { spawn } from 'node:child_process';
-import { appendFileSync, readFileSync } from 'node:fs';
+import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 
 const RECORDED_CWD = 'C:\\fixtures\\workspace';
@@ -146,6 +148,49 @@ async function permissionTurn(lines, message, resume) {
       delta: { type: 'text_delta', text: 'Waiting for approval. ' },
     },
   });
+
+  if (prompt?.includes('[worktree-write]')) {
+    const input = {
+      file_path: join(process.cwd(), 'src', 'index.ts'),
+      content: 'export const writer = "Claude";\n',
+    };
+    const id = 'worktree-write';
+    const request_id = 'request-0';
+    assistant([{ type: 'tool_use', name: 'Write', id, input }]);
+    emit({
+      type: 'control_request',
+      request_id,
+      request: { subtype: 'can_use_tool', tool_name: 'Write', input, tool_use_id: id },
+    });
+    const line = await lines.next();
+    const received = line.done ? null : JSON.parse(line.value);
+    const decision = received?.response?.response;
+    if (
+      received?.type !== 'control_response' ||
+      received.response?.subtype !== 'success' ||
+      received.response?.request_id !== request_id ||
+      !['allow', 'deny'].includes(decision?.behavior) ||
+      (decision.behavior === 'allow' &&
+        (decision.updatedInput?.file_path !== input.file_path ||
+          decision.updatedInput?.content !== input.content))
+    ) {
+      throw new Error('Unexpected worktree write decision');
+    }
+    const approved = decision.behavior === 'allow';
+    if (approved) writeFileSync(input.file_path, input.content);
+    emit({
+      type: 'user',
+      session_id,
+      message: {
+        content: [
+          { type: 'tool_result', tool_use_id: id, content: decision.behavior, is_error: !approved },
+        ],
+      },
+    });
+    assistant([{ type: 'text', text: approved ? 'Claude wrote src/index.ts.' : 'Write denied.' }]);
+    emit({ type: 'result', subtype: 'success', is_error: false, session_id });
+    return;
+  }
 
   const requests =
     prompt === 'Continue the saved chat'

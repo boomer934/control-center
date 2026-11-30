@@ -59,6 +59,30 @@ test.beforeEach(async ({ chatMode }) => {
 
 test.describe('chat dock', () => {
   test.use({ chatMode: 'permissions' });
+
+  test('writes the fixture file only after approving the Claude request', async () => {
+    const source = join(fixture, 'Project', 'src');
+    const file = join(source, 'index.ts');
+    const initial = 'export const writer = "initial";\n';
+    await mkdir(source);
+    await writeFile(file, initial);
+
+    const dock = page.getByRole('complementary', { name: 'Session' });
+    await dock
+      .getByRole('textbox', { name: 'Message Claude' })
+      .fill('[worktree-write] Test Claude');
+    await dock.getByRole('button', { name: 'Send', exact: true }).click();
+    const request = dock.getByRole('region', { name: 'Allow Write?' });
+    await expect(request.getByLabel('Tool arguments')).toContainText('index.ts');
+    expect(await readFile(file, 'utf8')).toBe(initial);
+
+    await request.getByRole('button', { name: 'Approve', exact: true }).click();
+    const timeline = page.getByRole('region', { name: 'Session timeline' });
+    await expect(timeline.getByRole('button', { name: 'Write · src/index.ts' })).toBeVisible();
+    await expect(timeline).toContainText('Turn completed');
+    expect(await readFile(file, 'utf8')).toBe('export const writer = "Claude";\n');
+  });
+
   test('streams the chat, answers permissions, and resumes the saved conversation', async () => {
     const dock = page.getByRole('complementary', { name: 'Session' });
     const prompt = dock.getByRole('textbox', { name: 'Message Claude' });

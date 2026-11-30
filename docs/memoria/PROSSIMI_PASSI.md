@@ -19,7 +19,7 @@ In ordine. Il riferimento tra parentesi è alla fase di `PIANO.md`. Le voci fatt
 - ✅ **[Codex] (5h.5)** Vista «Novità e capacità» unita con la [PR #87](https://github.com/boomer934/control-center/pull/87).
 - ✅ **[Codex] (5f.2)** Unita con la [PR #78](https://github.com/boomer934/control-center/pull/78) (`43d5e72`): chat Codex, scelta di modello ed effort per entrambi i provider, avviso al cambio modello, eventi in Vista Live e replay.
 - **[Claude] (5g.1)** Prossimo task: isolamento nel main delle sessioni simultanee (sessioni per worktree, permessi e interruzioni isolati). Opus 5.5 high, revisione incrociata di Codex prima del merge. Il contratto di isolamento va su `main` prima del collegamento UI della 5g.2.
-- **[Codex] (5g.2)** Dopo il contratto della 5g.1: Vista Live con corsie per sessione, ripresa dalla cronologia, verifica con le due CLI. Prima riallineare il worktree `control-center-codex` (oggi su `codex/5f2-integration`, già unito).
+- **[Codex] (5g.2, in corso)** Fixture e prove di scrittura nel branch `feat/5g2-live-sessions`. Dopo il contratto 5g.1 su `main`, ribasare, collegare chat simultanee, corsie della Vista Live e ripresa dalla cronologia, poi eseguire l’E2E concorrente e il collaudo Windows con le due CLI reali.
 
 Prima di chiudere la 5g, eseguire i [criteri di accettazione](PIANO.md#criteri-di-accettazione-per-le-sessioni-simultanee) su Windows. Includere due richieste pendenti, un arresto con l'altra sessione attiva, lo stesso percorso relativo in due worktree e la revisione UI in Electron.
 

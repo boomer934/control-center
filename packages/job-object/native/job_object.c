@@ -24,6 +24,12 @@
 /** How deep and how many descendants assign() adopts: the window it covers is a few milliseconds. */
 #define ADOPT_MAX_DEPTH 8
 #define ADOPT_MAX_PROCESSES 256
+/**
+ * A descendant adopted by assign() was created between the child's spawn and its assignment, a
+ * few milliseconds: one created more than this after the child (100 ns units, 10 s) is not taken.
+ * It bounds the harm of a stale parent PID when the clock was set back (see adopt_descendants).
+ */
+#define ADOPT_WINDOW (10ULL * 10000000ULL)
 
 // Tags the externals this module hands out, so a foreign external is never read as a job.
 static const napi_type_tag JOB_TAG = {0x6a6f622d6f626a65ULL, 0x63742d636f6e7472ULL};
@@ -160,15 +166,19 @@ typedef struct {
  * A listed PID may be reused by another process before it is opened. So the children are listed,
  * opened, and listed again while their handles are held (a held handle keeps its PID from naming
  * any other process): only a process the second listing still gives `parent` as its parent is
- * taken. It must also be created no earlier than `parent`, against a stale parent PID.
+ * taken. It must also be created no earlier than `parent`, against a stale parent PID, and no
+ * later than `latest` (the child's creation plus ADOPT_WINDOW). Creation times are wall-clock: if
+ * the clock was set back before the child started, an old process whose parent died and left the
+ * child's PID free could still pass, but only if its time also falls in that short window. Only
+ * creating the child inside the job would remove this, see below.
  *
  * Best effort: a process that cannot be opened, timed or assigned is skipped with its branch, as
  * is a grandchild whose own parent already exited (nothing links it to the child any more): those
  * are not in the job, as before this function. Only creating the child inside the job would cover
  * them, and child_process cannot pass PROC_THREAD_ATTRIBUTE_JOB_LIST.
  */
-static uint32_t adopt_descendants(HANDLE job, DWORD parent, ULONGLONG parent_created, int depth,
-                                  uint32_t *budget) {
+static uint32_t adopt_descendants(HANDLE job, DWORD parent, ULONGLONG parent_created,
+                                  ULONGLONG latest, int depth, uint32_t *budget) {
   if (depth >= ADOPT_MAX_DEPTH || *budget == 0 || parent_created == 0) return 0;
   size_t max = *budget;
   Candidate *children = (Candidate *)calloc(max, sizeof(Candidate));
@@ -223,14 +233,14 @@ static uint32_t adopt_descendants(HANDLE job, DWORD parent, ULONGLONG parent_cre
       // older than its recorded parent: a stale parent PID, not a child of this one. Equal times
       // are kept: the clock may give a child the same time as its parent, and a stale PID would
       // need its old owner to exit and the PID to be reused within that same instant.
-      if (created != 0 && created >= parent_created) {
+      if (created != 0 && created >= parent_created && created <= latest) {
         (*budget)--;
         BOOL in_job = FALSE;
         if (IsProcessInJob(process, job, &in_job) && !in_job &&
             AssignProcessToJobObject(job, process)) {
           adopted++;
         }
-        adopted += adopt_descendants(job, children[i].pid, created, depth + 1, budget);
+        adopted += adopt_descendants(job, children[i].pid, created, latest, depth + 1, budget);
       }
     }
     CloseHandle(process);
@@ -263,7 +273,8 @@ static napi_value assign(napi_env env, napi_callback_info info) {
   if (!assigned) return throw_win32(env, "AssignProcessToJobObject", error);
   // from now on the process's new children are in the job by inheritance; these are the earlier ones
   uint32_t budget = ADOPT_MAX_PROCESSES;
-  uint32_t adopted = adopt_descendants(job->handle, (DWORD)pid, created, 0, &budget);
+  uint32_t adopted =
+      adopt_descendants(job->handle, (DWORD)pid, created, created + ADOPT_WINDOW, 0, &budget);
   napi_value result;
   napi_create_uint32(env, adopted, &result);
   return result;

@@ -23,7 +23,9 @@ export function closePipesAfterExit(child: ChildProcess, options: ClosePipesOpti
     clearTimeout(timer);
   });
   child.once('exit', () => {
-    void (options.first?.() ?? Promise.resolve())
+    // inside the chain: a `first` that throws before returning its promise is a failure too
+    void Promise.resolve()
+      .then(() => options.first?.())
       .catch(() => {})
       .then(() => {
         if (closed) return;

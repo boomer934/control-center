@@ -6,6 +6,7 @@
 - **Verifiche.** `pnpm verify` verde (656 test, 5 saltati, 0 errori di lint). E2E `claude.spec`, `codex.spec` e `security.spec` verdi (29, 1 saltato). Il test di streaming Claude ora controlla anche il worktree. Non eseguiti: suite E2E completa e prova con le due CLI reali in parallelo.
 - **Decisioni.** Su scelta dell'utente niente riserva esclusiva del worktree: più sessioni sullo stesso worktree, un turno alla volta. Il criterio "Radice di lavoro" di `PIANO.md` è aggiornato. Su approvazione dell'utente, i controlli passano dal workspace attivo alla radice della sessione.
 - **Problemi.** Il fix del renderer `71a0654` era già su `main` (squash della PR #95): nessuna PR a parte.
+- **Revisione Codex (PR #96).** Due rilievi corretti. [P1] Il lock del pannello Git era sulla radice del workspace e il turno non lo guardava: ora pannello e checkpoint usano la chiave del worktree, e `send` aspetta anche una scrittura del pannello (`gitService.isLocked`). [P2] Il worktree si rilegge prima di ogni turno; se la chiave è cambiata il turno è rifiutato e la sessione va riaperta. Tre test nuovi, `pnpm verify` verde (659 test).
 
 ## 2026-11-30 — 5f.2 unita, si apre la 5g
 

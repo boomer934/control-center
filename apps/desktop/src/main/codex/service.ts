@@ -1,7 +1,6 @@
 // The Codex sessions of the app's windows, behind the `codex:*` IPC methods (phase 5f.1): the
 // shared agent service with Codex's program, catalog and session.
 import type { ErrorInput } from '@control-center/app-log';
-import type { GitCheckpoint } from '@control-center/ipc-contract';
 import { MAX_CODEX_SESSIONS, type CodexStartResult } from '@control-center/ipc-contract/codex';
 import { createAgentService, type AgentServiceDeps } from '../agents/service';
 import type { Program } from '../claude/cli';
@@ -19,12 +18,7 @@ export interface CodexServiceDeps {
   /** A session heard that Codex's skills changed (phase 5h.2). */
   onCapabilitiesChanged?: () => void;
   open?: typeof openCodexSession;
-  prepareTurn?: (
-    root: string,
-    workspaceId: string,
-    active: () => boolean,
-    create: boolean,
-  ) => Promise<GitCheckpoint | null>;
+  prepareTurn?: AgentServiceDeps<Program>['prepareTurn'];
   worktree?: AgentServiceDeps<Program>['worktree'];
   verifyRoot?: AgentServiceDeps<Program>['verifyRoot'];
 }

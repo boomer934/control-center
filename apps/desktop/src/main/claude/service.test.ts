@@ -104,7 +104,7 @@ describe('Claude service', () => {
     await expect(sending).resolves.toBe('started');
     expect(updates).toContainEqual({ kind: 'checkpoint', checkpoint, id: ID });
     await expect(service.send(1, ID, 'second')).resolves.toBe('started');
-    expect(prepare).toHaveBeenLastCalledWith('C:\\ws', WS, expect.any(Function), false);
+    expect(prepare).toHaveBeenLastCalledWith('C:\\ws', WS, expect.any(Function), false, 'c:\\ws');
     await service.closeAll();
   });
 
@@ -141,7 +141,7 @@ describe('Claude service', () => {
           : [],
       );
       expect(await service.send(1, ID, 'second')).toBe('started');
-      expect(prepare).toHaveBeenLastCalledWith('C:\\ws', WS, expect.any(Function), false);
+      expect(prepare).toHaveBeenLastCalledWith('C:\\ws', WS, expect.any(Function), false, 'c:\\ws');
       await service.closeAll();
       const [saved] = await service.listHistory(WS);
       expect((await service.readHistory(WS, saved!.id))?.records).toEqual([

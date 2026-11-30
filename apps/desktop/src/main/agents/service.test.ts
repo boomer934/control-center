@@ -38,6 +38,7 @@ function service(
   provider: AgentProvider,
   roots: Map<string, boolean>,
   verifyRoot = async (root: string) => roots.get(root) ?? true,
+  worktree = async (root: string) => WORKTREES[root]!,
 ) {
   const dataDir = mkdtempSync(join(tmpdir(), `cc-agents-${provider}-`));
   dirs.push(dataDir);
@@ -55,7 +56,7 @@ function service(
       current: { model: null, effort: null },
     }),
     prepareTurn: async () => null,
-    worktree: async (root) => WORKTREES[root]!,
+    worktree,
     verifyRoot,
     open: async () => {
       const session: FakeSession = {
@@ -177,6 +178,32 @@ describe('simultaneous sessions (5g.1)', () => {
     release(true);
     expect(await sending).toBe('closed');
     expect(claude.sessions[0]!.send).not.toHaveBeenCalled();
+  });
+
+  it('waits for a Git panel write on the repository root when the session is in a subfolder', async () => {
+    const claude = service('claude', new Map());
+    const SUB = `${MAIN}\\src`;
+    await claude.agents.start(1, { id: CLAUDE_ID, workspaceId: WS_MAIN }, SUB, claude.publish);
+    // the panel locks the key of the worktree root, as `createGitService` does
+    const panel = new Set([worktreeKey(MAIN)]);
+    const send = () => claude.agents.send(1, CLAUDE_ID, 'edit', (key) => panel.has(key));
+    expect(await send()).toBe('busy');
+    expect(claude.sessions[0]!.send).not.toHaveBeenCalled();
+    panel.clear();
+    expect(await send()).toBe('started');
+    await claude.agents.closeAll();
+  });
+
+  it('asks to reopen a session whose worktree changed since it opened', async () => {
+    const SUB = `${MAIN}\\src`;
+    // opened before Git existed in the parent folder: the subfolder was its own worktree
+    let current: Worktree = { key: worktreeKey(SUB), name: 'src', branch: null };
+    const claude = service('claude', new Map(), undefined, async () => current);
+    await claude.agents.start(1, { id: CLAUDE_ID, workspaceId: WS_MAIN }, SUB, claude.publish);
+    current = WORKTREES[SUB]!;
+    expect(await claude.agents.send(1, CLAUDE_ID, 'edit')).toBe('workspace-unavailable');
+    expect(claude.sessions[0]!.send).not.toHaveBeenCalled();
+    await claude.agents.closeAll();
   });
 
   it('tells the chat and the history which worktree and branch each session uses', async () => {

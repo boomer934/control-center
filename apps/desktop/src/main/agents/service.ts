@@ -104,13 +104,18 @@ export interface AgentServiceDeps<P> {
   /** Runs before the first session opens (Claude: folders left by a crash). */
   beforeFirstStart?: Promise<void>;
   env?: NodeJS.ProcessEnv;
+  /**
+   * The checkpoint before a turn. `worktreeKey` is the session's worktree, checked just before:
+   * the Git panel and the checkpoints share one lock per worktree (5g.1).
+   */
   prepareTurn?: (
     root: string,
     workspaceId: string,
     active: () => boolean,
     create: boolean,
+    worktreeKey: string,
   ) => Promise<GitCheckpoint | null>;
-  /** The worktree holding a session's root, read at every start. Default: Git. */
+  /** The worktree holding a session's root, read at every start and turn. Default: Git. */
   worktree?: (root: string) => Promise<Worktree>;
   /**
    * Whether a session's root still resolves to the same canonical folder: checked before every
@@ -337,7 +342,13 @@ export function createAgentService<P>(deps: AgentServiceDeps<P>) {
       };
       const before = usable();
       if (typeof before === 'string') return before;
-      if (!(await verifyRoot(before.root).catch(() => false)))
+      // The worktree is read again: Git initialized in a parent folder (or a removed repository)
+      // moves the session to another lock key, and the session must be opened again (5g.1).
+      const [rooted, current] = await Promise.all([
+        verifyRoot(before.root).catch(() => false),
+        readWorktree(before.root).catch(() => undefined),
+      ]);
+      if (!rooted || current?.key !== before.worktree.key)
         return owned(owner, id) ? 'workspace-unavailable' : 'closed';
       // Checked again after the wait: another send, a close or a turn may have come in between.
       const entry = usable();
@@ -356,6 +367,7 @@ export function createAgentService<P>(deps: AgentServiceDeps<P>) {
             entry.workspaceId,
             active,
             !entry.firstTurnStarted,
+            entry.worktree.key,
           );
         } catch (error) {
           if (entry.closed) return 'closed';

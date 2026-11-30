@@ -227,10 +227,11 @@ export function registerIpc(
     workspaceId: string,
     active: () => boolean,
     create: boolean,
+    key: string,
   ) => {
     const current = await resolveWorkspaceRoot(root).catch(() => null);
     if (root !== current) failGit('workspace-unavailable');
-    return gitService.checkpoint(root, workspaceId, active, create);
+    return gitService.checkpoint(root, workspaceId, active, create, key);
   };
   const claudeSessions = createClaudeService({
     dataDir: app.getPath('userData'),
@@ -273,6 +274,11 @@ export function registerIpc(
   /** A turn of either provider, or a checkpoint being taken, keeps the worktree busy (5g.1). */
   const agentsBusy = (key: string) =>
     claudeSessions.isWorktreeBusy(key) || codexSessions.isWorktreeBusy(key);
+  /** What a turn waits for besides its own provider: the other one and the Git panel's writes. */
+  const busyForClaude = (key: string) =>
+    codexSessions.isWorktreeBusy(key) || gitService.isLocked(key);
+  const busyForCodex = (key: string) =>
+    claudeSessions.isWorktreeBusy(key) || gitService.isLocked(key);
   const owners = new Map<number, { emit: Emit; controller: AbortController; close(): void }>();
   let workspaceService: ReturnType<typeof createWorkspaceService> | undefined;
   let choosingFolder = false;
@@ -438,8 +444,7 @@ export function registerIpc(
         owner.emit(contract.claude.updated, update),
       );
     },
-    send: ({ id, text }, { senderId }) =>
-      claudeSessions.send(senderId, id, text, codexSessions.isWorktreeBusy),
+    send: ({ id, text }, { senderId }) => claudeSessions.send(senderId, id, text, busyForClaude),
     respond: (request, { senderId }) => claudeSessions.respond(senderId, request),
     configure: (request, { senderId }) => claudeSessions.configure(senderId, request),
     listHistory: async ({ workspaceId }, { senderId }) => {
@@ -470,8 +475,7 @@ export function registerIpc(
         owner.emit(contract.codex.updated, update),
       );
     },
-    send: ({ id, text }, { senderId }) =>
-      codexSessions.send(senderId, id, text, claudeSessions.isWorktreeBusy),
+    send: ({ id, text }, { senderId }) => codexSessions.send(senderId, id, text, busyForCodex),
     respond: (request, { senderId }) => codexSessions.respond(senderId, request),
     configure: (request, { senderId }) => codexSessions.configure(senderId, request),
     listHistory: async ({ workspaceId }, { senderId }) => {

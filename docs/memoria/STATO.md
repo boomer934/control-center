@@ -1,6 +1,6 @@
 # Stato attuale
 
-_Ultimo aggiornamento 2026-11-30. Su `main`: 5h.1 (PR #80), 5h.2 (PR #81), 5h.4 (PR #82), 5h.7 (PR #83), 5h.6 (PR #84), 5h.3 (PR #85), la revisione frontend (PR #86) e la 5h.5 (PR #87). La 5f.2 è nella PR #78; poi 5g e Fase 6. Fase 5 (5a–5e+) chiusa, sintesi in `STORIA.md`. La repo GitHub è pubblica dal 2026-11-27._
+_Ultimo aggiornamento 2026-11-30. Su `main`: 5h.1 (PR #80), 5h.2 (PR #81), 5h.4 (PR #82), 5h.7 (PR #83), 5h.6 (PR #84 e #89, collaudata con la PR automatica #91), 5h.3 (PR #85), la revisione frontend (PR #86) e la 5h.5 (PR #87). La 5f.2 è nella PR #78; poi 5g e Fase 6. Fase 5 (5a–5e+) chiusa, sintesi in `STORIA.md`. La repo GitHub è pubblica dal 2026-11-27._
 
 ## Fase
 
@@ -40,9 +40,9 @@ _Ultimo aggiornamento 2026-11-30. Su `main`: 5h.1 (PR #80), 5h.2 (PR #81), 5h.4 
 
 ## Branch
 
-Claude: `fix/pty-env-filter` (PR #88), creato da `main` (`45d0da2`) e lavorato nel worktree temporaneo `control-center-pty`; `feat/compat-watch`, `feat/revisione-frontend`, `feat/codex-capabilities` e `feat/capabilities-contract` sono uniti e si possono cancellare; resta da rimuovere `fix/hooks-bridge-hardening` (PR #76 unita). La chiusura della Fase 5 è sul branch della sessione cloud `claude/funny-archimedes-8ecsji`.
+Claude: `docs/collaudo-5h6` nella cartella principale (solo memoria). `fix/pty-env-filter` (PR #88, `b64ad39`) e `fix/compat-probe-install` (PR #89, `54d1e3e`) sono uniti; anche `feat/compat-watch`, `feat/revisione-frontend`, `feat/codex-capabilities` e `feat/capabilities-contract` sono uniti e si possono cancellare; resta da rimuovere `fix/hooks-bridge-hardening` (PR #76 unita). La chiusura della Fase 5 è sul branch della sessione cloud `claude/funny-archimedes-8ecsji`.
 
-Codex: worktree `control-center-5h5`, branch `feat/5h5-capabilities-view` ([PR #87](https://github.com/boomer934/control-center/pull/87)). I worktree 5h.3, 5h.4 e 5h.7 contengono branch già uniti tramite le PR #85, #82 e #83. Anche `feat/compat-watch` e `feat/revisione-frontend` sono su `main` (PR #84 e #86). Prima della Fase 6, riallineare il worktree `control-center-codex`.
+Codex: `codex/5f2-integration` in `control-center-codex` per la [PR #78](https://github.com/boomer934/control-center/pull/78), riallineata a `main` (`12bcae7`). I worktree 5h.3, 5h.4, 5h.5 e 5h.7 contengono branch già uniti tramite le PR #85, #82, #87 e #83. Anche `feat/compat-watch` e `feat/revisione-frontend` sono su `main` (PR #84 e #86).
 
 ## Punto di ripresa
 
@@ -103,7 +103,10 @@ Dal 2026-11-17 il lavoro va su due corsie parallele, Claude e Codex (ripartizion
 - **5h.6 fatta (2026-11-30, `feat/compat-watch`):** `.github/workflows/compat-watch.yml` (cron giornaliero e `workflow_dispatch`, job `plan`/`probe`/`publish`, azioni fissate a SHA); `scripts/compat/watch.mjs` con test; guardia dei branch `compat/` nel job obbligatorio "Project memory updated"; scope `compat` in commitlint; `SICUREZZA.md` e `FASE_5h.md` aggiornati. Verificato: `pnpm verify` verde (604 test, 0 errori di lint); prova completa sui dati veri con il `probe.mjs` della #82: Claude Code 2.1.332 compatibile → PR di una riga su `compat.json` (formato identico a prettier); Codex 0.172.0 `changed` → issue. Il workflow non è ancora girato su GitHub.
 - **5h.6 unita (PR #84, `45d0da2`)** e revisione frontend unita (PR #86, `689b21d`, CI verde con test visivi e budget dei 60 fps sul runner).
 - **Fatto (F4.2, ambiente del pty, `fix/pty-env-filter`, 2026-11-30):** `terminal/env.ts` toglie dall'ambiente del terminale le variabili dell'app e del runtime (`ELECTRON_*`, `CHROME_CRASHPAD_PIPE_NAME`, `npm_*`, `CC_E2E_*`/`CC_REAL_*`, `VERNIER_*`); restano quelle dell'utente, token compresi, perché il terminale è la sua shell. Il main non scrive segreti in `process.env`. Verificato: `pnpm verify` verde (640 test, 0 errori di lint), E2E `workspace-terminal.spec` e `security.spec` verdi (23).
-- **Ora (punto di ripresa):** PR di `fix/pty-env-filter`. Per la 5h.6 l'utente deve creare il segreto `COMPAT_BOT_TOKEN` (token fine-grained solo per questa repo, Contents e Pull requests in lettura e scrittura) e attivare "Allow auto-merge"; poi un `workflow_dispatch` di prova.
+- **PR #88 (filtro dell'ambiente del pty) e #89 (job `probe` di Compat watch) unite.**
+- **5h.6 collaudata (2026-11-30):** con il secret `COMPAT_BOT_TOKEN` creato dall'utente, il `workflow_dispatch` 46455803688 su `main` è verde nei tre job. La [PR #91](https://github.com/boomer934/control-center/pull/91) aggiunge solo Claude Code 2.1.332 a `compat.json` e si è unita da sola a CI verde (`4ad0a70`). La [issue #90](https://github.com/boomer934/control-center/issues/90) riporta Codex 0.172.0 `changed`: protocollo invariato, due feature nuove e due cambi di stadio. PR e auto-merge risultano dell'utente `boomer934`, perché il token fine-grained agisce a suo nome.
+- **Issue #90 valutata:** l'app non usa le feature cambiate in Codex 0.172.0. La [PR #93](https://github.com/boomer934/control-center/pull/93) (`fix/compat-codex-0172`) aggiunge 0.172.0 a `compat.json` e rigenera `codex-protocol.json` da una sonda locale di 0.172.0. Metodi e campi sono identici; cambiano solo `version` e `features`. Senza la nuova base, ogni versione successiva ripeterebbe lo stesso `changed`. `pnpm verify` verde; una prima esecuzione ha dato un errore non gestito che non si è ripetuto.
+- **Ora (punto di ripresa):** merge delle PR #92 e #93. Poi la 5g.1, quando la 5f.2 di Codex fa girare una prima sessione Codex.
 - **Fatto (revisione del frontend, ADR 0019, branch `feat/revisione-frontend`, rebase su `main` del 2026-11-30):**
   - orchestratore sopra la mappa con i rami verso i file toccati, nel colore scelto (token `--orch-*`, pulsante "Branches"), e satelliti per i subagenti;
   - icone per tipo di file (`--ft-*`), stati con fondo tinto, cartelle richiudibili una alla volta (intestazioni e nodi `dir`, opzione `collapsed`), "Fold all";
@@ -121,7 +124,7 @@ Dal 2026-11-17 il lavoro va su due corsie parallele, Claude e Codex (ripartizion
 ### Corsia Codex
 
 - **Punto di ripresa (2026-11-30, 5f.2):** [PR #78](https://github.com/boomer934/control-center/pull/78), branch remoto `feat/5f2-model-effort-ui`, integrato nel worktree `control-center-codex` su `codex/5f2-integration`. Il dock Session della PR #86 gestisce chat, Stop, approvazioni e ripresa di Codex. Modello ed effort per turno sono disponibili per entrambi i provider e compaiono nella Vista Live e nel replay. Il cambio di modello avvisa della rilettura del contesto. Piani, riepiloghi del ragionamento, subagenti e ricerche usano gli eventi esistenti.
-- **Verifica locale 5f.2:** `pnpm verify` (646 test passati, 5 saltati), 40 E2E mirati su Windows inclusa la prova con Codex CLI 0.171.0-alpha.13.2. Passata Impeccable in Electron a 960×600 e 1440×900 nei due temi. Restano la CI e il merge della PR #78.
+- **Verifica locale 5f.2 dopo il riallineamento:** `pnpm verify` (646 test passati, 5 saltati) e 43 E2E Electron su Windows, incluse le fixture Claude e Codex e la prova di avvio, Stop e ripresa dalla chat con Codex CLI 0.171.0-alpha.13.2. La verifica Impeccable precedente copre 960×600 e 1440×900 nei due temi. Restano i check GitHub sul branch riallineato e il merge a cura dell'utente.
 - **5h.3 (2026-11-30):** fixture ripulite di `experimentalFeature/list`, `skills/list` e `mcpServerStatus/list` servite da `fake-codex`, unite nella PR #85. La fixture MCP usa una home isolata senza server configurati.
 - **5h.5 (2026-11-30):** vista «Novità e capacità» unita su `main` con la [PR #87](https://github.com/boomer934/control-center/pull/87) dopo revisione Claude e CI Windows.
 - **5h.7 (2026-11-30):** corretti i rilievi Claude sulla PR #83. L’installer NSIS attende la chiusura delle sessioni e il salvataggio della cronologia prima del riavvio esplicito. Il workflow verifica tag e commit, e riprende una bozza con l’input `tag`. ADR 0020. Restano la CI sull’ultimo commit, il merge e il primo aggiornamento da GitHub Releases.

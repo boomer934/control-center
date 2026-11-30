@@ -1,10 +1,22 @@
 # Storia del progetto
 
+## 2026-11-30 — Consegna 5f.2 su main aggiornato
+
+- **Fatto.** Riallineata la [PR #78](https://github.com/boomer934/control-center/pull/78) a `main` (`12bcae7`). `pnpm verify` verde (646 test passati, 5 saltati) e 43 E2E Windows verdi, compresa l'attribuzione delle approvazioni. In Electron la CLI Codex reale 0.171.0-alpha.13.2 avvia il turno, lo interrompe e riprende dalla cronologia mantenendo il contesto.
+- **Decisioni.** Unito `main` nel branch della PR per conservarne la storia. Risolti i conflitti in `PROSSIMI_PASSI.md` e `STORIA.md` mantenendo le registrazioni di entrambe le corsie.
+- **Problemi.** I conflitti bloccavano il merge anche con la CI verde sul commit precedente. Dopo il riallineamento servono i check sul nuovo commit prima del merge a cura dell'utente.
+
 ## 2026-11-30 — Chat Codex e configurazione per turno (5f.2)
 
 - **Fatto.** Integrato il dock ridisegnato della PR #86 nella [PR #78](https://github.com/boomer934/control-center/pull/78). La chat consente selezione del provider, approvazioni, Stop e ripresa dalla cronologia. Vista Live, ispettore e replay mostrano provider e configurazione registrata per turno.
 - **Decisioni.** L’avviso usa l’ultima misura di input disponibile e compare al cambio di modello. Piani e riepiloghi forniti dalla CLI usano `notification`. Le attività dei subagenti usano `agent.spawned` e `agent.finished`. Fixture sintetica per questi eventi e per la ricerca web.
-- **Problemi e verifiche.** Corretto il taglio del pulsante Send e del titolo del dock a 960×600. Impeccable senza rilievi e controllo visivo nei due temi a 960×600 e 1440×900. `pnpm verify` con 646 test passati e 5 saltati. 40 E2E mirati passati su Windows, incluso streaming, Stop e ripresa con Codex CLI 0.171.0-alpha.13.2. Restano CI e merge della PR #78.
+- **Problemi e verifiche.** Corretto il taglio del pulsante Send e del titolo del dock a 960×600. Impeccable senza rilievi e controllo visivo nei due temi a 960×600 e 1440×900. `pnpm verify` con 646 test passati e 5 saltati. 40 E2E mirati passati su Windows, incluso streaming, Stop e ripresa con Codex CLI 0.171.0-alpha.13.2. CI Windows verde su `f001def` prima del successivo riallineamento.
+
+## 2026-11-30 — Collaudo di Compat watch su GitHub (5h.6)
+
+- **Fatto.** Dopo il merge della #89 e la creazione del secret `COMPAT_BOT_TOKEN`, il `workflow_dispatch` 46455803688 su `main` è verde: `plan` 7 s, `probe` 1 min 17 s, `publish` 28 s. La [PR #91](https://github.com/boomer934/control-center/pull/91) cambia una sola riga di `compat.json` (Claude Code 2.1.332). Ha passato tutti i check obbligatori e si è unita da sola con squash (`4ad0a70`). Per Codex 0.172.0 è nata la [issue #90](https://github.com/boomer934/control-center/issues/90), con le etichette `compat` e `corsia:claude`.
+- **Decisioni.** Codex 0.172.0 non si aggiunge in automatico: il report cambia solo nelle feature, non nel protocollo, ma va controllato a mano. Controllo fatto: l'app non usa quelle feature. La PR #93 aggiunge la versione e porta a 0.172.0 la base `codex-protocol.json`, rigenerata dalla sonda: un esito `changed` accettato a mano richiede sempre anche la nuova base.
+- **Problemi.** PR e auto-merge risultano dell'utente, non di un bot, perché il token fine-grained agisce a suo nome. È accettabile per un progetto personale.
 
 ## 2026-11-30 — Correzione del job probe di Compat watch (5h.6)
 

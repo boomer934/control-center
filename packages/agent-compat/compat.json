@@ -9,5 +9,5 @@
     ],
     "fallbackEfforts": ["low", "medium", "high", "xhigh", "max"]
   },
-  "codex": { "tested": ["0.171.0-alpha.13.2"] }
+  "codex": { "tested": ["0.171.0-alpha.13.2", "0.172.0"] }
 }

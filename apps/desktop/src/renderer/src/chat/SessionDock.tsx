@@ -1,5 +1,5 @@
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
-import { memo, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { AgentEvent } from '@control-center/event-schema';
 import {
   MAX_CLAUDE_MESSAGE_CHARS,
@@ -12,9 +12,133 @@ import { Glyph, Icon } from '../ui/icons';
 import { Button, Kbd } from '../ui/primitives';
 import { MessageMarkdown as Text } from '../ui/MessageMarkdown';
 import { Spark } from '../ui/Spark';
-import type { ClaudeChat } from './useClaudeChat';
+import { latestTurn, modelWarning } from './agentConfig';
+import { providerName, type AgentChat, type ChatProvider } from './useAgentChat';
 import './session.css';
 
+const tokenCount = new Intl.NumberFormat('en-US');
+
+function AgentConfiguration({ chat }: { chat: AgentChat }) {
+  const turn = useMemo(
+    () => latestTurn(chat.records, chat.provider),
+    [chat.records, chat.provider],
+  );
+  const modelSelect = useRef<HTMLSelectElement>(null);
+  const focusModel = useRef(false);
+  const { catalog } = chat;
+  useLayoutEffect(() => {
+    if (!catalog || !focusModel.current) return;
+    focusModel.current = false;
+    modelSelect.current?.focus();
+  }, [catalog]);
+  if (!catalog) {
+    return (
+      <Button
+        variant="ghost"
+        disabled={chat.pending}
+        onClick={() => {
+          focusModel.current = true;
+          void chat.prepare();
+        }}
+      >
+        Configure {chat.name}
+      </Button>
+    );
+  }
+
+  const { current, defaults, models } = catalog;
+  const selectedModel = models.find((model) => model.id === (current.model ?? defaults.model));
+  const defaultModel = models.find((model) => model.id === defaults.model)?.label ?? defaults.model;
+  const availableEfforts = selectedModel?.efforts ?? [...new Set(models.flatMap((m) => m.efforts))];
+  const efforts =
+    current.effort && !availableEfforts.includes(current.effort)
+      ? [...availableEfforts, current.effort]
+      : availableEfforts;
+  const warning =
+    !chat.dismissedModelWarning && !chat.muteModelWarnings && modelWarning(turn, catalog);
+  const disabled = chat.status !== 'idle';
+  const dismiss = (mute: boolean) => {
+    modelSelect.current?.focus();
+    chat.dismissModelWarning(mute);
+  };
+
+  return (
+    <>
+      <div className="session-config" role="group" aria-label="Next turn configuration">
+        <label>
+          Model
+          <select
+            ref={modelSelect}
+            value={current.model ?? ''}
+            disabled={disabled}
+            aria-disabled={chat.pending || undefined}
+            onChange={(event) => {
+              if (chat.pending) return;
+              const model = event.target.value || null;
+              const next = models.find((item) => item.id === model);
+              const effort = current.effort;
+              void chat.configure({
+                model,
+                effort: next && effort && !next.efforts.includes(effort) ? null : effort,
+              });
+            }}
+          >
+            <option value="">CLI default{defaultModel && ` (${defaultModel})`}</option>
+            {models.map(({ id, label }) => (
+              <option key={id} value={id}>
+                {label}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
+          Effort
+          <select
+            value={current.effort ?? ''}
+            disabled={disabled || !efforts.length}
+            aria-disabled={chat.pending || undefined}
+            onChange={(event) => {
+              if (!chat.pending)
+                void chat.configure({ model: current.model, effort: event.target.value || null });
+            }}
+          >
+            <option value="">CLI default{defaults.effort && ` (${defaults.effort})`}</option>
+            {efforts.map((effort) => (
+              <option key={effort} value={effort}>
+                {effort}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
+      <div className={warning ? 'session-model-warning' : 'sr-only'}>
+        <p role="status">
+          {warning && (
+            <>
+              {warning.uncertain
+                ? `If the model changes, ${chat.name} will reread the conversation`
+                : `${chat.name} will reread the conversation`}
+              {warning.contextTokens === undefined
+                ? '. Token estimate unavailable.'
+                : ` (about ${tokenCount.format(warning.contextTokens)} input tokens).`}{' '}
+              The next turn may take longer and cost more.
+            </>
+          )}
+        </p>
+        {warning && (
+          <div className="session-actions">
+            <Button variant="ghost" onClick={() => dismiss(false)}>
+              Dismiss warning
+            </Button>
+            <Button variant="ghost" onClick={() => dismiss(true)}>
+              Hide for this session
+            </Button>
+          </div>
+        )}
+      </div>
+    </>
+  );
+}
 const EASE_OUT = [0.22, 1, 0.36, 1] as const;
 
 /** First prompts offered on an empty session: they fill the composer, they never send. */
@@ -53,13 +177,13 @@ function Enter({ children, className }: { children: ReactNode; className?: strin
   );
 }
 
-function Who({ sub }: { sub?: boolean }) {
+function Who({ name }: { name: string }) {
   return (
     <h3 className="session-who">
       <span className="session-avatar" aria-hidden="true">
         <Spark />
       </span>
-      {sub ? 'Subagent' : 'Claude'}
+      {name}
     </h3>
   );
 }
@@ -132,7 +256,15 @@ const Transcript = memo(function Transcript({ records }: { records: ClaudeHistor
         if (event.type === 'message.assistant') {
           return (
             <Enter className="session-message" key={key}>
-              <Who sub={event.agentId !== 'main'} />
+              <Who
+                name={
+                  event.agentId !== 'main'
+                    ? 'Subagent'
+                    : event.provider === 'codex'
+                      ? providerName.codex
+                      : providerName.claude
+                }
+              />
               <div className="session-md">
                 <Text text={event.text} />
               </div>
@@ -144,6 +276,15 @@ const Transcript = memo(function Transcript({ records }: { records: ClaudeHistor
             <Enter className="session-tool-wrap" key={key}>
               <ToolCall event={event} result={results.get(event.toolUseId)} />
             </Enter>
+          );
+        }
+        if (event.type === 'notification' && event.provider === 'codex') {
+          const [heading, ...lines] = event.message.split('\n');
+          return (
+            <details className="session-update shell-muted" key={key}>
+              <summary>{lines.length ? heading : 'Codex update'}</summary>
+              <p>{lines.length ? lines.join('\n') : event.message}</p>
+            </details>
           );
         }
         if (event.type === 'session.ended' && !event.ok) {
@@ -166,10 +307,12 @@ const Transcript = memo(function Transcript({ records }: { records: ClaudeHistor
 
 function Permission({
   request,
+  provider,
   pending,
   respond,
 }: {
   request: ClaudePermission;
+  provider: ChatProvider;
   pending: boolean;
   respond(choice: ClaudePermissionChoice): void;
 }) {
@@ -216,7 +359,9 @@ function Permission({
       </div>
       {request.canRemember && (
         <p id={`${request.requestId}-scope`} className="shell-muted">
-          Applies to this exact tool and arguments.
+          {provider === 'codex'
+            ? 'Applies to the scope shown in the request.'
+            : 'Applies to this exact tool and arguments.'}
         </p>
       )}
     </motion.section>
@@ -250,6 +395,7 @@ const SEND_ICON = (
 
 export function SessionDock({
   chat,
+  onProviderChange,
   workspace,
   chooseWorkspace,
   permissionFocus,
@@ -259,7 +405,8 @@ export function SessionDock({
   setShowHistory,
   onHistoryLoaded,
 }: {
-  chat: ClaudeChat;
+  chat: AgentChat;
+  onProviderChange(provider: ChatProvider): void;
   workspace?: string;
   chooseWorkspace(): void;
   permissionFocus: number;
@@ -376,11 +523,26 @@ export function SessionDock({
           )}
         </div>
       </header>
+      {workspace && (
+        <label className="session-provider">
+          Agent
+          <select
+            value={chat.provider}
+            disabled={running || chat.pending || Boolean(permission)}
+            onChange={(event) => {
+              onProviderChange(event.currentTarget.value === 'codex' ? 'codex' : 'claude');
+            }}
+          >
+            <option value="claude">Claude</option>
+            <option value="codex">Codex</option>
+          </select>
+        </label>
+      )}
       <div className="sr-only" role="status">
         {permission
           ? `Permission needed for ${permission.tool}. ${chat.permissions.length} pending.`
           : running
-            ? 'Claude is running.'
+            ? `${chat.name} is running.`
             : ''}
       </div>
       {chat.error && (
@@ -393,7 +555,7 @@ export function SessionDock({
         <div className="session-scroll">
           <Welcome
             title="Open a workspace"
-            text="Pick the folder Claude should work in. Its files appear on the map, and every read, edit and command lights them up."
+            text="Pick the folder for this session. Its files appear on the map, and every read, edit and command lights them up."
           >
             <Button variant="primary" onClick={chooseWorkspace}>
               <Icon name="folder" />
@@ -415,7 +577,7 @@ export function SessionDock({
           ) : history.length === 0 ? (
             <Welcome
               title="No saved sessions"
-              text="Sessions of this workspace are kept here once Claude has answered."
+              text={`Sessions of this workspace are kept here once ${chat.name} has answered.`}
             />
           ) : (
             <ul className="session-history">
@@ -435,7 +597,7 @@ export function SessionDock({
                       setShowHistory(false);
                     }}
                   >
-                    <span>{title || 'Claude session'}</span>
+                    <span>{title || `${chat.name} session`}</span>
                     <time dateTime={updatedAt}>{new Date(updatedAt).toLocaleString()}</time>
                   </Button>
                 </motion.li>
@@ -456,7 +618,7 @@ export function SessionDock({
         >
           {empty && !archived && (
             <Welcome
-              title="What should Claude do?"
+              title={`What should ${chat.name} do?`}
               text="Describe a task. You will see each file it reads or edits on the map, and approve what needs your say."
             >
               <div className="session-suggest">
@@ -478,8 +640,8 @@ export function SessionDock({
           )}
           <Transcript records={chat.records} />
           {chat.partial ? (
-            <article className="session-message" data-testid="claude-streaming">
-              <Who />
+            <article className="session-message" data-testid={`${chat.provider}-streaming`}>
+              <Who name={chat.name} />
               <p className="session-stream">{chat.partial}</p>
             </article>
           ) : (
@@ -496,6 +658,7 @@ export function SessionDock({
         <Permission
           key={permission.requestId}
           request={permission}
+          provider={chat.provider}
           pending={chat.pending}
           respond={(choice) => void chat.respond(permission.requestId, choice)}
         />
@@ -515,7 +678,9 @@ export function SessionDock({
                 Resume session
               </Button>
             ) : (
-              <p className="shell-muted">This session ended before Claude assigned it an ID.</p>
+              <p className="shell-muted">
+                This session ended before {chat.name} assigned it an ID.
+              </p>
             )}
           </div>
         ) : (
@@ -529,17 +694,20 @@ export function SessionDock({
               await chat.send(draft);
             }}
           >
-            <label htmlFor="claude-prompt" className="sr-only">
-              Message Claude
+            <AgentConfiguration chat={chat} />
+            <label htmlFor="session-prompt" className="sr-only">
+              Message {chat.name}
             </label>
             <div className="composer-box">
               <textarea
                 ref={composer}
-                id="claude-prompt"
+                id="session-prompt"
                 rows={1}
                 value={draft}
                 placeholder={
-                  running ? 'Claude is working…' : 'Ask Claude to change, explain or fix…'
+                  running
+                    ? `${chat.name} is working…`
+                    : `Ask ${chat.name} to change, explain or fix…`
                 }
                 maxLength={MAX_CLAUDE_MESSAGE_CHARS}
                 onChange={(event) => chat.setDraft(event.target.value)}

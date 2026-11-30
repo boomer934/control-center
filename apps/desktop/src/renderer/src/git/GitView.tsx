@@ -15,7 +15,7 @@ const messages: Record<GitError, string> = {
   'git-unavailable': 'Git was not found on PATH.',
   'not-repository': 'Open a Git repository root as your workspace.',
   unsupported: 'Git cannot perform this action for the current repository, index or file type.',
-  busy: 'Wait for the current Git action or Claude turn to finish.',
+  busy: 'Wait for the current Git action or agent turn to finish.',
   stale: 'Git state changed. Refresh and try again.',
   'too-large': 'This Git result is too large to display.',
   'nothing-staged': 'Stage changes before committing.',

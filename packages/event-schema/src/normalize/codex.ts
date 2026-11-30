@@ -1,10 +1,6 @@
 // Live normalizer of one Codex session (phase 5f, ADR 0017/0018): the notifications of `codex
 // app-server` (JSON-RPC over stdio) arrive one at a time and leave as AgentEvents.
 //
-// This is the minimal normalizer the main process ships with the session: turns, messages,
-// commands, file changes, MCP and web calls, approvals, token usage and provider reroutes. The
-// full mapping (subagents, plans, reasoning, richer search results) belongs to phase 5f.2.
-//
 // A session is a series of turns on one thread: each turn opens with `session.started` (on the
 // server's `turn/started`) and closes with `session.ended` (on `turn/completed`, or when the app
 // gives up on it), and `seq` keeps counting across turns, as in LiveClaudeSession.
@@ -30,13 +26,33 @@ interface Turn {
   started: boolean;
   ended: boolean;
   /** Calls opened by `item/started` and not closed yet, by item id. */
-  open: Map<string, { tool: string; kind: string }>;
+  open: Map<string, string | null>;
   /** Item ids already reported as finished. */
   done: Set<string>;
 }
 
 const validModel = (v: unknown) => modelIdSchema.safeParse(v).data;
 const validEffort = (v: unknown) => effortSchema.safeParse(v).data;
+const planStatuses = new Map([
+  ['pending', 'Pending'],
+  ['inProgress', 'In progress'],
+  ['completed', 'Completed'],
+]);
+const childOutcomes = new Map<string, boolean>([
+  ['completed', true],
+  ['interrupted', false],
+  ['errored', false],
+  ['shutdown', false],
+  ['notFound', false],
+]);
+
+function strings(value: unknown, limit: number): string[] {
+  return Array.isArray(value)
+    ? value
+        .slice(0, limit)
+        .filter((part): part is string => typeof part === 'string' && Boolean(part.trim()))
+    : [];
+}
 
 /** `+`/`-` line counts of a unified diff; the whole text counts as added for a new file. */
 export function countDiff(diff: string, created: boolean): { add: number; del: number } {
@@ -66,6 +82,7 @@ export class LiveCodexSession {
   private last = EPOCH;
   private turn: Turn | undefined;
   private config: RunConfig | undefined;
+  private readonly children = new Map<string, { id: `sub:codex-${string}`; finished: boolean }>();
   private readonly tools: ReturnType<typeof makeTools>;
 
   constructor(private readonly ctx: LiveSessionContext) {
@@ -126,11 +143,25 @@ export class LiveCodexSession {
     this.ensureStarted(turn, at, out);
     switch (method) {
       case 'item/started':
-        if (isObj(params.item)) this.itemStarted(turn, params.item, at, out);
+        if (isObj(params.item)) {
+          this.itemStarted(turn, params.item, at, out);
+          this.subagents(params.item, at, out);
+        }
         break;
       case 'item/completed':
         if (isObj(params.item)) this.itemCompleted(turn, params.item, at, out);
         break;
+      case 'turn/plan/updated': {
+        const steps = Array.isArray(params.plan) ? params.plan.slice(0, 24).filter(isObj) : [];
+        const checklist = steps.flatMap(({ step, status }) => {
+          const text = str(step)?.trim();
+          const label = planStatuses.get(str(status) ?? '');
+          return text && label ? [`${label}: ${text}`] : [];
+        });
+        const explanation = str(params.explanation)?.trim();
+        this.update('Plan', [explanation, ...checklist].filter(Boolean).join('\n'), at, out);
+        break;
+      }
       case 'thread/tokenUsage/updated':
         this.usage(turn, params, at, out);
         break;
@@ -343,12 +374,20 @@ export class LiveCodexSession {
           ? { tool: `mcp__${server}__${tool}`, kind: 'mcp', target: null }
           : undefined;
       }
-      case 'webSearch':
+      case 'webSearch': {
+        const action = isObj(item.action) ? item.action : {};
+        const query = str(action.query) ?? str(item.query) ?? '';
+        const queries = strings(action.queries, 8);
+        const page = str(action.url);
+        const target = page
+          ? [page, str(action.pattern)].filter(Boolean).join(' · ')
+          : queries.join(' · ') || query;
         return {
           tool: 'web_search',
           kind: 'web',
-          target: this.tools.text(str(item.query) ?? '') || null,
+          target: short(this.tools.text(target)) || null,
         };
+      }
       case 'dynamicToolCall': {
         const tool = str(item.tool);
         return tool ? { tool, kind: 'other', target: null } : undefined;
@@ -363,7 +402,7 @@ export class LiveCodexSession {
     if (!id || turn.open.has(id) || turn.done.has(id)) return;
     const call = this.describe(item);
     if (!call) return;
-    turn.open.set(id, { tool: call.tool, kind: call.kind });
+    turn.open.set(id, call.target);
     this.emit({ type: 'tool.called', timestamp: at, toolUseId: id, ...call }, out);
     if (call.kind === 'mcp') {
       const server = str(item.server) ?? '';
@@ -398,8 +437,23 @@ export class LiveCodexSession {
         );
       return;
     }
-    if (!this.describe(item)) return;
+    if (item.type === 'plan' || item.type === 'reasoning') {
+      turn.done.add(id);
+      if (item.type === 'plan') this.update('Plan', str(item.text) ?? '', at, out);
+      // The server exposes a summary separately from its internal reasoning content.
+      else this.update('Reasoning summary', strings(item.summary, 16).join('\n'), at, out);
+      return;
+    }
+    if (item.type === 'collabAgentToolCall' || item.type === 'subAgentActivity') {
+      turn.done.add(id);
+      this.subagents(item, at, out);
+      return;
+    }
+    const call = this.describe(item);
+    if (!call) return;
     if (!turn.open.has(id)) this.itemStarted(turn, item, at, out);
+    else if (call.kind === 'web' && call.target && call.target !== turn.open.get(id))
+      this.update('Web search', call.target, at, out);
     turn.open.delete(id);
     turn.done.add(id);
     const status = str(item.status);
@@ -479,6 +533,64 @@ export class LiveCodexSession {
     this.emit({ type: 'tool.completed', timestamp: at, toolUseId: id, ...duration }, out);
   }
 
+  private update(label: string, text: string, timestamp: string, out: AgentEvent[]): void {
+    const message = short(this.tools.text(text).trim(), 2000);
+    if (message)
+      this.emit(
+        { type: 'notification', timestamp, kind: 'other', message: `${label}\n${message}` },
+        out,
+      );
+  }
+
+  private subagents(item: Obj, timestamp: string, out: AgentEvent[]): void {
+    if (item.type === 'subAgentActivity') {
+      const thread = str(item.agentThreadId);
+      if (!thread) return;
+      if (item.kind === 'started') this.spawnChild(thread, item, timestamp, out);
+      if (item.kind === 'completed' || item.kind === 'interrupted')
+        this.finishChild(thread, item.kind === 'completed', timestamp, out);
+      return;
+    }
+    if (item.type !== 'collabAgentToolCall') return;
+    const states = isObj(item.agentsStates) ? item.agentsStates : {};
+    for (const thread of strings(item.receiverThreadIds, 64)) {
+      const state = Object.hasOwn(states, thread) ? states[thread] : undefined;
+      const status = isObj(state) ? str(state.status) : undefined;
+      if (item.tool === 'spawnAgent' && item.status === 'completed')
+        this.spawnChild(thread, item, timestamp, out);
+      const ok = childOutcomes.get(status ?? '');
+      if (ok !== undefined) this.finishChild(thread, ok, timestamp, out);
+    }
+  }
+
+  private spawnChild(thread: string, item: Obj, timestamp: string, out: AgentEvent[]): void {
+    if (this.children.has(thread) || this.children.size >= 256) return;
+    if (!/^[A-Za-z0-9_-]{1,128}$/.test(thread) || this.tools.text(thread) !== thread) return;
+    const number = this.children.size + 1;
+    const id = `sub:codex-${thread}` as const;
+    this.children.set(thread, { id, finished: false });
+    const model = validModel(item.model);
+    this.emit(
+      {
+        type: 'agent.spawned',
+        timestamp,
+        parentAgentId: 'main',
+        name: `Codex subagent ${number}`,
+        ...(model ? { model } : {}),
+      },
+      out,
+      'codex',
+      id,
+    );
+  }
+
+  private finishChild(thread: string, ok: boolean, timestamp: string, out: AgentEvent[]): void {
+    const child = this.children.get(thread);
+    if (!child || child.finished) return;
+    child.finished = true;
+    this.emit({ type: 'agent.finished', timestamp, ok }, out, 'codex', child.id);
+  }
+
   // ── usage and reroutes ──
 
   private usage(turn: Turn, params: Obj, at: string, out: AgentEvent[]): void {
@@ -529,7 +641,12 @@ export class LiveCodexSession {
     );
   }
 
-  private emit(draft: Draft, out: AgentEvent[], source: 'codex' | 'app' = 'codex'): void {
+  private emit(
+    draft: Draft,
+    out: AgentEvent[],
+    source: 'codex' | 'app' = 'codex',
+    agentId: AgentEvent['agentId'] = 'main',
+  ): void {
     const seq = this.seq++;
     const timestamp = draft.timestamp < this.last ? this.last : draft.timestamp;
     this.last = timestamp;
@@ -542,7 +659,7 @@ export class LiveCodexSession {
       timestamp,
       source,
       provider: 'codex',
-      agentId: 'main',
+      agentId,
     } as AgentEvent);
   }
 }

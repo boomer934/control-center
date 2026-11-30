@@ -80,7 +80,7 @@ const TimelineLanes = memo(function TimelineLanes({
                 aria-label={mark.checkpoint && review ? 'Review Git checkpoint' : mark.label}
                 title={
                   mark.checkpoint && reviewDisabled
-                    ? 'Wait for the Claude turn to finish'
+                    ? 'Wait for the current turn to finish'
                     : `${elapsedTime(mark.at - timeline.start)} · ${mark.label}`
                 }
                 disabled={Boolean(mark.checkpoint && review && reviewDisabled)}

@@ -4,7 +4,7 @@ import type { AppInfo, AppUpdateStatus, GitCheckpoint } from '@control-center/ip
 import type { TerminalError } from '@control-center/ipc-contract/terminal';
 import type { WorkspaceState } from '@control-center/ipc-contract/workspace';
 import { SessionDock } from './chat/SessionDock';
-import { useClaudeChat, type ClaudeChat } from './chat/useClaudeChat';
+import { useAgentChat, type AgentChat, type ChatProvider } from './chat/useAgentChat';
 import { ErrorBoundary } from './errors/ErrorBoundary';
 import { ErrorConsole } from './errors/ErrorConsole';
 import { FaultProbe } from './errors/faults';
@@ -87,12 +87,12 @@ function LiveView({
 }: {
   state: InfoState;
   workspaceId?: string;
-  chat: ClaudeChat;
+  chat: AgentChat;
   /** Errors the workspace's terminals found (phase 5e). */
   terminalErrors: readonly TerminalError[];
   onCheckpoint(checkpoint: GitCheckpoint, readOnly: boolean): void;
   onHistory?(): void;
-  onErrorDraft(text: string): void;
+  onErrorDraft?: ((text: string) => void) | undefined;
   reviewDisabled: boolean;
   openGit(): void;
   chooseWorkspace(): void;
@@ -291,7 +291,10 @@ function AppShell({
 }) {
   const [info, setInfo] = useState<InfoState>({ kind: 'loading' });
   const workspaceId = workspaces.active?.id;
-  const chat = useClaudeChat(workspaceId);
+  const [provider, setProvider] = useState<ChatProvider>('claude');
+  const claude = useAgentChat('claude', workspaceId);
+  const codex = useAgentChat('codex', workspaceId);
+  const chat = provider === 'claude' ? claude : codex;
   const [checkpoint, setCheckpoint] = useState<{ value: GitCheckpoint; readOnly: boolean }>();
   const [gitRevision, setGitRevision] = useState(0);
   const [restoreNotice, setRestoreNotice] = useState('');
@@ -525,19 +528,24 @@ function AppShell({
     route === 'live' ? (
       <>
         <LiveView
-          key={`${workspaceId ?? 'no-workspace'}:${chat.id ?? chat.historyId ?? 'new'}`}
+          key={`${workspaceId ?? 'no-workspace'}:${provider}:${chat.id ?? chat.historyId ?? 'new'}`}
           state={info}
           workspaceId={workspaceId}
           chat={chat}
           terminalErrors={terminals.errorsFor(workspaceId)}
           onCheckpoint={reviewCheckpoint}
           onHistory={workspaceId ? openHistory : undefined}
-          onErrorDraft={(text) => {
-            chat.setDraft(chat.draft.trim() ? `${chat.draft}\n\n${text}` : text);
-            setShowHistory(false);
-            setLayout((value) => ({ ...value, rightOpen: true }));
-            setDraftFocus(true);
-          }}
+          onErrorDraft={
+            provider === 'codex' && (chat.status === 'running' || chat.pending)
+              ? undefined
+              : (text) => {
+                  setProvider('claude');
+                  claude.setDraft(claude.draft.trim() ? `${claude.draft}\n\n${text}` : text);
+                  setShowHistory(false);
+                  setLayout((value) => ({ ...value, rightOpen: true }));
+                  setDraftFocus(true);
+                }
+          }
           reviewDisabled={chat.status === 'running' || chat.pending}
           openGit={() => go('git')}
           chooseWorkspace={toggleWorkspaces}
@@ -711,6 +719,10 @@ function AppShell({
                   key={workspaceId}
                   workspace={workspaceId}
                   chat={chat}
+                  onProviderChange={(value) => {
+                    setProvider(value);
+                    setShowHistory(false);
+                  }}
                   chooseWorkspace={toggleWorkspaces}
                   permissionFocus={permissionFocus}
                   draftFocus={draftFocus}
@@ -730,7 +742,7 @@ function AppShell({
         problemsOpen={bottomOpen && bottomDock === 'problems'}
         onToggleProblems={toggleProblems}
         workspace={workspaces.active}
-        sessionOpen={Boolean(chat.id)}
+        sessionName={chat.id ? chat.name : undefined}
         waiting={chat.permissions.length > 0}
         onShowSession={() => {
           setLayout((value) => ({ ...value, rightOpen: true }));

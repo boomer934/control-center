@@ -1,7 +1,13 @@
 import type { AgentEvent, AgentId, ToolKind } from '@control-center/event-schema';
 import type { GitCheckpoint } from '@control-center/ipc-contract';
 import type { TerminalError } from '@control-center/ipc-contract/terminal';
-import { HOLD_MS, MapActivity, type ResolveFile, type ViewOptions } from './activity';
+import {
+  configurationLabel,
+  HOLD_MS,
+  MapActivity,
+  type ResolveFile,
+  type ViewOptions,
+} from './activity';
 
 export type ReplayRecord =
   | { kind: 'events'; events: readonly AgentEvent[] }
@@ -96,6 +102,11 @@ function point(event: AgentEvent): Pick<TimelineMark, 'label' | 'tone' | 'glyph'
   switch (event.type) {
     case 'session.started':
       return { label: 'Turn started', tone: 'neutral', glyph: 'i-play' };
+    case 'session.configChanged': {
+      if (event.provider !== 'claude' && event.provider !== 'codex') return;
+      const config = configurationLabel(event) ?? 'CLI defaults';
+      return { label: `Configuration changed · ${config}`, tone: 'neutral', glyph: 'i-gear' };
+    }
     case 'session.ended':
       return {
         label: event.ok ? 'Turn completed' : 'Turn ended',
@@ -110,6 +121,9 @@ function point(event: AgentEvent): Pick<TimelineMark, 'label' | 'tone' | 'glyph'
         tone: event.ok ? 'neutral' : 'error',
         glyph: event.ok ? 's-done' : 's-error',
       };
+    case 'notification':
+      if (event.provider === 'codex') return { label: 'Codex update', tone: 'neutral' };
+      return;
     case 'permission.requested':
       return { label: 'Permission requested', tone: 'waiting' };
     case 'permission.resolved':
@@ -137,12 +151,19 @@ export function buildTimeline(records: readonly ReplayRecord[]): Timeline | unde
   const events = timedEvents(records);
   const lanes = new Map<AgentId, Lane>();
   const calls = new Map<string, { mark: TimelineMark; target: string | null }>();
-  const laneFor = (id: AgentId): Lane => {
+  const laneFor = (id: AgentId, provider?: AgentEvent['provider']): Lane => {
     const existing = lanes.get(id);
     if (existing) return existing;
     const lane = {
       id,
-      name: id === 'main' ? 'Claude' : id.startsWith('ollama:') ? id.slice(7) : 'Subagent',
+      name:
+        id === 'main'
+          ? provider === 'codex'
+            ? 'Codex'
+            : 'Claude'
+          : id.startsWith('ollama:')
+            ? id.slice(7)
+            : 'Subagent',
       marks: [],
     };
     lanes.set(id, lane);
@@ -153,12 +174,12 @@ export function buildTimeline(records: readonly ReplayRecord[]): Timeline | unde
 
   for (const { at, event } of events) {
     const id = event.id;
-    const lane = laneFor(event.agentId);
+    const lane = laneFor(event.agentId, event.provider);
     const call = 'toolUseId' in event && event.toolUseId ? calls.get(event.toolUseId) : undefined;
     if (event.type === 'agent.spawned') {
       lane.name = event.name;
       lane.parent = event.parentAgentId;
-      laneFor(event.parentAgentId);
+      laneFor(event.parentAgentId, event.provider);
     }
     if (event.type === 'tool.called') {
       if (call) continue;

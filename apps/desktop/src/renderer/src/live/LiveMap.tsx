@@ -35,7 +35,7 @@ import { useShortcuts } from '../keys/useShortcuts';
 import { useTheme } from '../theme/ThemeProvider';
 import { Glyph, Icon } from '../ui/icons';
 import { Kbd, Sigil } from '../ui/primitives';
-import type { MapState, ResolveFile } from './activity';
+import { configurationLabel, type MapState, type ResolveFile } from './activity';
 import { FileIconSprite } from './fileIcons';
 import type { Box, MapLayout } from './layout';
 import type { MapInspection } from './LiveInspection';
@@ -606,7 +606,9 @@ function MapInner(props: LiveMapProps) {
     present.find((c) => c.agent.state === 'waiting') ??
     present.find((c) => c.agent.state === 'error');
   const otherAgents = present;
-  const followName = (followed ?? otherAgents.at(0))?.agent.name ?? 'Claude';
+  const followName = (followed ?? otherAgents.at(0))?.agent.name ?? 'agent';
+  const mainAgent = agents.find((agent) => agent.id === 'main');
+  const configuration = mainAgent && configurationLabel(mainAgent);
   const groupPaths = useMemo(() => (layout?.groups ?? []).map((g) => g.group.path), [layout]);
   const anyOpen = (layout?.groups ?? []).some((g) => !g.group.collapsed);
 
@@ -685,6 +687,16 @@ function MapInner(props: LiveMapProps) {
           </button>
         </span>
       </div>
+      {inspection && mainAgent && configuration && (
+        <div
+          className="lmap-config"
+          role="group"
+          aria-label={`${mainAgent.name} turn configuration`}
+        >
+          <span>{mainAgent.name}</span>
+          <code title={configuration}>{configuration}</code>
+        </div>
+      )}
       <FileIconSprite />
       <div
         ref={wrapper}

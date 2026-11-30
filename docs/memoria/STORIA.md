@@ -1,5 +1,17 @@
 # Storia del progetto
 
+## 2026-11-30 — Consegna 5f.2 su main aggiornato
+
+- **Fatto.** Riallineata la [PR #78](https://github.com/boomer934/control-center/pull/78) a `main` (`12bcae7`). `pnpm verify` verde (646 test passati, 5 saltati) e 43 E2E Windows verdi, compresa l'attribuzione delle approvazioni. In Electron la CLI Codex reale 0.171.0-alpha.13.2 avvia il turno, lo interrompe e riprende dalla cronologia mantenendo il contesto.
+- **Decisioni.** Unito `main` nel branch della PR per conservarne la storia. Risolti i conflitti in `PROSSIMI_PASSI.md` e `STORIA.md` mantenendo le registrazioni di entrambe le corsie.
+- **Problemi.** I conflitti bloccavano il merge anche con la CI verde sul commit precedente. Dopo il riallineamento servono i check sul nuovo commit prima del merge a cura dell'utente.
+
+## 2026-11-30 — Chat Codex e configurazione per turno (5f.2)
+
+- **Fatto.** Integrato il dock ridisegnato della PR #86 nella [PR #78](https://github.com/boomer934/control-center/pull/78). La chat consente selezione del provider, approvazioni, Stop e ripresa dalla cronologia. Vista Live, ispettore e replay mostrano provider e configurazione registrata per turno.
+- **Decisioni.** L’avviso usa l’ultima misura di input disponibile e compare al cambio di modello. Piani e riepiloghi forniti dalla CLI usano `notification`. Le attività dei subagenti usano `agent.spawned` e `agent.finished`. Fixture sintetica per questi eventi e per la ricerca web.
+- **Problemi e verifiche.** Corretto il taglio del pulsante Send e del titolo del dock a 960×600. Impeccable senza rilievi e controllo visivo nei due temi a 960×600 e 1440×900. `pnpm verify` con 646 test passati e 5 saltati. 40 E2E mirati passati su Windows, incluso streaming, Stop e ripresa con Codex CLI 0.171.0-alpha.13.2. CI Windows verde su `f001def` prima del successivo riallineamento.
+
 ## 2026-11-30 — Collaudo di Compat watch su GitHub (5h.6)
 
 - **Chiusura.** PR #92 (memoria) e #93 (Codex 0.172.0) unite, issue #90 chiusa: la 5h.6 è conclusa. La corsia Claude aspetta la 5f.2 di Codex prima della 5g.1, per scelta dell'utente.

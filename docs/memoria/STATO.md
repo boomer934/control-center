@@ -42,7 +42,7 @@ _Ultimo aggiornamento 2026-11-30. Su `main`: 5h.1 (PR #80), 5h.2 (PR #81), 5h.4 
 
 Claude: `docs/collaudo-5h6` nella cartella principale (solo memoria). `fix/pty-env-filter` (PR #88, `b64ad39`) e `fix/compat-probe-install` (PR #89, `54d1e3e`) sono uniti; anche `feat/compat-watch`, `feat/revisione-frontend`, `feat/codex-capabilities` e `feat/capabilities-contract` sono uniti e si possono cancellare; resta da rimuovere `fix/hooks-bridge-hardening` (PR #76 unita). La chiusura della Fase 5 è sul branch della sessione cloud `claude/funny-archimedes-8ecsji`.
 
-Codex: i worktree 5h.3, 5h.4, 5h.5 e 5h.7 contengono branch già uniti tramite le PR #85, #82, #87 e #83. Anche `feat/compat-watch` e `feat/revisione-frontend` sono su `main` (PR #84 e #86). Prima della Fase 6, riallineare il worktree `control-center-codex`.
+Codex: `codex/5f2-integration` in `control-center-codex` per la [PR #78](https://github.com/boomer934/control-center/pull/78), riallineata a `main` (`12bcae7`). I worktree 5h.3, 5h.4, 5h.5 e 5h.7 contengono branch già uniti tramite le PR #85, #82, #87 e #83. Anche `feat/compat-watch` e `feat/revisione-frontend` sono su `main` (PR #84 e #86).
 
 ## Punto di ripresa
 
@@ -124,8 +124,10 @@ Dal 2026-11-17 il lavoro va su due corsie parallele, Claude e Codex (ripartizion
 
 ### Corsia Codex
 
+- **Punto di ripresa (2026-11-30, 5f.2):** [PR #78](https://github.com/boomer934/control-center/pull/78), branch remoto `feat/5f2-model-effort-ui`, integrato nel worktree `control-center-codex` su `codex/5f2-integration`. Il dock Session della PR #86 gestisce chat, Stop, approvazioni e ripresa di Codex. Modello ed effort per turno sono disponibili per entrambi i provider e compaiono nella Vista Live e nel replay. Il cambio di modello avvisa della rilettura del contesto. Piani, riepiloghi del ragionamento, subagenti e ricerche usano gli eventi esistenti.
+- **Verifica locale 5f.2 dopo il riallineamento:** `pnpm verify` (646 test passati, 5 saltati) e 43 E2E Electron su Windows, incluse le fixture Claude e Codex e la prova di avvio, Stop e ripresa dalla chat con Codex CLI 0.171.0-alpha.13.2. La verifica Impeccable precedente copre 960×600 e 1440×900 nei due temi. Restano i check GitHub sul branch riallineato e il merge a cura dell'utente.
 - **5h.3 (2026-11-30):** fixture ripulite di `experimentalFeature/list`, `skills/list` e `mcpServerStatus/list` servite da `fake-codex`, unite nella PR #85. La fixture MCP usa una home isolata senza server configurati.
-- **Punto di ripresa:** 5h.5 nel worktree `control-center-5h5`, ramo `feat/5h5-capabilities-view`, ribasato su `main`. Revisione Claude conclusa e correzioni verificate. Restano la CI Windows e il merge della [PR #87](https://github.com/boomer934/control-center/pull/87). Il collaudo GitHub della 5h.6 attende il secret `COMPAT_BOT_TOKEN`.
+- **5h.5 (2026-11-30):** vista «Novità e capacità» unita su `main` con la [PR #87](https://github.com/boomer934/control-center/pull/87) dopo revisione Claude e CI Windows.
 - **5h.7 (2026-11-30):** corretti i rilievi Claude sulla PR #83. L’installer NSIS attende la chiusura delle sessioni e il salvataggio della cronologia prima del riavvio esplicito. Il workflow verifica tag e commit, e riprende una bozza con l’input `tag`. ADR 0020. Restano la CI sull’ultimo commit, il merge e il primo aggiornamento da GitHub Releases.
 
 - **Fatto (2026-11-27, 5h.4):** `feat/5h4-compat-probe` parte da `main` con la 5h.1 unita. `compat.json` è la fonte delle versioni verificate e dei fallback Claude nell'app. `scripts/compat/probe.mjs` verifica le CLI npm senza login e produce un report JSON per il bot.

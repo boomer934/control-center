@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import type { CodexStartResult } from '@control-center/ipc-contract/codex';
+import type { AgentCatalog, AgentConfig } from '@control-center/ipc-contract';
 import type {
   ClaudeHistoryRecord,
   ClaudeHistorySummary,
@@ -7,6 +9,9 @@ import type {
   ClaudeStartResult,
   ClaudeUpdate,
 } from '@control-center/ipc-contract/claude';
+
+export type ChatProvider = 'claude' | 'codex';
+export const providerName = { claude: 'Claude', codex: 'Codex' } as const;
 
 interface Chat {
   id?: string;
@@ -17,16 +22,21 @@ interface Chat {
   partial: string;
   permissions: ClaudePermission[];
   draft: string;
+  catalog?: AgentCatalog | undefined;
+  dismissedModelWarning?: boolean;
+  muteModelWarnings?: boolean;
   error?: string;
 }
 
 const blank: Chat = { status: 'idle', records: [], partial: '', permissions: [], draft: '' };
-const startError: Record<Exclude<ClaudeStartResult, 'started'>, string> = {
+const startError: Record<
+  Exclude<ClaudeStartResult | CodexStartResult, 'started' | 'limit' | 'failed'>,
+  string
+> = {
   'claude-unavailable': 'Claude Code was not found on PATH.',
+  'codex-unavailable': 'Codex is unavailable. Install or sign in through the Codex CLI.',
   'workspace-unavailable': 'Open this workspace again to send a message.',
   'history-unavailable': 'This session could not be resumed.',
-  limit: 'Close an open Claude session before starting another.',
-  failed: 'Claude Code could not start. See Problems for details.',
 };
 
 function applyUpdate(chat: Chat, update: ClaudeUpdate): Chat {
@@ -42,8 +52,13 @@ function applyUpdate(chat: Chat, update: ClaudeUpdate): Chat {
         ...(update.status !== 'running' && { partial: '', permissions: [] }),
       };
     case 'config':
-      // the model and effort selector arrives with phase 5f.2
-      return chat;
+      return {
+        ...chat,
+        catalog: update.catalog,
+        dismissedModelWarning:
+          chat.catalog?.current.model === update.catalog.current.model &&
+          Boolean(chat.dismissedModelWarning),
+      };
     case 'events':
       return { ...chat, records: [...chat.records, { kind: 'events', events: update.events }] };
     case 'prompt':
@@ -61,13 +76,14 @@ function applyUpdate(chat: Chat, update: ClaudeUpdate): Chat {
   }
 }
 
-export function useClaudeChat(workspaceId?: string) {
+export function useAgentChat(provider: ChatProvider, workspaceId?: string) {
   const [chats, setChats] = useState<Record<string, Chat>>({});
   const owners = useRef(new Map<string, string>());
   const [pending, setPending] = useState<string | null>(null);
   const busy = useRef(false);
   const chat = (workspaceId && chats[workspaceId]) || blank;
-  const api = window.api.claude;
+  const api = window.api[provider];
+  const name = providerName[provider];
   const listHistory = useCallback(
     async (): Promise<ClaudeHistorySummary[]> =>
       workspaceId ? api.listHistory({ workspaceId }) : [],
@@ -104,7 +120,7 @@ export function useClaudeChat(workspaceId?: string) {
     } catch {
       update(workspace, (value) => ({
         ...value,
-        error: 'Claude session action failed. Try again.',
+        error: `${name} session action failed. Try again.`,
       }));
     } finally {
       busy.current = false;
@@ -121,10 +137,18 @@ export function useClaudeChat(workspaceId?: string) {
         update(workspace, (value) => ({ ...value, id, status: 'idle' }));
         return id;
       }
-      update(workspace, (value) => ({ ...value, error: startError[result] }));
+      update(workspace, (value) => ({
+        ...value,
+        error:
+          result === 'limit'
+            ? `Close an open ${name} session before starting another.`
+            : result === 'failed'
+              ? `${name} could not start. See Problems for details.`
+              : startError[result],
+      }));
     } catch {
       owners.current.delete(id);
-      throw new Error('Could not start Claude');
+      throw new Error(`Could not start ${name}`);
     }
     owners.current.delete(id);
     return undefined;
@@ -138,6 +162,8 @@ export function useClaudeChat(workspaceId?: string) {
 
   return {
     ...chat,
+    provider,
+    name,
     pending: pending !== null,
     setDraft(draft: string) {
       if (workspaceId) update(workspaceId, (value) => ({ ...value, draft }));
@@ -162,6 +188,31 @@ export function useClaudeChat(workspaceId?: string) {
       perform(async (workspace) => {
         if (chat.historyId && chat.resumable && !chat.id) await open(workspace, chat.historyId);
       }),
+    prepare: () =>
+      perform(async (workspace) => {
+        if (!chat.id && !chat.historyId) await open(workspace);
+      }),
+    configure: (config: AgentConfig) =>
+      perform(async (workspace) => {
+        if (!chat.id || chat.status !== 'idle') return;
+        const result = await api.configure({ id: chat.id, ...config });
+        if (result === 'applied') return;
+        update(workspace, (value) => ({
+          ...value,
+          error:
+            result === 'invalid'
+              ? `${name} does not offer this model and effort combination.`
+              : `This ${name} session is closed. Start a new chat to change its settings.`,
+        }));
+      }),
+    dismissModelWarning(mute = false) {
+      if (!workspaceId) return;
+      update(workspaceId, (value) => ({
+        ...value,
+        dismissedModelWarning: true,
+        muteModelWarnings: mute || Boolean(value.muteModelWarnings),
+      }));
+    },
     newSession: () =>
       perform(async (workspace) => {
         if (chat.status === 'running') return;
@@ -183,6 +234,7 @@ export function useClaudeChat(workspaceId?: string) {
           update(workspace, (value) => ({
             ...value,
             id: undefined,
+            catalog: undefined,
             status: 'closed',
             permissions: [],
           }));
@@ -198,7 +250,7 @@ export function useClaudeChat(workspaceId?: string) {
     interrupt: () =>
       perform(async (workspace) => {
         if (chat.id && !(await api.interrupt({ id: chat.id })))
-          update(workspace, (value) => ({ ...value, error: 'Claude is no longer running.' }));
+          update(workspace, (value) => ({ ...value, error: `${name} is no longer running.` }));
       }),
     respond: (requestId: string, choice: ClaudePermissionChoice) =>
       perform(async (workspace) => {
@@ -219,4 +271,4 @@ export function useClaudeChat(workspaceId?: string) {
   };
 }
 
-export type ClaudeChat = ReturnType<typeof useClaudeChat>;
+export type AgentChat = ReturnType<typeof useAgentChat>;

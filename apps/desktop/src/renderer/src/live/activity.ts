@@ -62,6 +62,7 @@ interface AgentRecord {
    */
   runs: { start: number; end?: number }[];
   ops: Op[];
+  configurations: { at: number; model: string | undefined; effort: string | undefined }[];
 }
 
 export type TempKind = 'command' | 'mcp' | 'web';
@@ -132,6 +133,8 @@ export interface AgentPresence {
   state: MapState;
   /** What the chip says: "reading", "waits", "thinking", "delegating", "done". */
   label: string;
+  model?: string | undefined;
+  effort?: string | undefined;
   alive: boolean;
   calls: number;
   /** Map node the agent works on: `f:<path>` for a file, the temp id for a command. */
@@ -141,6 +144,11 @@ export interface AgentPresence {
   /** Workspace files the agent read or wrote so far, in order of first touch (its branches). */
   files: { path: string; write: boolean }[];
   action?: { target: string | null; toolUseId: string; since: number };
+}
+
+export function configurationLabel({ model, effort }: Pick<AgentPresence, 'model' | 'effort'>) {
+  if (model && effort) return `${model} · ${effort}`;
+  return model ?? (effort && `Effort · ${effort}`);
 }
 
 export interface ActivityView {
@@ -275,15 +283,30 @@ export class MapActivity {
     this.revision++;
   }
 
-  private agent(id: AgentId, at: number): AgentRecord {
+  private agent(id: AgentId, at: number, provider: AgentEvent['provider']): AgentRecord {
     let agent = this.agents.get(id);
     if (!agent) {
       const kind: AgentKind = id === 'main' ? 'claude' : id.startsWith('ollama:') ? 'local' : 'sub';
       const name =
-        id === 'main' ? 'Claude' : kind === 'local' ? id.slice('ollama:'.length) : 'Subagent';
-      const code = agentCode(id === 'main' ? 'CL' : name, this.codes);
+        id === 'main'
+          ? provider === 'codex'
+            ? 'Codex'
+            : 'Claude'
+          : kind === 'local'
+            ? id.slice('ollama:'.length)
+            : 'Subagent';
+      const code = agentCode(id === 'main' && provider !== 'codex' ? 'CL' : name, this.codes);
       this.codes.add(code);
-      agent = { id, name, code, kind, start: at, runs: [{ start: at }], ops: [] };
+      agent = {
+        id,
+        name,
+        code,
+        kind,
+        start: at,
+        runs: [{ start: at }],
+        ops: [],
+        configurations: [],
+      };
       this.agents.set(id, agent);
     }
     return agent;
@@ -327,7 +350,7 @@ export class MapActivity {
       return;
     }
     this.lastTime = Math.max(this.lastTime, at);
-    const agent = this.agent(event.agentId, at);
+    const agent = this.agent(event.agentId, at, event.provider);
     switch (event.type) {
       case 'tool.called': {
         if (this.ops.has(event.toolUseId)) return;
@@ -432,7 +455,10 @@ export class MapActivity {
         this.finish(agent, at);
         return;
       case 'session.started':
-        this.resume(agent, at);
+      case 'session.configChanged':
+        if (event.type === 'session.started') this.resume(agent, at);
+        if (event.provider === 'claude' || event.provider === 'codex')
+          agent.configurations.push({ at, model: event.model, effort: event.effort });
         return;
       case 'session.ended':
         this.finish(agent, at);
@@ -511,6 +537,7 @@ export class MapActivity {
       const focus = op ?? (alive ? mine.at(-1) : undefined);
       const target = focus && focus.kind !== 'agent' ? targetOf(focus) : undefined;
       const last = mine.at(-1);
+      const config = agent.configurations.findLast((item) => item.at <= t);
       const touched = new Map<string, boolean>();
       for (const done of mine)
         for (const path of done.files)
@@ -520,6 +547,7 @@ export class MapActivity {
         name: agent.name,
         code: agent.code,
         kind: agent.kind,
+        ...(config && { model: config.model, effort: config.effort }),
         state,
         label,
         alive,

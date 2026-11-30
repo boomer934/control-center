@@ -59,6 +59,70 @@ function fakeTaskkill() {
 const asChild = (c: ReturnType<typeof fakeChild>) => c as unknown as ChildProcess;
 const win = { platform: 'win32' as const, retryMs: 5 };
 
+describe('killTree with a Job Object', () => {
+  it('ends the job and runs no taskkill when the job ends', async () => {
+    const child = fakeChild();
+    const taskkill = fakeTaskkill();
+    let failures = 0;
+    let ended = 0;
+    const teardown = killTree(asChild(child), () => failures++, {
+      ...win,
+      run: taskkill.run,
+      endJob: () => {
+        ended++;
+        return true;
+      },
+    });
+    await teardown.done;
+    teardown.abandon();
+    expect(ended).toBe(1);
+    expect(taskkill.attempts).toHaveLength(0);
+    expect(failures).toBe(0);
+    expect(child.killed).toBe(false);
+  });
+
+  it('falls back to taskkill when the job cannot be ended', () => {
+    const child = fakeChild();
+    const taskkill = fakeTaskkill();
+    killTree(asChild(child), () => undefined, {
+      ...win,
+      run: taskkill.run,
+      endJob: () => false,
+    });
+    expect(taskkill.attempts).toHaveLength(1);
+    expect(taskkill.attempts[0]?.args).toEqual(['/PID', '4242', '/T', '/F']);
+  });
+
+  it('reports a failed taskkill when there is no job to end', async () => {
+    const child = fakeChild();
+    const taskkill = fakeTaskkill();
+    let failures = 0;
+    const teardown = killTree(asChild(child), () => failures++, {
+      ...win,
+      run: taskkill.run,
+      endJob: () => false,
+    });
+    taskkill.attempts[0]!.answer({ code: 1 });
+    await new Promise((r) => setTimeout(r, 20));
+    taskkill.attempts[1]!.answer({ code: 1 });
+    await teardown.done;
+    expect(failures).toBe(1);
+    expect(child.killed).toBe(true);
+  });
+
+  it('runs no synchronous taskkill on quit when the job ends', () => {
+    const child = fakeChild();
+    let sync = 0;
+    killTree(asChild(child), () => undefined, {
+      ...win,
+      wait: true,
+      runSync: () => sync++,
+      endJob: () => true,
+    });
+    expect(sync).toBe(0);
+  });
+});
+
 describe('killTree (Windows logic)', () => {
   it('runs one taskkill on the tree, with a timeout, and reports nothing when it works', async () => {
     const child = fakeChild();

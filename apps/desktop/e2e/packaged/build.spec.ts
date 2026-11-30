@@ -106,3 +106,12 @@ test('the project model worker and the Tree-sitter runtime ship unpacked (ADR 00
     expect(existsSync(join(wasm, name)), name).toBe(true);
   }
 });
+
+test('the Job Object addon ships unpacked with its loader (ADR 0022)', () => {
+  const addon = join(ASAR + '.unpacked', 'node_modules', '@control-center', 'job-object');
+  expect(existsSync(join(addon, 'index.cjs'))).toBe(true);
+  const binary = join(addon, 'build', 'Release', 'job_object.node');
+  expect(existsSync(binary)).toBe(true);
+  // a Windows DLL: "MZ" header
+  expect(readFileSync(binary).subarray(0, 2).toString('latin1')).toBe('MZ');
+});

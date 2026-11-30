@@ -52,6 +52,9 @@ importers:
 
   apps/desktop:
     dependencies:
+      '@control-center/job-object':
+        specifier: workspace:*
+        version: link:../../packages/job-object
       '@vscode/tree-sitter-wasm':
         specifier: 0.3.1
         version: 0.3.1
@@ -238,6 +241,15 @@ importers:
       zod:
         specifier: ^4.6.7
         version: 4.6.7
+
+  packages/job-object:
+    devDependencies:
+      '@types/node':
+        specifier: ^26.6.6
+        version: 26.6.6
+      node-gyp:
+        specifier: 12.4.0
+        version: 12.4.0
 
   packages/project-model:
     dependencies:

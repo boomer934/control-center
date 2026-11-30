@@ -1,0 +1,23 @@
+{
+  "name": "@control-center/job-object",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Windows Job Object for the agent CLIs: every process a run starts is ended with it, also when the app dies. Tiny N-API addon, no FFI.",
+  "main": "./index.cjs",
+  "types": "./index.d.cts",
+  "files": [
+    "index.cjs",
+    "index.d.cts",
+    "binding.gyp",
+    "native/job_object.c",
+    "build/Release/job_object.node"
+  ],
+  "scripts": {
+    "install": "node ./node_modules/node-gyp/bin/node-gyp.js rebuild",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.6",
+    "node-gyp": "12.4.0"
+  }
+}

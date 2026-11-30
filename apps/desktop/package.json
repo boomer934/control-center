@@ -17,6 +17,7 @@
     "e2e:packaged": "pnpm package:dir && playwright test --project=packaged"
   },
   "dependencies": {
+    "@control-center/job-object": "workspace:*",
     "@vscode/tree-sitter-wasm": "0.3.1",
     "electron-updater": "6.8.11",
     "node-pty": "^1.1.0"

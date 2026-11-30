@@ -95,6 +95,11 @@ test('uses the Codex chat, approval, live configuration and saved replay', async
   await expect(agents).toContainText('gpt-6.2-sol · low');
   await expect(timeline).toContainText('Codex');
   await expect(page.getByTestId('status-bar')).toContainText('Codex session');
+  // the app-server runs in a Job Object (ADR 0022): the addon loads inside Electron
+  const { groups } = (await page.evaluate(() => globalThis.window.api.errors.list())) as {
+    groups: Array<{ name: string }>;
+  };
+  expect(groups.map((g) => g.name)).not.toContain('ProcessJobUnavailable');
 
   await effort.selectOption('high');
   const warning = dock.getByText(/will reread the conversation/i);

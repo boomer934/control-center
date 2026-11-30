@@ -32,6 +32,7 @@ import { z } from 'zod';
 import { superviseChild } from '../errors/children';
 import { TESTED_CLAUDE_VERSIONS, type Program } from './cli';
 import { killTree, type Teardown } from './kill-tree';
+import { createProcessGroup, DRAIN_MS } from '../agents/process-group';
 import { ClaudeNativeSessionId } from './history';
 import { parseClaudeInitLine } from './catalog';
 import { claudeConfigArgs } from './models';
@@ -158,6 +159,8 @@ export async function openClaudeSession(options: ClaudeSessionOptions): Promise<
     options.report({ origin: 'child', source: 'child:claude', ...input });
 
   let status: ClaudeSessionStatus = 'idle';
+  /** Set when close() starts: it awaits before the status is 'closed', no run may start meanwhile. */
+  let closing: Promise<void> | undefined;
   let claudeSessionId = ClaudeNativeSessionId.safeParse(options.resume).data;
   let run:
     | {
@@ -268,10 +271,22 @@ export async function openClaudeSession(options: ClaudeSessionOptions): Promise<
       message:
         'Could not end every process of a Claude run (taskkill failed or did not finish): commands it started may still be running',
     });
+  // one Job Object per run: stopping a run ends what it started, closing the session ends what
+  // earlier runs left behind (ADR 0022)
+  const processes = createProcessGroup({
+    onUncontained: () =>
+      report({
+        kind: 'claude-setup',
+        name: 'ProcessJobUnavailable',
+        message:
+          'Claude runs are not in a Job Object: stopping a run may leave processes it started running',
+      }),
+  });
+  const endRun = (child: ChildProcess) => () => processes.end(child);
   /** Starts the run's teardown, once: a second stop joins the first instead of racing it. */
   const stopRun = (current: NonNullable<typeof run>): Teardown => {
     current.stopping = true;
-    current.teardown ??= killTree(current.child, killFailed);
+    current.teardown ??= killTree(current.child, killFailed, { endJob: endRun(current.child) });
     return current.teardown;
   };
 
@@ -386,6 +401,7 @@ export async function openClaudeSession(options: ClaudeSessionOptions): Promise<
         expectedExit: () => state.stopping,
         report: options.report,
       });
+      processes.contain(state.child);
       state.child.on('close', (code) => {
         if (state.buffer) onLine(state.buffer);
         clearPreview();
@@ -424,7 +440,7 @@ export async function openClaudeSession(options: ClaudeSessionOptions): Promise<
       return claudeSessionId;
     },
     send(text, config = DEFAULT_CONFIG) {
-      if (status === 'closed') return 'closed';
+      if (status === 'closed' || closing) return 'closed';
       if (run) return 'busy';
       start(text.length > MAX_MESSAGE_CHARS ? text.slice(0, MAX_MESSAGE_CHARS) : text, config);
       return 'started';
@@ -442,28 +458,39 @@ export async function openClaudeSession(options: ClaudeSessionOptions): Promise<
     },
     terminate() {
       const current = run;
-      if (!current) return;
-      current.stopping = true;
-      current.teardown?.cancel();
-      current.teardown = killTree(current.child, killFailed, { wait: true });
-    },
-    async close() {
-      if (status === 'closed') return;
-      const current = run;
       if (current) {
-        const teardown = stopRun(current);
-        let timer: NodeJS.Timeout | undefined;
-        await Promise.race([
-          Promise.all([current.done, teardown.done]),
-          new Promise((r) => (timer = setTimeout(r, CLOSE_WAIT_MS))),
-        ]);
-        clearTimeout(timer);
-        // nothing of the teardown outlives close(): a late taskkill could name a reused PID
-        teardown.abandon();
+        current.stopping = true;
+        current.teardown?.cancel();
+        current.teardown = killTree(current.child, killFailed, {
+          wait: true,
+          endJob: endRun(current.child),
+        });
       }
-      setStatus('closed');
-      await server?.close();
-      await files.remove();
+      processes.close();
+    },
+    close() {
+      if (status === 'closed') return Promise.resolve();
+      // a second close() waits for the first instead of running the teardown again
+      closing ??= (async () => {
+        const current = run;
+        if (current) {
+          const teardown = stopRun(current);
+          let timer: NodeJS.Timeout | undefined;
+          await Promise.race([
+            Promise.all([current.done, teardown.done]),
+            new Promise((r) => (timer = setTimeout(r, CLOSE_WAIT_MS))),
+          ]);
+          clearTimeout(timer);
+          // nothing of the teardown outlives close(): a late taskkill could name a reused PID
+          teardown.abandon();
+        }
+        await processes.drain(DRAIN_MS);
+        processes.close();
+        setStatus('closed');
+        await server?.close();
+        await files.remove();
+      })();
+      return closing;
     },
   };
 }

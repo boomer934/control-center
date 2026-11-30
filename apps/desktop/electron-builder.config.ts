@@ -17,6 +17,8 @@ const config: Configuration = {
   // the main bundle, and the Tree-sitter runtime with its .wasm grammars (ADR 0012).
   asarUnpack: [
     '**/node_modules/node-pty/**/*',
+    // the Job Object addon (ADR 0022): a .node file cannot load from inside the archive
+    '**/node_modules/@control-center/job-object/**/*',
     '**/node_modules/@vscode/tree-sitter-wasm/**/*',
     'out/main/project-worker.js',
     'out/main/chunks/**/*',

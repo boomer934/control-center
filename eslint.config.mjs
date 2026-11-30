@@ -42,6 +42,12 @@ export default defineConfig(
     },
   },
   {
+    // The Job Object addon loader (ADR 0022) is CommonJS: a native .node file loads with require.
+    files: ['packages/job-object/index.cjs'],
+    languageOptions: { sourceType: 'commonjs' },
+    rules: { '@typescript-eslint/no-require-imports': 'off' },
+  },
+  {
     // Static design mockups (phase 1c) run in the browser, not in Node.
     files: ['design/**/*.js'],
     languageOptions: {

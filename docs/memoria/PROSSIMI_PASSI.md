@@ -6,13 +6,17 @@ In ordine. Il riferimento tra parentesi è alla fase di `PIANO.md`. Le voci fatt
 
 ## Ora
 
+- **[Codex, subentro temporaneo] Revisione UI/UX.** Claude ha esaurito i crediti. Riprendere `feat/revisione-frontend` dal commit locale `13589c8` in un worktree dedicato. Ribasare su `origin/main`, coordinando i file della chat condivisi con la PR #78. Eseguire `pnpm verify` e provare Vista Live e chat in Electron. Poi fare push, aprire la PR, aggiornare le baseline visive e attendere la CI Windows verde prima del merge. Per vedere le modifiche nell'app installata servirà una nuova build.
+
 **Priorità di prodotto · Codex, capacità e uso simultaneo con Claude Code.** I filoni avanzano in worktree distinti secondo [CORSIE.md](CORSIE.md#priorità-codex-e-lavoro-simultaneo). Su scelta dell'utente (2026-11-27) la 5h viene prima della 5g.
 
 - ✅ **[Claude] (5f.1)** PR A unita (PR #77, ADR 0017). PR B, sessione Codex nel main: unita (PR #79, ADR 0018).
 - ✅ **[Claude] (5h.1)** Unita su `main` (PR #80, `b4ad79f`).
-- **[Claude] (5h.2)** Fatta su `feat/codex-capabilities`: elenchi chiusi dei metodi (`codex/methods.ts`), inventario Codex con i soli metodi di lettura, sonda senza chat, `deprecationNotice` in Console, riga `init` di Claude come lettura additiva. Manca: PR, revisione incrociata di Codex (IPC, processi), merge (utente). Esclusi di proposito `plugin/list` e `app/list` (vanno in rete, oltre 20 s nella prova): da riconsiderare solo dietro un'impostazione dell'utente.
+- ✅ **[Claude] (5h.2)** Inventario e sonda uniti con la PR #81.
 - **[Claude] (5h.6, 5h.7)** Dopo: workflow `compat-watch` con auto-merge limitato a `compat.json` (serve un token dedicato e "Allow auto-merge" nella repo); electron-updater. **Prima del 5h.7 decidere con l'utente** se anticipare anche il packaging NSIS della Fase 10.
-- **[Codex] (5h.3–5h.5)** La 5h.1 è su `main`: fixture ripulite di `experimentalFeature/list`, `skills/list`, `hooks/list`, `plugin/installed`, `mcpServerStatus/list` e `fake-codex` che le serve, più l'invio di `deprecationNotice` e `skills/changed`, così da coprire con test d'integrazione la sonda (`codex/discovery.test.ts`) e la sessione (`gpt-6-luna`); sonda di compatibilità nel bot (`gpt-6.2-sol` high); dopo la 5h.2, vista "Novità e capacità" (`gpt-6.2-sol` medium, impeccable).
+- **[Codex] (5h.3)** PR delle tre fixture previste dal punto C6 e del fake Codex. Revisione Claude e CI prima del merge. Restano come collaudo aggiuntivo fixture per hook e plugin installati e simulazione delle notifiche `deprecationNotice` e `skills/changed`.
+- **[Codex] (5h.4)** Sonda di compatibilità nella PR #82.
+- **[Codex] (5h.5)** Vista "Novità e capacità" (`gpt-6.2-sol` medium, impeccable), con la 5h.2 su `main`.
 - **[Codex] (5f.2)** Con la PR B su `main`: `window.api.codex` (stesse forme di `claude`, `codex:updated`) da collegare alla chat, al pannello agenti, alla Vista Live e al replay, con il selettore e l'avviso anche per Codex; completare `LiveCodexSession` (sottoagenti, piani, ragionamento) e preparare le fixture ripulite. Con la PR A su `main` si può già partire da selettore e avviso per Claude (aggiornamento `config` di `claude:updated`, `claude:configure`, eventi `session.configChanged`). Preparare fixture e test (le azioni rapide 5e+ sono già su `main`, PR #68 e #70) mentre Claude lavora al main. Collegare selettore e avviso nel compositore, pannello agenti, ispettore, normalizzatore, Vista Live e replay quando i contratti sono su `main`.
 - **[Claude + Codex] (5g)** Dopo la 5h e la prima sessione Codex funzionante, dare priorità all'esecuzione simultanea nello stesso repository con worktree separati. Claude prende l'isolamento nel main. Codex prende la Vista Live e la verifica con le due CLI.
 
@@ -21,7 +25,6 @@ Prima di chiudere la 5g, eseguire i [criteri di accettazione](PIANO.md#criteri-d
 ### Altri passi aperti
 
 1. **[Codex] (F6, dopo la 5g)** Infrastruttura: pannelli Docker (sola lettura di default), porte locali e GPU/Ollama, con stati vuoti corretti quando Docker, GPU o Ollama mancano; test di integrazione con servizi simulati. Parte dall'inventario in sola lettura della 5d (ADR 0014). Comprende i log dei container Docker nello stesso scanner del terminale (`createTerminalErrorScanner`, origine `docker`) e i dev server rilevati dalle porte oltre che dai banner. Revisione: Claude `/code-review high` su socket Docker e processi. Prima: riallineare il worktree `control-center-codex` a `main`.
-2. **[Claude]** Riprendere `feat/revisione-frontend` (orchestratore, icone dei file, dock della sessione): verificare che esista sul computer dell'utente e aprire la PR.
 
 ## Dopo
 

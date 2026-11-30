@@ -1,6 +1,6 @@
 # Stato attuale
 
-_Ultimo aggiornamento 2026-11-27 (5h.1 unita su `main` con la PR #80, `b4ad79f`; 5h.2 sul branch `feat/codex-capabilities`, PR da aprire o aperta). Fase 5 (5a–5e+) chiusa: tutte le sotto-fasi su `main`, sintesi in `STORIA.md`. La specifica documentale della 5f è su `main` (PR #67, `c33838b`). La repo GitHub è pubblica dal 2026-11-27. Seguono 5f.2 (Codex) e 5h (Claude), poi 5g e la Fase 6._
+_Ultimo aggiornamento 2026-11-30 (5h.1 unita su `main` con la PR #80, `b4ad79f`; 5h.2 unita con la PR #81). Fase 5 (5a–5e+) chiusa: tutte le sotto-fasi su `main`, sintesi in `STORIA.md`. La specifica documentale della 5f è su `main` (PR #67, `c33838b`). La repo GitHub è pubblica dal 2026-11-27. Seguono 5f.2 (Codex) e 5h (Claude), poi 5g e la Fase 6._
 
 ## Fase
 
@@ -17,7 +17,7 @@ _Ultimo aggiornamento 2026-11-27 (5h.1 unita su `main` con la PR #80, `b4ad79f`;
 - **5f, specifica modello ed effort:** piano, corsie, prossimi passi e storia aggiornati; unita su `main` con la PR #67 (`c33838b`), CI verde. Prima dell'implementazione: contratto/processo in 5f.1 Claude, UI e replay in 5f.2 Codex.
 - **5f.1, PR A (contratto e Claude):** unita su `main` (PR #77, ADR 0017).
 - **5f.1, PR B (sessione Codex nel main):** unita su `main` (PR #79, `c9c38b9`, ADR 0018). Il commit del piano 5h (`e32f4e6`) era rimasto fuori dallo squash: riportato su `feat/capabilities-contract`.
-- **5h, capacità e aggiornamento automatico:** piano approvato in `FASE_5h.md`. 5h.1 (catalogo Claude e contratto `capabilities:*`) unita (PR #80, `b4ad79f`). 5h.2 (inventario Codex, metodi ammessi, sonda senza chat, riga `init` di Claude) su `feat/codex-capabilities`.
+- **5h, capacità e aggiornamento automatico:** piano approvato in `FASE_5h.md`. 5h.1 (catalogo Claude e contratto `capabilities:*`) unita (PR #80, `b4ad79f`). 5h.2 (inventario Codex, metodi ammessi, sonda senza chat, riga `init` di Claude) unita con la PR #81.
 
 **Fase 4 — Prima versione usabile**: ✅ completata il 2026-11-18 (PR #35, #40, #42, #44, #47). Sintesi in `STORIA.md`, voce "Chiusura Fase 4"; il brief `FASE_4.md` è archiviato lì. Sotto-fasi: 4.0 (canale push, da `CORSIE.md`), 4.1 (bridge e sessione), 4.2 (workspace e terminale) e 4.3 (chat e permessi).
 
@@ -38,13 +38,15 @@ _Ultimo aggiornamento 2026-11-27 (5h.1 unita su `main` con la PR #80, `b4ad79f`;
 
 ## Branch
 
-Claude: `feat/codex-capabilities` (5h.2) dalla cartella principale, creato da `main` dopo il merge della #80 (`b4ad79f`); `feat/capabilities-contract` è unito e si può cancellare. Worktree `..\control-center-5f1` e branch locali `feat/codex-session-main`/`feat/codex-session-contract` rimossi; resta da rimuovere `fix/hooks-bridge-hardening` (PR #76 unita). Inoltre `feat/revisione-frontend` (orchestratore, icone dei file, dock della sessione), non ancora in PR e non presente sul remoto: esiste in locale (un commit, `13589c8`, su una base vecchia di `main`), va ribasato. La chiusura della Fase 5 è sul branch della sessione cloud `claude/funny-archimedes-8ecsji`. Codex: il worktree `control-center-codex` va riallineato a `main` prima della Fase 6.
+Claude: `feat/codex-capabilities` (5h.2) unito con la PR #81; `feat/capabilities-contract` è unito e si può cancellare. Worktree `..\control-center-5f1` e branch locali `feat/codex-session-main`/`feat/codex-session-contract` rimossi; resta da rimuovere `fix/hooks-bridge-hardening` (PR #76 unita). Inoltre `feat/revisione-frontend` (orchestratore, icone dei file, dock della sessione), non ancora in PR e non presente sul remoto: esiste in locale (un commit, `13589c8`, su una base vecchia di `main`), va ribasato. La chiusura della Fase 5 è sul branch della sessione cloud `claude/funny-archimedes-8ecsji`. Codex: `control-center-codex` è sul branch `feat/5h3-codex-fixtures`; `feat/5f2-model-effort-ui` resta locale.
 
 ## Punto di ripresa
 
 Dal 2026-11-17 il lavoro va su due corsie parallele, Claude e Codex (ripartizione in [`CORSIE.md`](CORSIE.md)). Ogni agente modifica solo la propria sezione.
 
 ### Corsia Claude
+
+- **Subentro per crediti esauriti (2026-11-27):** Codex ha registrato il passaggio di consegne per la revisione UI/UX. `feat/revisione-frontend` è locale al commit `13589c8`, senza PR. La cartella principale è pulita su `feat/codex-capabilities`; il worktree `control-center-codex` contiene modifiche 5h.3 in corso. Riprendere la revisione in un worktree dedicato con un rebase su `origin/main`, poi collaudo, push e PR come in `PROSSIMI_PASSI.md`.
 
 - **Fatto:** PR #30 (brief della Fase 4), #31 (`sessione-06`) e #32 (plugin di progetto) unite.
 - **Fatto (fixture `Notification`, PR #38):** `sessione-07` registrata di nuovo il 2026-11-17 e ripulita (12 righe di hooks, nessuno stream): un `Read`, un permesso approvato dopo l'attesa (`Notification` con `notification_type: permission_prompt`) e un rifiuto fatto da una persona. Il blocco della 4.1 è tolto. Due lezioni: `npx --version` e `git log -1` sono di sola lettura e Claude Code non chiede il permesso, quindi non nasce `Notification` (serve un comando che scrive, per esempio `Set-Content`); e `VERNIER_HOOKS_SESSION` va impostata nella stessa finestra PowerShell che lancia `claude`, altrimenti gli hooks finiscono in `unnamed.hooks.jsonl`. Un permesso rifiutato a mano lascia solo `PreToolUse`: `mergeClaudeSession` chiude le chiamate rimaste aperte a fine sessione come `tool.failed` con motivo `interrupted` (è un'inferenza: nel live della 4.1 il rifiuto va letto da un altro segnale). Unita su `main` con la PR #38 (`d6d08da`).
@@ -98,7 +100,8 @@ Dal 2026-11-17 il lavoro va su due corsie parallele, Claude e Codex (ripartizion
 
 ### Corsia Codex
 
-- **Prossima priorità:** 5f, Codex in Vernier, poi 5g, uso simultaneo con Claude Code prima della Fase 6. La 5e+ è unita su `main` (PR #68 e #70, ADR 0016). La corsia Codex prepara fixture e verifiche e collega UI e normalizzatore dopo la consegna dei contratti su `main`. Il [collaudo 5g](PIANO.md#criteri-di-accettazione-per-le-sessioni-simultanee) richiede una prova parallela reale su Windows e una revisione Impeccable in Electron.
+- **5h.3 (2026-11-30):** tre risposte ripulite del Codex App Server (`experimentalFeature/list`, `skills/list`, `mcpServerStatus/list`) servite da `fake-codex` sul branch `feat/5h3-codex-fixtures`. Fixture MCP catturata con home isolata e nessun server configurato. Restano revisione Claude e merge.
+- **Prossima priorità:** 5h.5 in un worktree dedicato, dopo la PR della 5h.3 e con la 5h.2 già su `main`. La 5h.4 è in PR #82. Poi 5g e Fase 6.
 - **Dopo la 5g (Fase 6):** pannelli Docker (sola lettura di default), porte locali e GPU/Ollama con stati vuoti corretti, a partire dall'inventario della 5d (ADR 0014). Goal in `PIANO.md`, modello ed effort in `CORSIE.md`. Prima riallineare il worktree a `main`.
 - **Fatto (2026-11-17):** la 4.3 aggiunge chat in streaming nel dock Session, Markdown e codice, strumenti richiudibili, permessi via stdin, Stop, riapertura e ripresa dalla cronologia JSONL per workspace. La Vista Live mostra la timeline essenziale.
 - **Verificato in locale:** `pnpm verify` verde (326 test passati, smoke test con CLI reale saltato) e 53 E2E Electron funzionali verdi, inclusi i due casi con il finto `claude`. Gli snapshot preesistenti dei componenti sono esclusi da questa esecuzione locale.

@@ -4,6 +4,18 @@ Diario delle sessioni, con la voce più recente in alto. Ogni voce: cosa è stat
 
 ---
 
+## 2026-11-30 — Fixture Codex App Server (5h.3)
+
+- **Fatto.** Tre risposte del Codex App Server ripulite e servite da `fake-codex`: `experimentalFeature/list`, `skills/list` e `mcpServerStatus/list`.
+- **Decisioni.** Home isolata per la risposta MCP e percorsi fittizi nella skill. Il sanitizer ammette il campo `skills` solo nella posizione prevista della fixture dedicata.
+- **Verifica.** Controllo delle 19 fixture e `pnpm verify` verdi. Il test della sonda copre le risposte nuove e i metodi ancora non supportati.
+- **Problemi.** Restano revisione Claude e merge.
+
+## 2026-11-27 — Passaggio della revisione UI/UX a Codex
+
+- **Decisione.** Claude ha esaurito i crediti. Codex prende temporaneamente in carico la ripresa di `feat/revisione-frontend`.
+- **Fatto.** Verificati il commit locale `13589c8` e i worktree. Registrati rebase, collaudo Electron, push e PR come prossimi passi.
+
 ## 2026-11-27 — Inventario Codex, metodi ammessi e sonde (5h.2)
 
 - **Fatto.** PR #80 unita (`b4ad79f`). Su `feat/codex-capabilities`: elenchi chiusi dei metodi dell'app-server (`codex/methods.ts`) obbligatori in `createRpcClient`, con rifiuto prima dell'invio; inventario Codex (`codex/inventory.ts`) da feature, skill, hook, plugin installati, server MCP e tool, capacità del provider, profili e modelli; sonda senza chat (`codex/discovery.ts`); `deprecationNotice` in Console e `skills/changed` che rinnova la lettura; tool, MCP, plugin e skill della riga `init` di Claude nell'inventario.

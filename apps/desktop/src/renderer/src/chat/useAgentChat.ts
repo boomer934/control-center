@@ -23,6 +23,8 @@ interface Chat {
   permissions: ClaudePermission[];
   draft: string;
   catalog?: AgentCatalog | undefined;
+  /** The worktree and branch the main bound the open session to (5g.1); the UI is 5g.2's. */
+  worktree?: { name: string; branch: string | null };
   dismissedModelWarning?: boolean;
   muteModelWarnings?: boolean;
   error?: string;
@@ -73,6 +75,8 @@ function applyUpdate(chat: Chat, update: ClaudeUpdate): Chat {
         ...chat,
         records: [...chat.records, { kind: 'checkpoint-warning', code: update.code }],
       };
+    case 'worktree':
+      return { ...chat, worktree: { name: update.name, branch: update.branch } };
   }
 }
 

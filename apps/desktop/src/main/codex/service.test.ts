@@ -54,6 +54,8 @@ function setup(
     report: () => {},
     program: async () => program ?? undefined,
     open,
+    worktree: async (root: string) => ({ key: root.toLowerCase(), name: 'ws', branch: null }),
+    verifyRoot: async () => true,
   });
   const updates: ClaudeUpdate[] = [];
   return {
@@ -67,6 +69,8 @@ function setup(
     setStatus: (s: typeof status) => (status = s),
   };
 }
+
+const WORKTREE = 'c:\\ws';
 
 describe('createCodexService', () => {
   it('publishes the catalog of the session and checks choices against it', async () => {
@@ -86,7 +90,7 @@ describe('createCodexService', () => {
     );
     expect(h.service.configure(2, { id: ID, model: 'gpt-6-luna', effort: null })).toBe('closed');
     expect(h.service.configure(1, { id: ID, model: 'gpt-6-luna', effort: null })).toBe('applied');
-    expect(await h.service.send(1, ID, 'hi', () => true)).toBe('started');
+    expect(await h.service.send(1, ID, 'hi')).toBe('started');
     expect(h.send).toHaveBeenCalledWith('hi', { model: 'gpt-6-luna', effort: null });
   });
 
@@ -97,7 +101,7 @@ describe('createCodexService', () => {
     );
   });
 
-  it('waits for a Claude turn on the same workspace when it takes a checkpoint', async () => {
+  it('waits for a Claude turn on the same worktree', async () => {
     const dataDir = mkdtempSync(join(tmpdir(), 'cc-codex-svc-'));
     dirs.push(dataDir);
     const base = setup();
@@ -119,33 +123,19 @@ describe('createCodexService', () => {
         } satisfies AgentSession;
       }) as unknown as typeof openCodexSession,
       prepareTurn: async () => null,
+      worktree: async (root: string) => ({ key: root.toLowerCase(), name: 'ws', branch: null }),
+      verifyRoot: async () => true,
     });
     await service.start(1, { id: ID, workspaceId: WS }, 'C:\\ws', base.publish);
-    expect(
-      await service.send(
-        1,
-        ID,
-        'hi',
-        () => true,
-        () => true,
-      ),
-    ).toBe('busy');
-    expect(
-      await service.send(
-        1,
-        ID,
-        'hi',
-        () => true,
-        () => false,
-      ),
-    ).toBe('started');
+    expect(await service.send(1, ID, 'hi', (key) => key === WORKTREE)).toBe('busy');
+    expect(await service.send(1, ID, 'hi', () => false)).toBe('started');
   });
 
   it('keeps its history apart from Claude and restores the last valid choice', async () => {
     const h = setup();
     await h.service.start(1, { id: ID, workspaceId: WS }, 'C:\\ws', h.publish);
     h.service.configure(1, { id: ID, model: 'gpt-6-luna', effort: 'low' });
-    await h.service.send(1, ID, 'hi', () => true);
+    await h.service.send(1, ID, 'hi');
     // the session reports its events and its thread id as Codex would
     const options = h.opened[0]!;
     options.onSessionId('01a21e97-6223-7a62-857e-ebdd926bb3d2');

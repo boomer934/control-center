@@ -30,6 +30,7 @@ import {
   untrackedDiff,
   type RunGit,
 } from './repository';
+import { worktreeKey } from '../agents/worktree';
 
 interface Context {
   root: string;
@@ -107,14 +108,20 @@ function code(error: unknown): GitError {
 }
 
 export function createGitService() {
+  /**
+   * Worktree keys (`worktreeKey`) with a panel write or a checkpoint in progress. One key per
+   * worktree, whatever folder of it a session opened (5g.1): agent turns check the same set.
+   */
   const locks = new Set<string>();
   const previews = new Map<number, Preview>();
 
   async function access<T>(ctx: Context, exclusive: boolean, run: (git: RunGit) => Promise<T>) {
     const reason = (error: GitError) => ({ ok: false as const, error });
     if (!ctx.active()) return reason('workspace-unavailable');
-    if (locks.has(ctx.root) || (exclusive && ctx.busy())) return reason('busy');
-    if (exclusive) locks.add(ctx.root);
+    // The panel only writes when the workspace is the worktree's root (`openRepository`).
+    const key = worktreeKey(ctx.root);
+    if (locks.has(key) || (exclusive && ctx.busy())) return reason('busy');
+    if (exclusive) locks.add(key);
     try {
       const git = await openRepository(ctx.root);
       if (!git) return reason('not-repository');
@@ -124,7 +131,7 @@ export function createGitService() {
     } catch (error) {
       return reason(code(error));
     } finally {
-      if (exclusive) locks.delete(ctx.root);
+      if (exclusive) locks.delete(key);
     }
   }
 
@@ -137,9 +144,17 @@ export function createGitService() {
     clearOwner(owner: number) {
       previews.delete(owner);
     },
-    async checkpoint(root: string, workspaceId: string, active: () => boolean, create: boolean) {
-      if (locks.has(root)) fail('busy');
-      locks.add(root);
+    /** Whether a panel write or a checkpoint holds the worktree `key`. */
+    isLocked: (key: string) => locks.has(key),
+    async checkpoint(
+      root: string,
+      workspaceId: string,
+      active: () => boolean,
+      create: boolean,
+      key = worktreeKey(root),
+    ) {
+      if (locks.has(key)) fail('busy');
+      locks.add(key);
       try {
         if (!active()) fail('workspace-unavailable');
         if (!create) return null;
@@ -151,7 +166,7 @@ export function createGitService() {
           return saveCheckpoint(git, workspaceId, state);
         });
       } finally {
-        locks.delete(root);
+        locks.delete(key);
       }
     },
     status: (ctx: Context) =>

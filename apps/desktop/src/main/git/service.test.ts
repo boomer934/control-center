@@ -15,6 +15,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { GitStatusSchema } from '@control-center/ipc-contract';
 import { checkpointRef, restorePlan, saveCheckpoint } from './checkpoints';
 import { openRepository } from './repository';
+import { worktreeKey } from '../agents/worktree';
 import { createGitService, statusFiles } from './service';
 
 const workspaceId = 'a'.repeat(64);
@@ -329,6 +330,32 @@ describe('Git workspace on temporary repositories', { timeout: 20_000 }, () => {
       error: 'busy',
     });
     expect(git('diff', '--cached', '--name-only')).toBe('');
+  });
+
+  it('holds one lock per worktree that turns opened in a subfolder also see (5g.1)', async () => {
+    await initialCommit();
+    await write('tracked.txt', 'changed');
+    const key = worktreeKey(root);
+    const seen: boolean[] = [];
+    let subfolderCheckpoint: Promise<unknown> | undefined;
+    const busy = () => {
+      seen.push(service.isLocked(key));
+      // a session opened in `src` checkpoints under the key of the worktree it belongs to
+      subfolderCheckpoint ??= service.isLocked(key)
+        ? service
+            .checkpoint(join(root, 'src'), workspaceId, () => true, true, key)
+            .catch((error: unknown) => error)
+        : undefined;
+      return false;
+    };
+    expect(await service.stage({ ...ctx(), busy }, 'tracked.txt', true)).toEqual({
+      ok: true,
+      value: null,
+    });
+    // checked once before taking the lock, then again just before writing
+    expect(seen).toEqual([false, true]);
+    expect(await subfolderCheckpoint).toMatchObject({ reason: 'busy' });
+    expect(service.isLocked(key)).toBe(false);
   });
 
   it('leaves the repository unchanged when a later ignored file occupies a restore target', async () => {

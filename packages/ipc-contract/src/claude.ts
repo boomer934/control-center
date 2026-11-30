@@ -82,11 +82,32 @@ export const ClaudeCheckpointWarningSchema = z.strictObject({
   kind: z.literal('checkpoint-warning'),
   code: GitErrorSchema,
 });
+/** Printable text without control characters: names Git and the file system gave the main. */
+const WorktreeTextSchema = z
+  .string()
+  .min(1)
+  .max(255)
+  // eslint-disable-next-line no-control-regex -- control characters are what this rejects.
+  .regex(/^[^\u0000-\u001f\u007f]+$/u);
+/**
+ * Where a session works (phase 5g.1): the Git worktree that holds the session's workspace and its
+ * branch when the session opened (`null`: detached HEAD or not a Git repository). The main sends
+ * it once the session is open, and saves it in the history with the first prompt of each opening,
+ * so the replay can tell two sessions on two worktrees apart.
+ */
+export const ClaudeWorktreeSchema = z.strictObject({
+  kind: z.literal('worktree'),
+  /** The worktree folder's name, never its full path. */
+  name: WorktreeTextSchema,
+  branch: WorktreeTextSchema.nullable(),
+});
+export type ClaudeWorktree = z.infer<typeof ClaudeWorktreeSchema>;
 export const ClaudeHistoryRecordSchema = z.discriminatedUnion('kind', [
   ClaudePromptSchema,
   ClaudeEventsSchema,
   ClaudeCheckpointSchema,
   ClaudeCheckpointWarningSchema,
+  ClaudeWorktreeSchema,
 ]);
 export type ClaudeHistoryRecord = z.infer<typeof ClaudeHistoryRecordSchema>;
 export const ClaudeHistoryListSchema = z
@@ -115,6 +136,7 @@ export const ClaudeUpdateSchema = z.discriminatedUnion('kind', [
   ClaudePromptSchema.extend(ClaudeTargetSchema.shape),
   ClaudeCheckpointSchema.extend(ClaudeTargetSchema.shape),
   ClaudeCheckpointWarningSchema.extend(ClaudeTargetSchema.shape),
+  ClaudeWorktreeSchema.extend(ClaudeTargetSchema.shape),
   ClaudeTargetSchema.extend({
     kind: z.literal('partial'),
     text: z.string().max(MAX_CLAUDE_PARTIAL_CHARS),

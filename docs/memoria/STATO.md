@@ -1,6 +1,6 @@
 # Stato attuale
 
-_Ultimo aggiornamento 2026-11-30. Su `main`: 5h.1 (PR #80), 5h.2 (PR #81), 5h.4 (PR #82), 5h.7 (PR #83), 5h.6 (PR #84 e #89, collaudata con la PR automatica #91), 5h.3 (PR #85), la revisione frontend (PR #86) e la 5h.5 (PR #87), la 5f.2 (PR #78, `43d5e72`). Prossima: 5g.1 (Claude), poi 5g.2 e Fase 6. Fase 5 (5a–5e+) chiusa, sintesi in `STORIA.md`. La repo GitHub è pubblica dal 2026-11-27._
+_Ultimo aggiornamento 2026-11-30. Su `main`: 5h.1 (PR #80), 5h.2 (PR #81), 5h.4 (PR #82), 5h.7 (PR #83), 5h.6 (PR #84 e #89, collaudata con la PR automatica #91), 5h.3 (PR #85), la revisione frontend (PR #86) e la 5h.5 (PR #87), la 5f.2 (PR #78, `43d5e72`). In corso: 5g.1 (Claude) su `feat/5g1-session-isolation`, in revisione; poi 5g.2 e Fase 6. Fase 5 (5a–5e+) chiusa, sintesi in `STORIA.md`. La repo GitHub è pubblica dal 2026-11-27._
 
 ## Fase
 
@@ -39,7 +39,7 @@ _Ultimo aggiornamento 2026-11-30. Su `main`: 5h.1 (PR #80), 5h.2 (PR #81), 5h.4 
 
 ## Branch
 
-Claude: `docs/chiusura-5f2` nella cartella principale (solo memoria); `docs/collaudo-5h6` è unito. `fix/pty-env-filter` (PR #88, `b64ad39`) e `fix/compat-probe-install` (PR #89, `54d1e3e`) sono uniti; anche `feat/compat-watch`, `feat/revisione-frontend`, `feat/codex-capabilities` e `feat/capabilities-contract` sono uniti e si possono cancellare; resta da rimuovere `fix/hooks-bridge-hardening` (PR #76 unita). La chiusura della Fase 5 è sul branch della sessione cloud `claude/funny-archimedes-8ecsji`.
+Claude: `feat/5g1-session-isolation` nella cartella principale (5g.1). `docs/chiusura-5f2` e `docs/collaudo-5h6` sono uniti. `fix/pty-env-filter` (PR #88, `b64ad39`) e `fix/compat-probe-install` (PR #89, `54d1e3e`) sono uniti; anche `feat/compat-watch`, `feat/revisione-frontend`, `feat/codex-capabilities` e `feat/capabilities-contract` sono uniti e si possono cancellare; resta da rimuovere `fix/hooks-bridge-hardening` (PR #76 unita). La chiusura della Fase 5 è sul branch della sessione cloud `claude/funny-archimedes-8ecsji`.
 
 Codex: `codex/5f2-integration` in `control-center-codex` per la [PR #78](https://github.com/boomer934/control-center/pull/78), riallineata a `main` (`12bcae7`). I worktree 5h.3, 5h.4, 5h.5 e 5h.7 contengono branch già uniti tramite le PR #85, #82, #87 e #83. Anche `feat/compat-watch` e `feat/revisione-frontend` sono su `main` (PR #84 e #86).
 
@@ -106,7 +106,11 @@ Dal 2026-11-17 il lavoro va su due corsie parallele, Claude e Codex (ripartizion
 - **5h.6 collaudata (2026-11-30):** con il secret `COMPAT_BOT_TOKEN` creato dall'utente, il `workflow_dispatch` 46455803688 su `main` è verde nei tre job. La [PR #91](https://github.com/boomer934/control-center/pull/91) aggiunge solo Claude Code 2.1.332 a `compat.json` e si è unita da sola a CI verde (`4ad0a70`). La [issue #90](https://github.com/boomer934/control-center/issues/90) riporta Codex 0.172.0 `changed`: protocollo invariato, due feature nuove e due cambi di stadio. PR e auto-merge risultano dell'utente `boomer934`, perché il token fine-grained agisce a suo nome.
 - **Issue #90 valutata:** l'app non usa le feature cambiate in Codex 0.172.0. La [PR #93](https://github.com/boomer934/control-center/pull/93) (`fix/compat-codex-0172`) aggiunge 0.172.0 a `compat.json` e rigenera `codex-protocol.json` da una sonda locale di 0.172.0. Metodi e campi sono identici; cambiano solo `version` e `features`. Senza la nuova base, ogni versione successiva ripeterebbe lo stesso `changed`. `pnpm verify` verde; una prima esecuzione ha dato un errore non gestito che non si è ripetuto.
 - **PR #92 e #93 unite (2026-11-30, `12bcae7`), issue #90 chiusa:** la 5h.6 è conclusa.
-- **Ora (punto di ripresa):** la 5f.2 è unita (PR #78, `43d5e72`) e una sessione Codex reale gira dall'app. Prossimo task della corsia Claude: 5g.1, isolamento delle sessioni simultanee nel main (Opus 5.5 high, revisione incrociata di Codex prima del merge), branch proposto `feat/5g1-session-isolation`.
+- **Ora (punto di ripresa, 2026-11-30):** 5g.1 implementata su `feat/5g1-session-isolation` (ADR 0021); corretti i due rilievi della revisione Codex della PR #96 (lock unico per worktree con il pannello Git, worktree riletto prima di ogni turno), in attesa di nuova revisione e merge.
+  - I turni si escludono per worktree Git (`agents/worktree.ts`, chiave = radice canonica del worktree in minuscolo), tra provider, finestre e pannello Git.
+  - `send`, `respond` e il checkpoint controllano la radice della sessione (`resolveWorkspaceRoot`) invece del workspace attivo; l'avvio richiede ancora il workspace attivo.
+  - Contratto: aggiornamento e record di cronologia `worktree` (nome cartella, branch). Scelte dell'utente: niente riserva esclusiva del worktree; controlli allentati alla radice della sessione.
+  - Verificato: `pnpm verify` verde (656 test), E2E `claude`, `codex` e `security` verdi (29). **Non fatti:** suite E2E completa, prova con le due CLI reali in parallelo (criteri della 5g). Prossimo passo: revisione incrociata di Codex sulla PR, poi merge.
 - **Fatto (revisione del frontend, ADR 0019, branch `feat/revisione-frontend`, rebase su `main` del 2026-11-30):**
   - orchestratore sopra la mappa con i rami verso i file toccati, nel colore scelto (token `--orch-*`, pulsante "Branches"), e satelliti per i subagenti;
   - icone per tipo di file (`--ft-*`), stati con fondo tinto, cartelle richiudibili una alla volta (intestazioni e nodi `dir`, opzione `collapsed`), "Fold all";

@@ -469,11 +469,13 @@ test('runs a Claude session from the renderer and streams its AgentEvents', asyn
     const events: Array<{ type: string; source: string; seq: number }> = [];
     const records: string[] = [];
     const statuses: Array<{ status: string; hooks: boolean }> = [];
+    const worktrees: Array<{ name: string; branch: string | null }> = [];
     let resolveIdle: () => void = () => {};
     const idle = new Promise<void>((r) => (resolveIdle = r));
     const stop = api.claude.onUpdated((u) => {
       if (u.id !== id) return;
       if (u.kind === 'prompt' || u.kind === 'events') records.push(u.kind);
+      if (u.kind === 'worktree') worktrees.push({ name: u.name, branch: u.branch });
       if (u.kind === 'events') events.push(...u.events);
       if (u.kind === 'status') {
         statuses.push({ status: u.status, hooks: u.hooks });
@@ -488,15 +490,22 @@ test('runs a Claude session from the renderer and streams its AgentEvents', asyn
     stop();
     const [summary] = await api.claude.listHistory({ workspaceId });
     const saved = summary && (await api.claude.readHistory({ workspaceId, historyId: summary.id }));
-    return { started, sent, events, records, saved, statuses, emptyMessage, closed };
+    return { started, sent, events, records, saved, statuses, worktrees, emptyMessage, closed };
   });
 
   expect(result.started).toBe('started');
+  // 5g.1: the worktree reaches the chat once the session opens, and the history after the prompt
+  expect(result.worktrees).toHaveLength(1);
+  expect(result.worktrees[0]?.name).toMatch(/\S/);
   expect(result.sent).toBe('started');
   expect(result.statuses[0]).toEqual({ status: 'idle', hooks: true });
   expect(result.statuses.map((s) => s.status)).toContain('running');
   expect(result.records.slice(0, 2)).toEqual(['prompt', 'events']);
-  expect(result.saved?.records.map((record) => record.kind)).toEqual(result.records);
+  expect(result.saved?.records.map((record) => record.kind)).toEqual([
+    'prompt',
+    'worktree',
+    ...result.records.slice(1),
+  ]);
   expect(result.events.map((e) => e.seq)).toEqual(result.events.map((_, i) => i));
   expect(result.events[0]?.type).toBe('session.started');
   expect(result.events.at(-1)?.type).toBe('session.ended');

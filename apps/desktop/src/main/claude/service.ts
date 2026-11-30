@@ -1,9 +1,9 @@
 // The Claude sessions of the app's windows, behind the `claude:*` IPC methods: the shared agent
 // service (../agents/service.ts) with Claude's program, catalog and session.
 import type { ErrorInput } from '@control-center/app-log';
-import type { AgentConfig, AgentModel, GitCheckpoint } from '@control-center/ipc-contract';
+import type { AgentConfig, AgentModel } from '@control-center/ipc-contract';
 import { MAX_CLAUDE_SESSIONS, type ClaudeStartResult } from '@control-center/ipc-contract/claude';
-import { createAgentService, type AgentSession } from '../agents/service';
+import { createAgentService, type AgentServiceDeps, type AgentSession } from '../agents/service';
 import type { Program } from './cli';
 import { claudeCatalog, readClaudeDefaults } from './models';
 import { openClaudeSession, type ClaudeSessionOptions } from './session';
@@ -24,12 +24,9 @@ export interface ClaudeServiceDeps {
   /** What a session's `system/init` line listed (phase 5h.2), for the capability inventory. */
   onCapabilities?: ClaudeSessionOptions['onCapabilities'];
   open?: typeof openClaudeSession;
-  prepareTurn?: (
-    root: string,
-    workspaceId: string,
-    active: () => boolean,
-    create: boolean,
-  ) => Promise<GitCheckpoint | null>;
+  prepareTurn?: AgentServiceDeps<Program>['prepareTurn'];
+  worktree?: AgentServiceDeps<Program>['worktree'];
+  verifyRoot?: AgentServiceDeps<Program>['verifyRoot'];
 }
 
 const NO_CONFIG: AgentConfig = { model: null, effort: null };
@@ -61,6 +58,8 @@ export function createClaudeService(deps: ClaudeServiceDeps) {
     maxSessions: MAX_CLAUDE_SESSIONS,
     env: deps.env,
     prepareTurn: deps.prepareTurn,
+    worktree: deps.worktree,
+    verifyRoot: deps.verifyRoot,
     beforeFirstStart: cleaned,
     program: async () => {
       const found = await deps.programs();

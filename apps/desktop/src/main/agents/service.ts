@@ -2,10 +2,13 @@
 //
 // Like the terminals (4.2), every session belongs to the window that opened it (`owner`): only
 // that window can drive it, only that window receives its updates, and the session closes with
-// the window. A message is sent only while the session's workspace is still the active one. The
-// provider only changes how a session runs (`open`), what can be chosen (`catalog`) and where its
-// history lives.
+// the window. Since 5g.1 (ADR 0021) a session is bound to the root it opened in, not to the active
+// workspace: a message or a permission decision passes while that root still resolves to the same
+// canonical folder, so sessions on two worktrees run and answer side by side. Turns exclude each
+// other per Git worktree, across providers and windows. The provider only changes how a session
+// runs (`open`), what can be chosen (`catalog`) and where its history lives.
 import { randomUUID } from 'node:crypto';
+import { win32 } from 'node:path';
 import type { ErrorInput } from '@control-center/app-log';
 import { makeTextCleaner, type AgentEvent, type ErrorDraft } from '@control-center/event-schema';
 import {
@@ -24,9 +27,12 @@ import {
   type ClaudePermissionChoice,
   type ClaudeSendResult,
   type ClaudeUpdate,
+  type ClaudeWorktree,
 } from '@control-center/ipc-contract/claude';
 import { GitFailure } from '../git/repository';
 import { createClaudeHistory } from '../claude/history';
+import { resolveWorkspaceRoot } from '../workspace/paths';
+import { describeWorktree, worktreeKey, type Worktree } from './worktree';
 
 export type AgentProvider = 'claude' | 'codex';
 export type AgentSessionStatus = 'idle' | 'running' | 'closed';
@@ -98,22 +104,41 @@ export interface AgentServiceDeps<P> {
   /** Runs before the first session opens (Claude: folders left by a crash). */
   beforeFirstStart?: Promise<void>;
   env?: NodeJS.ProcessEnv;
+  /**
+   * The checkpoint before a turn. `worktreeKey` is the session's worktree, checked just before:
+   * the Git panel and the checkpoints share one lock per worktree (5g.1).
+   */
   prepareTurn?: (
     root: string,
     workspaceId: string,
     active: () => boolean,
     create: boolean,
+    worktreeKey: string,
   ) => Promise<GitCheckpoint | null>;
+  /** The worktree holding a session's root, read at every start and turn. Default: Git. */
+  worktree?: (root: string) => Promise<Worktree>;
+  /**
+   * Whether a session's root still resolves to the same canonical folder: checked before every
+   * message and permission decision. Default: `resolveWorkspaceRoot`.
+   */
+  verifyRoot?: (root: string) => Promise<boolean>;
 }
+
+const verifyCanonical = async (root: string) => (await resolveWorkspaceRoot(root)) === root;
 
 interface Entry {
   owner: number;
   workspaceId: string;
   root: string;
+  worktree: Worktree;
+  /** The worktree record is saved with the first prompt of each opening. */
+  worktreeSaved?: boolean;
   preparing?: boolean;
   firstTurnStarted?: boolean;
   historyId: string;
   record?: (record: ClaudeHistoryRecord) => void;
+  /** Writes a record to the history without publishing it (the chat already has it). */
+  save?: (record: ClaudeHistoryRecord) => void;
   clean: (text: string) => string;
   publish: Publish;
   /** Model and effort for the next turn, and what could be chosen. */
@@ -126,6 +151,13 @@ interface Entry {
 
 const NO_CONFIG: AgentConfig = { model: null, effort: null };
 const LABEL: Record<AgentProvider, string> = { claude: 'Claude', codex: 'Codex' };
+
+/** The session's worktree as the chat and the history see it: name and branch, cleaned. */
+function worktreeRecord(entry: Entry): ClaudeWorktree {
+  const name = entry.clean(entry.worktree.name);
+  const branch = entry.worktree.branch && entry.clean(entry.worktree.branch);
+  return { kind: 'worktree', name: name || 'workspace', branch: branch || null };
+}
 
 /**
  * The model and effort the user last chose in a saved session, from its `session.configChanged`
@@ -141,11 +173,6 @@ export function lastChosenConfig(records: readonly ClaudeHistoryRecord[]): Agent
   return found;
 }
 
-/** A sessions' registry, shared by every provider's service (the Git panel asks all of them). */
-export interface AgentServiceView {
-  isWorkspaceBusy(workspaceId: string): boolean;
-}
-
 export function createAgentService<P>(deps: AgentServiceDeps<P>) {
   const { provider } = deps;
   const label = LABEL[provider];
@@ -154,15 +181,18 @@ export function createAgentService<P>(deps: AgentServiceDeps<P>) {
   const history = createClaudeHistory(deps.dataDir, `${provider}-history`);
   const accepts = deps.accepts ?? ((config, catalog) => isConfigInCatalog(config, catalog.models));
   const ready = deps.beforeFirstStart ?? Promise.resolve();
+  const readWorktree = deps.worktree ?? ((root: string) => describeWorktree(root));
+  const verifyRoot = deps.verifyRoot ?? verifyCanonical;
 
   const owned = (owner: number | undefined, id: string) => {
     const entry = sessions.get(id);
     return entry && !entry.closed && entry.owner === owner ? entry : undefined;
   };
-  const isWorkspaceBusy = (workspaceId: string) =>
+  /** A turn, a checkpoint being taken or a session still closing keeps its worktree busy. */
+  const isWorktreeBusy = (key: string) =>
     [...sessions.values()].some(
       (entry) =>
-        entry.workspaceId === workspaceId &&
+        entry.worktree.key === key &&
         (entry.preparing || entry.session?.status === 'running' || (entry.closed && entry.closing)),
     );
 
@@ -199,6 +229,8 @@ export function createAgentService<P>(deps: AgentServiceDeps<P>) {
         owner,
         workspaceId,
         root: cwd,
+        // Until Git answers, the workspace itself: a turn cannot start before the session opens.
+        worktree: { key: worktreeKey(cwd), name: win32.basename(cwd) || 'workspace', branch: null },
         historyId,
         clean,
         publish,
@@ -213,7 +245,8 @@ export function createAgentService<P>(deps: AgentServiceDeps<P>) {
           release(id, entry);
           return 'history-unavailable';
         }
-        const program = await deps.program();
+        const [program, worktree] = await Promise.all([deps.program(), readWorktree(cwd)]);
+        entry.worktree = worktree;
         const saved = previous ? lastChosenConfig(previous.records) : undefined;
         entry.catalog = await deps.catalog(saved);
         // A saved choice the catalog no longer offers (or never did: an altered file) is dropped,
@@ -238,6 +271,7 @@ export function createAgentService<P>(deps: AgentServiceDeps<P>) {
           write(record);
           publish({ ...record, id });
         };
+        entry.save = write;
         entry.opening = deps.open(
           {
             sessionId: id,
@@ -278,6 +312,7 @@ export function createAgentService<P>(deps: AgentServiceDeps<P>) {
         entry.session = session;
         publish({ kind: 'status', id, status: 'idle', hooks: hooksOn });
         publish({ kind: 'config', id, catalog: entry.catalog });
+        publish({ ...worktreeRecord(entry), id });
         return 'started';
       } catch (error) {
         release(id, entry);
@@ -296,20 +331,35 @@ export function createAgentService<P>(deps: AgentServiceDeps<P>) {
       owner: number | undefined,
       id: string,
       text: string,
-      isActive: (workspaceId: string) => boolean,
-      /** Sessions of other providers that would make the workspace busy too. */
-      othersBusy: (workspaceId: string) => boolean = () => false,
+      /** Sessions of other providers (and Git panel writes) that would make the worktree busy. */
+      othersBusy: (worktreeKey: string) => boolean = () => false,
     ): Promise<ClaudeSendResult> {
-      const entry = owned(owner, id);
-      if (!entry) return 'closed';
-      if (!isActive(entry.workspaceId)) return 'workspace-unavailable';
-      if (!entry.session || entry.preparing || entry.session.status === 'running') return 'busy';
-      const session = entry.session;
-      const active = () => !entry.closed && isActive(entry.workspaceId);
+      const usable = () => {
+        const entry = owned(owner, id);
+        if (!entry) return 'closed';
+        if (!entry.session || entry.preparing || entry.session.status === 'running') return 'busy';
+        return entry;
+      };
+      const before = usable();
+      if (typeof before === 'string') return before;
+      // The worktree is read again: Git initialized in a parent folder (or a removed repository)
+      // moves the session to another lock key, and the session must be opened again (5g.1).
+      const [rooted, current] = await Promise.all([
+        verifyRoot(before.root).catch(() => false),
+        readWorktree(before.root).catch(() => undefined),
+      ]);
+      if (!rooted || current?.key !== before.worktree.key)
+        return owned(owner, id) ? 'workspace-unavailable' : 'closed';
+      // Checked again after the wait: another send, a close or a turn may have come in between.
+      const entry = usable();
+      if (typeof entry === 'string') return entry;
+      if (entry !== before) return 'closed';
+      if (isWorktreeBusy(entry.worktree.key) || othersBusy(entry.worktree.key)) return 'busy';
+      const session = entry.session!;
+      const active = () => !entry.closed;
       let checkpoint: GitCheckpoint | null = null;
       let checkpointWarning: GitError | undefined;
       if (deps.prepareTurn) {
-        if (isWorkspaceBusy(entry.workspaceId) || othersBusy(entry.workspaceId)) return 'busy';
         entry.preparing = true;
         try {
           checkpoint = await deps.prepareTurn(
@@ -317,6 +367,7 @@ export function createAgentService<P>(deps: AgentServiceDeps<P>) {
             entry.workspaceId,
             active,
             !entry.firstTurnStarted,
+            entry.worktree.key,
           );
         } catch (error) {
           if (entry.closed) return 'closed';
@@ -338,7 +389,6 @@ export function createAgentService<P>(deps: AgentServiceDeps<P>) {
           entry.preparing = false;
         }
         if (entry.closed) return 'closed';
-        if (!active()) return 'workspace-unavailable';
       }
       const record = entry.record;
       const earlyRecords: ClaudeHistoryRecord[] = [];
@@ -358,13 +408,17 @@ export function createAgentService<P>(deps: AgentServiceDeps<P>) {
           .clean(text.slice(0, MAX_CLAUDE_MESSAGE_CHARS))
           .slice(0, MAX_CLAUDE_MESSAGE_CHARS),
       });
+      if (!entry.worktreeSaved) {
+        entry.worktreeSaved = true;
+        entry.save?.(worktreeRecord(entry));
+      }
       if (checkpoint) record?.({ kind: 'checkpoint', checkpoint });
       if (checkpointWarning) record?.({ kind: 'checkpoint-warning', code: checkpointWarning });
       for (const event of earlyRecords) record?.(event);
       return result;
     },
 
-    isWorkspaceBusy,
+    isWorktreeBusy,
 
     /**
      * Errors a terminal of `owner` found in `workspaceId` (phase 5e): they join the events of
@@ -376,13 +430,18 @@ export function createAgentService<P>(deps: AgentServiceDeps<P>) {
           entry.session?.reportErrors(errors, at);
     },
 
-    respond(
+    /**
+     * A permission decision for one pending request of one session. The request ids are the
+     * session's own: a decision never reaches another session, even on the same worktree.
+     */
+    async respond(
       owner: number | undefined,
       request: { id: string; requestId: string; choice: ClaudePermissionChoice },
-      isActive: (workspaceId: string) => boolean,
-    ): boolean {
+    ): Promise<boolean> {
       const entry = owned(owner, request.id);
-      if (!entry?.session || !isActive(entry.workspaceId)) return false;
+      if (!entry?.session || !(await verifyRoot(entry.root).catch(() => false))) return false;
+      // The same session, still open: not one closed and reopened under the same id meanwhile.
+      if (owned(owner, request.id) !== entry) return false;
       return entry.session.respond(request.requestId, request.choice);
     },
 

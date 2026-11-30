@@ -26,6 +26,7 @@ function setup(
 ) {
   const dataDir = mkdtempSync(join(tmpdir(), 'cc-svc-'));
   dirs.push(dataDir);
+  const root = { ok: true };
   const opened: Array<
     ClaudeSessionOptions & {
       send: ReturnType<typeof vi.fn>;
@@ -62,6 +63,8 @@ function setup(
     defaults: async () => DEFAULTS,
     open,
     prepareTurn,
+    worktree: async (root) => ({ key: root.toLowerCase(), name: 'ws', branch: 'main' }),
+    verifyRoot: async () => root.ok,
   });
   const updates: ClaudeUpdate[] = [];
   return {
@@ -71,11 +74,13 @@ function setup(
     updates,
     publish: (u: ClaudeUpdate) => updates.push(u),
     reports,
+    root,
   };
 }
 
-const active = () => true;
 const NONE = { model: null, effort: null };
+/** Saved after the first prompt of each opening (5g.1). */
+const WORKTREE = { kind: 'worktree', name: 'ws', branch: 'main' } as const;
 const DEFAULTS = { model: 'opus', effort: null };
 
 describe('Claude service', () => {
@@ -91,15 +96,15 @@ describe('Claude service', () => {
     prepare.mockResolvedValue(null);
     const { service, opened, publish, updates } = setup(undefined, undefined, prepare);
     await service.start(1, { id: ID, workspaceId: WS }, 'C:\\ws', publish);
-    expect(await service.send(1, ID, 'first', active)).toBe('checkpoint-busy');
-    const sending = service.send(1, ID, 'first', active);
+    expect(await service.send(1, ID, 'first')).toBe('checkpoint-busy');
+    const sending = service.send(1, ID, 'first');
     expect(opened[0]?.send).not.toHaveBeenCalled();
-    expect(await service.send(1, ID, 'concurrent', active)).toBe('busy');
+    expect(await service.send(1, ID, 'concurrent')).toBe('busy');
     ready(checkpoint);
     await expect(sending).resolves.toBe('started');
     expect(updates).toContainEqual({ kind: 'checkpoint', checkpoint, id: ID });
-    await expect(service.send(1, ID, 'second', active)).resolves.toBe('started');
-    expect(prepare).toHaveBeenLastCalledWith('C:\\ws', WS, expect.any(Function), false);
+    await expect(service.send(1, ID, 'second')).resolves.toBe('started');
+    expect(prepare).toHaveBeenLastCalledWith('C:\\ws', WS, expect.any(Function), false, 'c:\\ws');
     await service.closeAll();
   });
 
@@ -118,7 +123,7 @@ describe('Claude service', () => {
       const prepare = vi.fn().mockRejectedValueOnce(error).mockResolvedValue(null);
       const { service, opened, publish, updates, reports } = setup(undefined, undefined, prepare);
       await service.start(1, { id: ID, workspaceId: WS }, 'C:\\ws', publish);
-      expect(await service.send(1, ID, 'first', active)).toBe('started');
+      expect(await service.send(1, ID, 'first')).toBe('started');
       expect(opened[0]?.send).toHaveBeenCalledWith('first', NONE);
       const warning = { kind: 'checkpoint-warning', code };
       expect(updates).toContainEqual({ ...warning, id: ID });
@@ -135,12 +140,13 @@ describe('Claude service', () => {
             ]
           : [],
       );
-      expect(await service.send(1, ID, 'second', active)).toBe('started');
-      expect(prepare).toHaveBeenLastCalledWith('C:\\ws', WS, expect.any(Function), false);
+      expect(await service.send(1, ID, 'second')).toBe('started');
+      expect(prepare).toHaveBeenLastCalledWith('C:\\ws', WS, expect.any(Function), false, 'c:\\ws');
       await service.closeAll();
       const [saved] = await service.listHistory(WS);
       expect((await service.readHistory(WS, saved!.id))?.records).toEqual([
         { kind: 'prompt', text: 'first' },
+        WORKTREE,
         warning,
         { kind: 'prompt', text: 'second' },
       ]);
@@ -151,7 +157,7 @@ describe('Claude service', () => {
     const prepare = vi.fn().mockRejectedValue(new GitFailure('workspace-unavailable'));
     const { service, opened, publish } = setup(undefined, undefined, prepare);
     await service.start(1, { id: ID, workspaceId: WS }, 'C:\\ws', publish);
-    expect(await service.send(1, ID, 'first', active)).toBe('workspace-unavailable');
+    expect(await service.send(1, ID, 'first')).toBe('workspace-unavailable');
     expect(opened[0]?.send).not.toHaveBeenCalled();
     await service.closeAll();
   });
@@ -161,30 +167,33 @@ describe('Claude service', () => {
       'started',
     );
     expect(opened[0]).toMatchObject({ sessionId: ID, cwd: 'C:\\ws' });
-    expect(await service.send(2, ID, 'hi', active)).toBe('closed');
+    expect(await service.send(2, ID, 'hi')).toBe('closed');
     expect(service.interrupt(2, ID)).toBe(false);
     await expect(service.close(2, ID)).resolves.toBe(false);
     expect(opened[0]?.send).not.toHaveBeenCalled();
-    expect(await service.send(1, ID, 'hi', active)).toBe('started');
+    expect(await service.send(1, ID, 'hi')).toBe('started');
     expect(opened[0]?.send).toHaveBeenCalledWith('hi', NONE);
     await service.closeAll();
   });
 
-  it('sends only while the session’s workspace is active', async () => {
-    const { service, opened, publish } = setup();
+  it('sends only while the session’s root still resolves to the same folder', async () => {
+    const { service, opened, publish, root } = setup();
     await service.start(1, { id: ID, workspaceId: WS }, 'C:\\ws', publish);
-    expect(await service.send(1, ID, 'hi', () => false)).toBe('workspace-unavailable');
+    root.ok = false;
+    expect(await service.send(1, ID, 'hi')).toBe('workspace-unavailable');
     expect(opened[0]?.send).not.toHaveBeenCalled();
   });
 
-  it('accepts permission decisions only from the session owner in the active workspace', async () => {
-    const { service, opened, publish } = setup();
+  it('accepts permission decisions only from the session owner on its own root', async () => {
+    const { service, opened, publish, root } = setup();
     await service.start(1, { id: ID, workspaceId: WS }, 'C:\\ws', publish);
     const decision = { id: ID, requestId: OTHER, choice: 'approve' as const };
-    expect(service.respond(2, decision, active)).toBe(false);
-    expect(service.respond(1, decision, () => false)).toBe(false);
+    expect(await service.respond(2, decision)).toBe(false);
+    root.ok = false;
+    expect(await service.respond(1, decision)).toBe(false);
     expect(opened[0]?.respond).not.toHaveBeenCalled();
-    expect(service.respond(1, decision, active)).toBe(true);
+    root.ok = true;
+    expect(await service.respond(1, decision)).toBe(true);
     expect(opened[0]?.respond).toHaveBeenCalledWith(OTHER, 'approve');
   });
 
@@ -221,10 +230,10 @@ describe('Claude service', () => {
     expect(service.configure(1, { id: ID, model: 'sonnet', effort: null })).toBe('applied');
     // a turn in progress keeps its arguments; the choice waits for the next turn
     opened[0]!.send.mockImplementation(() => 'started');
-    expect(await service.send(1, ID, 'one', active)).toBe('started');
+    expect(await service.send(1, ID, 'one')).toBe('started');
     expect(service.configure(1, { id: ID, model: 'haiku', effort: 'low' })).toBe('applied');
     expect(opened[0]?.send).toHaveBeenLastCalledWith('one', { model: 'sonnet', effort: null });
-    expect(await service.send(1, ID, 'two', active)).toBe('started');
+    expect(await service.send(1, ID, 'two')).toBe('started');
     expect(opened[0]?.send).toHaveBeenLastCalledWith('two', { model: 'haiku', effort: 'low' });
     await service.close(1, ID);
     expect(service.configure(1, { id: ID, model: 'opus', effort: null })).toBe('closed');
@@ -238,7 +247,7 @@ describe('Claude service', () => {
   ])('resumes a saved session with %s (phase 5f)', async (_name, saved, expected) => {
     const { dataDir, service, opened, updates, publish } = setup();
     await service.start(1, { id: ID, workspaceId: WS }, 'C:\\ws', publish);
-    await service.send(1, ID, 'before', active);
+    await service.send(1, ID, 'before');
     await service.closeAll();
     const [summary] = await service.listHistory(WS);
     const changed = {
@@ -271,7 +280,7 @@ describe('Claude service', () => {
     expect(ids).not.toContain(saved.model === 'sonnet' ? 'none' : saved.model);
     const resumed = opened.at(-1);
     expect(resumed?.resumeConfig).toEqual(expected === NONE ? undefined : expected);
-    expect(await service.send(1, OTHER, 'after', active)).toBe('started');
+    expect(await service.send(1, OTHER, 'after')).toBe('started');
     expect(resumed?.send).toHaveBeenLastCalledWith('after', expected);
     await service.closeAll();
   });
@@ -294,10 +303,10 @@ describe('Claude service', () => {
     expect(service.configure(1, { id: ID, ...choice })).toBe('applied');
     expect(updates).toHaveLength(published); // unchanged: no new update
 
-    expect(await service.send(1, ID, 'hi', active)).toBe('started');
+    expect(await service.send(1, ID, 'hi')).toBe('started');
     expect(opened[0]?.send).toHaveBeenLastCalledWith('hi', choice);
     expect(service.configure(1, { id: ID, model: null, effort: null })).toBe('applied');
-    expect(await service.send(1, ID, 'again', active)).toBe('started');
+    expect(await service.send(1, ID, 'again')).toBe('started');
     expect(opened[0]?.send).toHaveBeenLastCalledWith('again', NONE);
     await service.closeAll();
   });
@@ -367,19 +376,21 @@ describe('Claude service', () => {
       session.onEvents([event(seq++)]);
       return 'started';
     });
-    expect(await service.send(1, ID, 'skip this', active)).toBe('busy');
-    await expect(service.send(1, ID, 'skip this too', active)).rejects.toThrow(
-      'Could not spawn Claude',
-    );
-    expect(await service.send(1, ID, 'first prompt', active)).toBe('started');
-    expect(await service.send(1, ID, 'second prompt', active)).toBe('started');
+    expect(await service.send(1, ID, 'skip this')).toBe('busy');
+    await expect(service.send(1, ID, 'skip this too')).rejects.toThrow('Could not spawn Claude');
+    expect(await service.send(1, ID, 'first prompt')).toBe('started');
+    expect(await service.send(1, ID, 'second prompt')).toBe('started');
     const records = [
       { kind: 'prompt', text: 'first prompt' },
+      WORKTREE,
       { kind: 'events', events: [event(0)] },
       { kind: 'prompt', text: 'second prompt' },
       { kind: 'events', events: [event(1)] },
     ];
-    expect(updates.slice(2)).toEqual(records.map((record) => ({ ...record, id: ID })));
+    // the worktree went to the chat when the session opened: it is saved, not sent again
+    expect(updates.slice(3)).toEqual(
+      records.filter((record) => record !== WORKTREE).map((record) => ({ ...record, id: ID })),
+    );
     const [summary] = await service.listHistory(WS);
     expect(summary?.title).toBe('first prompt');
     await expect(service.readHistory(WS, summary!.id)).resolves.toEqual({
@@ -393,8 +404,8 @@ describe('Claude service', () => {
     const otherWorkspace = 'b'.repeat(64);
     await service.start(1, { id: ID, workspaceId: WS }, 'C:\\ws', publish);
     await service.start(1, { id: OTHER, workspaceId: otherWorkspace }, 'C:\\other', publish);
-    await service.send(1, ID, 'private to workspace A', active);
-    await service.send(1, OTHER, 'private to workspace B', active);
+    await service.send(1, ID, 'private to workspace A');
+    await service.send(1, OTHER, 'private to workspace B');
     await service.closeAll();
     const [summary] = await service.listHistory(WS);
     expect(summary?.title).toBe('private to workspace A');
@@ -408,7 +419,7 @@ describe('Claude service', () => {
       flag: 'a',
     });
     await expect(service.readHistory(WS, summary!.id)).resolves.toEqual({
-      records: [{ kind: 'prompt', text: 'private to workspace A' }],
+      records: [{ kind: 'prompt', text: 'private to workspace A' }, WORKTREE],
       resumable: false,
     });
     await expect(
@@ -419,7 +430,7 @@ describe('Claude service', () => {
   it('reads history saved with schema version 1 through the migration', async () => {
     const { dataDir, service, publish } = setup();
     await service.start(1, { id: ID, workspaceId: WS }, 'C:\\ws', publish);
-    await service.send(1, ID, 'before the upgrade', active);
+    await service.send(1, ID, 'before the upgrade');
     await service.closeAll();
     const [summary] = await service.listHistory(WS);
     const v1 = {
@@ -441,6 +452,7 @@ describe('Claude service', () => {
     await expect(service.readHistory(WS, summary!.id)).resolves.toEqual({
       records: [
         { kind: 'prompt', text: 'before the upgrade' },
+        WORKTREE,
         { kind: 'events', events: [{ ...v1, schemaVersion: SCHEMA_VERSION }] },
       ],
       resumable: false,
@@ -470,7 +482,7 @@ describe('Claude service', () => {
     await service.closeOwner(1);
     expect(opened[0]?.close).toHaveBeenCalled();
     expect(opened[1]?.close).not.toHaveBeenCalled();
-    expect(await service.send(1, ID, 'hi', active)).toBe('closed');
+    expect(await service.send(1, ID, 'hi')).toBe('closed');
     await service.closeAll();
     expect(opened[1]?.close).toHaveBeenCalled();
   });

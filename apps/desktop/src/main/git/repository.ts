@@ -168,6 +168,27 @@ export async function openRepository(root: string): Promise<RunGit | null> {
   return withoutFilters(git);
 }
 
+/**
+ * The worktree that holds `cwd` and its branch (phase 5g.1), read-only: two `rev-parse`-style
+ * queries with the same protected runner as the panel. Unlike `openRepository`, `cwd` may be a
+ * folder inside the worktree. Null when `cwd` is in no repository or Git is unavailable.
+ */
+export async function readWorktree(
+  cwd: string,
+): Promise<{ top: string; branch: string | null } | null> {
+  try {
+    const git = runner(cwd);
+    const top = (await git(['rev-parse', '--path-format=absolute', '--show-toplevel'])).trimEnd();
+    if (!top || top.includes('\n')) return null;
+    const branch = (await git(['symbolic-ref', '--quiet', '--short', 'HEAD'], { allowOne: true }))
+      .trimEnd()
+      .split(/\r?\n/)[0];
+    return { top: await realpath(top), branch: branch || null };
+  } catch {
+    return null;
+  }
+}
+
 export async function checkWritable(git: RunGit): Promise<void> {
   const sparse = await git(['config', '--type=bool', '--get', 'core.sparseCheckout'], {
     allowOne: true,

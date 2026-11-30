@@ -40,7 +40,7 @@ _Ultimo aggiornamento 2026-11-30. Su `main`: 5h.2 (PR #81), 5h.4 (PR #82), 5h.7 
 
 ## Branch
 
-Claude: `feat/compat-watch` (5h.6) dalla cartella principale, creato da `main` dopo il merge della #81 (`59db811`); `feat/codex-capabilities` e `feat/capabilities-contract` sono uniti e si possono cancellare. Worktree di Codex: `control-center-codex` (`feat/5h3-codex-fixtures`, modifiche non committate), `control-center-5h4` (#82), `control-center-5h7` (#83), `control-center-review-pr80` (solo la nota di revisione). Worktree `..\control-center-5f1` e branch locali `feat/codex-session-main`/`feat/codex-session-contract` rimossi; resta da rimuovere `fix/hooks-bridge-hardening` (PR #76 unita). Inoltre `feat/revisione-frontend` (orchestratore, icone dei file, dock della sessione), non ancora in PR e non presente sul remoto: esiste in locale (un commit, `13589c8`, su una base vecchia di `main`), va ribasato. La chiusura della Fase 5 è sul branch della sessione cloud `claude/funny-archimedes-8ecsji`. Codex: il worktree `control-center-codex` va riallineato a `main` prima della Fase 6.
+Codex: worktree `control-center-5h5`, branch `feat/5h5-capabilities-view` ([PR #87](https://github.com/boomer934/control-center/pull/87)). I worktree 5h.3, 5h.4 e 5h.7 contengono branch già uniti tramite le PR #85, #82 e #83. Anche `feat/compat-watch` e `feat/revisione-frontend` sono su `main` (PR #84 e #86). Prima della Fase 6, riallineare il worktree `control-center-codex`.
 
 ## Punto di ripresa
 
@@ -117,7 +117,7 @@ Dal 2026-11-17 il lavoro va su due corsie parallele, Claude e Codex (ripartizion
 ### Corsia Codex
 
 - **5h.3 (2026-11-30):** fixture ripulite di `experimentalFeature/list`, `skills/list` e `mcpServerStatus/list` servite da `fake-codex`, unite nella PR #85. La fixture MCP usa una home isolata senza server configurati.
-- **Punto di ripresa:** 5h.5 nel worktree `control-center-5h5`, ramo `feat/5h5-capabilities-view`, ribasato su `main`. Restano la revisione Claude, la CI Windows e il merge della vista. Il collaudo GitHub della 5h.6 attende il secret `COMPAT_BOT_TOKEN`.
+- **Punto di ripresa:** 5h.5 nel worktree `control-center-5h5`, ramo `feat/5h5-capabilities-view`, ribasato su `main`. Revisione Claude conclusa e correzioni verificate. Restano la CI Windows e il merge della [PR #87](https://github.com/boomer934/control-center/pull/87). Il collaudo GitHub della 5h.6 attende il secret `COMPAT_BOT_TOKEN`.
 - **5h.7 (2026-11-30):** corretti i rilievi Claude sulla PR #83. L’installer NSIS attende la chiusura delle sessioni e il salvataggio della cronologia prima del riavvio esplicito. Il workflow verifica tag e commit, e riprende una bozza con l’input `tag`. ADR 0020. Restano la CI sull’ultimo commit, il merge e il primo aggiornamento da GitHub Releases.
 
 - **Fatto (2026-11-27, 5h.4):** `feat/5h4-compat-probe` parte da `main` con la 5h.1 unita. `compat.json` è la fonte delle versioni verificate e dei fallback Claude nell'app. `scripts/compat/probe.mjs` verifica le CLI npm senza login e produce un report JSON per il bot.

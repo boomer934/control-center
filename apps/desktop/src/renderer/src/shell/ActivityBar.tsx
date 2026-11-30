@@ -9,6 +9,7 @@ interface ActivityBarProps {
   /** Icons only: the numbers on the badges disappear (never the bar itself). */
   compact: boolean;
   errorCount: number;
+  capabilityNews: number;
   workspace: WorkspaceDto | null;
   onChooseWorkspace(): void;
 }
@@ -22,6 +23,7 @@ export function ActivityBar({
   current,
   compact,
   errorCount,
+  capabilityNews,
   workspace,
   onChooseWorkspace,
 }: ActivityBarProps) {
@@ -51,11 +53,20 @@ export function ActivityBar({
             key={s.id}
             href={hrefOf(s.id)}
             title={titleOf(s.id, s.label)}
-            aria-label={s.label}
+            aria-label={
+              s.id === 'capabilities' && capabilityNews > 0
+                ? `${s.label}, ${capabilityNews} unseen`
+                : s.label
+            }
             aria-current={current === s.id ? 'page' : undefined}
           >
             <Icon name={s.icon} />
             {s.id === 'live' && errorCount > 0 && !compact && <Badge error>{errorCount}</Badge>}
+            {s.id === 'capabilities' && capabilityNews > 0 && !compact && (
+              <span aria-hidden="true">
+                <Badge>{capabilityNews > 99 ? '99+' : capabilityNews}</Badge>
+              </span>
+            )}
           </a>
         ))}
       </nav>

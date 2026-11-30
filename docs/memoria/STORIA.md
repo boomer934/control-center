@@ -1,5 +1,11 @@
 # Storia del progetto
 
+## 2026-11-30 — Revisione della PR #96 e consegna della 5g.2
+
+- **Fatto.** Revisione incrociata della [PR #96](https://github.com/boomer934/control-center/pull/96) dopo il verde della CI sul commit `3285287`. Handoff 5g.2 nel branch [`feat/5g2-live-sessions`](https://github.com/boomer934/control-center/tree/feat/5g2-live-sessions), con fixture e test al commit `18cda36`. `pnpm verify` locale con 647 test passati e 5 saltati.
+- **Decisioni.** Collegare chat, Vista Live e replay al contratto `worktree` dopo il merge della 5g.1 su `main`.
+- **Problemi.** La review richiede di correggere l'esclusione tra scritture Git e turni da sottocartelle e di verificare la chiave del worktree prima di ogni turno.
+
 ## 2026-11-30 — Revisione di Codex a posteriori sul Job Object
 
 - **Fatto.** La #98 era stata unita prima della revisione finale di Codex; l'utente l'ha tenuta e Codex ha rivisto `5dfec3f`: "serve una correzione". [P2] Un discendente che eredita stdout del server Codex teneva aperte le pipe: `close` non arrivava e la pulizia non partiva. Ora il job termina su `exit` (promessa condivisa con `close()`) e le pipe rimaste si chiudono dopo 1 s. [P3] Adozione: ora di creazione anche non successiva allo snapshot (PID riciclato tra snapshot e `OpenProcess`); i limiti rimasti sono nell'ADR. [P3] Una seconda `close()` di Claude dopo `closed` aspettava meno della prima.

@@ -4,7 +4,10 @@
 // event without touching the node list.
 import '@xyflow/react/dist/base.css';
 import './map.css';
+import './orchestrator.css';
 import {
+  Background,
+  BackgroundVariant,
   MiniMap,
   ReactFlow,
   ReactFlowProvider,
@@ -16,6 +19,7 @@ import {
   type NodeMouseHandler,
   type OnMoveStart,
 } from '@xyflow/react';
+import { AnimatePresence } from 'motion/react';
 import {
   memo,
   useCallback,
@@ -31,15 +35,36 @@ import { useShortcuts } from '../keys/useShortcuts';
 import { useTheme } from '../theme/ThemeProvider';
 import { Glyph, Icon } from '../ui/icons';
 import { Kbd, Sigil } from '../ui/primitives';
-import type { AgentPresence, MapState, ResolveFile } from './activity';
+import type { MapState, ResolveFile } from './activity';
+import { FileIconSprite } from './fileIcons';
 import type { Box, MapLayout } from './layout';
 import type { MapInspection } from './LiveInspection';
 import { MapContext, MiniNode, nodeTypes, type MapContextValue } from './nodes';
+import {
+  BranchLayer,
+  BranchTips,
+  OrchestratorColorPicker,
+  OrchestratorHub,
+  Satellite,
+  branchEnd,
+  branchPath,
+  branchPoints,
+  buildBranches,
+  hubRoot,
+  placeHubs,
+  type Point,
+} from './orchestrator';
 import { useAgents, useStoreRevision, useTemps, type MapStore } from './store';
 import { resolveErrorPath } from './resolve';
 import { useMapActivity, type EventRecord } from './useMapActivity';
 import { useMapLayout } from './useMapLayout';
-import { buildVisibleMap, neighborsOf, type ProjectIndex, type VisibleMap } from './visible';
+import {
+  buildVisibleMap,
+  neighborsOf,
+  parentOf,
+  type ProjectIndex,
+  type VisibleMap,
+} from './visible';
 
 /** A patch for the diff preview, or why there is none. */
 export type DiffPreview =
@@ -62,16 +87,13 @@ export interface LiveMapProps {
   aside?: ReactNode;
 }
 
-const GUTTER = 48;
-const CHIP_W = 184;
+const GUTTER = 64;
 const TEMP_W = 240;
 const FIT_PADDING = 0.06;
 const FOLLOW_ZOOM = 0.9;
 const DIFF_DELAY_MS = 350;
 const DIFF_LINES = 30;
-/** Gap between node rows (layout.ts) and where links land on a file node. */
-const ROW_GAP = 6;
-const LINK_INSET = 16;
+const DENSE_FILES = 120;
 
 const LEGEND: MapState[] = ['idle', 'reading', 'writing', 'running', 'waiting', 'error', 'done'];
 const EDGE: Partial<Record<MapState, string>> = {
@@ -111,66 +133,8 @@ function overlayInsets(host: HTMLElement | null): { top: number; bottom: number 
     const box = el.getBoundingClientRect();
     if (box.height) bottom = Math.max(bottom, frame.bottom - box.top);
   }
-  const note = host.querySelector('.lmap-empty')?.getBoundingClientRect();
-  return { top: note?.height ? note.bottom - frame.top : 0, bottom };
+  return { top: 0, bottom };
 }
-
-/** Orthogonal path with rounded corners through the points (as in the design screens). */
-function roundedPath(points: [number, number][], r = 8): string {
-  let d = `M${points[0]![0]} ${points[0]![1]}`;
-  for (let i = 1; i < points.length - 1; i++) {
-    const [x0, y0] = points[i - 1]!;
-    const [x1, y1] = points[i]!;
-    const [x2, y2] = points[i + 1]!;
-    const a = Math.min(r, Math.hypot(x1 - x0, y1 - y0) / 2, Math.hypot(x2 - x1, y2 - y1) / 2);
-    const ux = Math.sign(x1 - x0);
-    const uy = Math.sign(y1 - y0);
-    const vx = Math.sign(x2 - x1);
-    const vy = Math.sign(y2 - y1);
-    d += ` L${x1 - ux * a} ${y1 - uy * a} Q${x1} ${y1} ${x1 + vx * a} ${y1 + vy * a}`;
-  }
-  const last = points[points.length - 1]!;
-  return `${d} L${last[0]} ${last[1]}`;
-}
-
-/** Where a link reaches its node: the left side of a command, the top edge of a file. */
-function linkEnd(x: number, target: Box): [number, number] {
-  return target.x > x
-    ? [target.x, target.y + target.h / 2]
-    : [target.x + target.w - LINK_INSET, target.y];
-}
-
-/**
- * Corners of the link from a chip to the node its agent works on. Toward a file it runs in the
- * gap above the node's row and drops onto its top edge, so it never crosses the other nodes of
- * the grid.
- */
-function linkPoints(x: number, y: number, row: number, target: Box): [number, number][] {
-  const cy = y + row / 2;
-  const [tx, ty] = linkEnd(x, target);
-  if (target.x > x) {
-    const sx = x + CHIP_W;
-    const mid = sx + GUTTER / 2;
-    return [
-      [sx, cy],
-      [mid, cy],
-      [mid, ty],
-      [tx, ty],
-    ];
-  }
-  const mid = x - GUTTER / 2;
-  const lane = target.y - ROW_GAP / 2;
-  return [
-    [x, cy],
-    [mid, cy],
-    [mid, lane],
-    [tx, lane],
-    [tx, ty],
-  ];
-}
-
-const linkPath = (x: number, y: number, row: number, target: Box) =>
-  roundedPath(linkPoints(x, y, row, target));
 
 /**
  * The dot of a trip along a link, moved by a transform on the compositor (Web Animations).
@@ -189,7 +153,7 @@ function Trip({
   /** From the node to the chip (reads) instead of toward the node (writes). */
   reverse?: boolean;
   state: MapState;
-  points: [number, number][];
+  points: Point[];
 }) {
   // One dot per agent, kept between trips: a new element would be a new compositor layer, and
   // every new layer re-layers the whole map once.
@@ -226,34 +190,6 @@ function Trip({
   return <i ref={dot} className={`lmap-trip ${tone.current}`} aria-hidden="true" />;
 }
 
-interface Chip {
-  agent: AgentPresence;
-  x: number;
-  y: number;
-  target?: Box;
-}
-
-/** Chips sit in a column right of the map, level with the node their agent works on. */
-function placeChips(
-  agents: readonly AgentPresence[],
-  boxes: ReadonlyMap<string, Box>,
-  x: number,
-  row: number,
-): Chip[] {
-  const shown = agents
-    .filter((a) => a.alive)
-    .map((agent) => ({ agent, target: agent.target ? boxes.get(agent.target) : undefined }))
-    .sort(
-      (a, b) => (a.target?.y ?? -1) - (b.target?.y ?? -1) || a.agent.id.localeCompare(b.agent.id),
-    );
-  let floor = -Infinity;
-  return shown.map(({ agent, target }) => {
-    const y = Math.max(target?.y ?? 0, floor);
-    floor = y + row + 6;
-    return { agent, x, y, ...(target ? { target } : {}) };
-  });
-}
-
 function MapInner(props: LiveMapProps) {
   const {
     index,
@@ -281,6 +217,7 @@ function MapInner(props: LiveMapProps) {
   );
   const showEmpty = !records.length && (historical || !hasTerminalError);
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
+  const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set());
   const [showAll, setShowAll] = useState(false);
   const [folders, setFolders] = useState<ReadonlyMap<string, number>>(new Map());
 
@@ -293,8 +230,8 @@ function MapInner(props: LiveMapProps) {
     ...(historical ? {} : { errors }),
   });
   const visible: VisibleMap = useMemo(
-    () => buildVisibleMap(index, touched, { expanded, showAll }),
-    [index, touched, expanded, showAll],
+    () => buildVisibleMap(index, touched, { expanded, collapsed, showAll }),
+    [index, touched, expanded, collapsed, showAll],
   );
 
   useEffect(() => {
@@ -313,8 +250,7 @@ function MapInner(props: LiveMapProps) {
   const temps = useTemps(store);
   const agents = useAgents(store);
 
-  const chipX = (layout?.w ?? 0) + GUTTER;
-  const laneX = chipX + CHIP_W + GUTTER;
+  const laneX = (layout?.w ?? 0) + GUTTER;
   const row = layout?.row ?? 24;
   const tempBoxes = useMemo(
     () =>
@@ -371,7 +307,58 @@ function MapInner(props: LiveMapProps) {
     return out;
   }, [layout, tempBoxes, selectedNode]);
 
-  const chips = useMemo(() => placeChips(agents, boxes, chipX, row), [agents, boxes, chipX, row]);
+  // ── The orchestrator and its branches ─────────────────────────────────────
+  const hubs = useMemo(() => placeHubs(layout?.w ?? 0, agents), [layout?.w, agents]);
+  const origins = useMemo(
+    () => new Map(hubs.satellites.map(({ agent, box }) => [agent.id, box])),
+    [hubs],
+  );
+  /** Node that stands for a file: itself, or the folded folder or "+N files" that hides it. */
+  const anchorOf = useCallback(
+    (path: string): { id: string; box: Box } | undefined => {
+      const ids = [`f:${path}`];
+      for (let dir = parentOf(path); ; dir = parentOf(dir)) {
+        ids.push(`g:${dir}`, `d:${dir}`, `c:${dir}`);
+        if (!dir) break;
+      }
+      for (const id of ids) {
+        const box = boxes.get(id);
+        if (box) return { id, box };
+      }
+      return undefined;
+    },
+    [boxes],
+  );
+  const branches = useMemo(
+    () => (layout ? buildBranches(agents, origins, hubs.main, anchorOf) : []),
+    [layout, agents, origins, hubs.main, anchorOf],
+  );
+  /** What each agent works on now: the link from its hub to that node. */
+  const links = useMemo(
+    () =>
+      [hubs.mainAgent, ...hubs.satellites.map((s) => s.agent)].flatMap((agent) => {
+        if (!agent?.target || !agent.alive) return [];
+        const origin = origins.get(agent.id) ?? hubs.main;
+        const isFile = agent.target.startsWith('f:');
+        const anchor = isFile ? anchorOf(agent.target.slice(2)) : undefined;
+        const box = isFile ? anchor?.box : boxes.get(agent.target);
+        if (!box) return [];
+        const from = hubRoot(origin);
+        const { at, side } = branchEnd(from, box);
+        return [
+          {
+            agent,
+            branch: anchor ? `${origins.has(agent.id) ? agent.id : 'main'}>${anchor.id}` : '',
+            d: branchPath(from, at, side),
+            points: branchPoints(from, at, side),
+            end: at,
+          },
+        ];
+      }),
+    [hubs, origins, anchorOf, boxes],
+  );
+  const dense = visible.files.size > DENSE_FILES;
+  const lit = useMemo(() => new Set(links.map((l) => l.branch).filter(Boolean)), [links]);
 
   // ── Camera: fit, follow ────────────────────────────────────────────────────
   const userMoved = useRef(false);
@@ -384,14 +371,18 @@ function MapInner(props: LiveMapProps) {
 
   const bounds = useCallback((): Box | undefined => {
     if (!layout) return undefined;
-    const right = tempBoxes.size ? laneX + TEMP_W : chips.length ? chipX + CHIP_W : layout.w;
-    const bottom = Math.max(
-      layout.h,
-      ...[...tempBoxes.values()].map((b) => b.y + b.h),
-      ...chips.map((c) => c.y + row),
+    const { main, satellites } = hubs;
+    const left = Math.min(0, main.x);
+    const top = main.y - 8;
+    const right = Math.max(
+      layout.w,
+      main.x + main.w,
+      tempBoxes.size ? laneX + TEMP_W : 0,
+      ...satellites.map((s) => s.box.x + s.box.w),
     );
-    return { x: 0, y: 0, w: right, h: bottom };
-  }, [layout, tempBoxes, laneX, chips, chipX, row]);
+    const bottom = Math.max(layout.h, ...[...tempBoxes.values()].map((b) => b.y + b.h));
+    return { x: left, y: top, w: right - left, h: bottom - top };
+  }, [layout, tempBoxes, laneX, hubs]);
 
   const fit = useCallback(
     (animate = true) => {
@@ -420,7 +411,7 @@ function MapInner(props: LiveMapProps) {
   const inspectionLayout = inspection?.layoutRef;
   useEffect(() => {
     if (!layout || !width || !height || follow.on) return;
-    const key = `${layout.key}|${tempBoxes.size > 0}|${chips.length > 0}|${showEmpty}`;
+    const key = `${layout.key}|${tempBoxes.size > 0}|${hubs.satellites.length}|${showEmpty}`;
     const size = `${width}x${height}`;
     const frameWidth = inspectionLayout?.current?.clientWidth ?? width;
     const frame = `${frameWidth}x${height}`;
@@ -439,19 +430,27 @@ function MapInner(props: LiveMapProps) {
     height,
     follow.on,
     tempBoxes.size,
-    chips.length,
+    hubs.satellites.length,
     showEmpty,
     fit,
     inspectionLayout,
   ]);
 
+  const present = [
+    ...(hubs.mainAgent?.alive ? [{ agent: hubs.mainAgent, box: hubs.main }] : []),
+    ...hubs.satellites,
+  ];
   const followed = follow.on
-    ? (chips.find((c) => c.agent.id === follow.agent) ??
-      [...chips].sort((a, b) => b.agent.lastActive - a.agent.lastActive)[0])
+    ? (present.find((c) => c.agent.id === follow.agent) ??
+      [...present].sort((a, b) => b.agent.lastActive - a.agent.lastActive)[0])
     : undefined;
-  const chipBox = followed ? { x: followed.x, y: followed.y, w: CHIP_W, h: row } : undefined;
-  const focus = followed?.target ?? chipBox;
-  const pair = followed?.target && chipBox ? union(followed.target, chipBox) : undefined;
+  const followedLink = followed && links.find((l) => l.agent.id === followed.agent.id);
+  const target = followedLink
+    ? (anchorOf(followedLink.agent.target!.slice(2))?.box ?? boxes.get(followedLink.agent.target!))
+    : undefined;
+  const hubBox = followed?.box;
+  const focus = target ?? hubBox;
+  const pair = target && hubBox ? union(target, hubBox) : undefined;
   useEffect(() => {
     if (!focus) return;
     const zoom = Math.max(rf.getZoom(), FOLLOW_ZOOM);
@@ -493,12 +492,25 @@ function MapInner(props: LiveMapProps) {
   const context = useMemo<MapContextValue>(
     () => ({
       store,
-      expand: (path) =>
-        setExpanded((previous) => {
+      expand: (path) => {
+        setExpanded((previous) => new Set(previous).add(path));
+        setCollapsed((previous) => {
+          if (!previous.has(path)) return previous;
           const next = new Set(previous);
-          next.add(path);
+          next.delete(path);
           return next;
-        }),
+        });
+      },
+      collapse: (path) => {
+        // Folding a folder folds what was opened inside it too.
+        setExpanded((previous) => {
+          const next = new Set<string>();
+          for (const dir of previous)
+            if (dir !== path && !(path ? dir.startsWith(`${path}/`) : true)) next.add(dir);
+          return next;
+        });
+        setCollapsed((previous) => new Set(previous).add(path));
+      },
       hover: (path, element) => {
         clearTimeout(hoverTimer.current);
         hoverRef.current = path;
@@ -591,9 +603,12 @@ function MapInner(props: LiveMapProps) {
   }, [store, revision]);
 
   const alert =
-    chips.find((c) => c.agent.state === 'waiting') ?? chips.find((c) => c.agent.state === 'error');
-  const otherAgents = chips.filter((c) => c.agent.alive);
+    present.find((c) => c.agent.state === 'waiting') ??
+    present.find((c) => c.agent.state === 'error');
+  const otherAgents = present;
   const followName = (followed ?? otherAgents.at(0))?.agent.name ?? 'Claude';
+  const groupPaths = useMemo(() => (layout?.groups ?? []).map((g) => g.group.path), [layout]);
+  const anyOpen = (layout?.groups ?? []).some((g) => !g.group.collapsed);
 
   return (
     <MapContext.Provider value={context}>
@@ -636,11 +651,22 @@ function MapInner(props: LiveMapProps) {
           <Icon name="folder" />
           Whole project
         </button>
-        {expanded.size > 0 && (
-          <button type="button" className="tool" onClick={() => setExpanded(new Set())}>
-            Collapse folders
-          </button>
-        )}
+        <button
+          type="button"
+          className="tool"
+          disabled={!groupPaths.length}
+          onClick={() => {
+            if (anyOpen) {
+              setExpanded(new Set());
+              setCollapsed(new Set(groupPaths));
+            } else setCollapsed(new Set());
+          }}
+          data-testid="map-fold-all"
+        >
+          <Icon name={anyOpen ? 'min' : 'max'} />
+          {anyOpen ? 'Fold all' : 'Unfold'}
+        </button>
+        <OrchestratorColorPicker />
         <span className="r">
           {aside}
           <button
@@ -659,6 +685,7 @@ function MapInner(props: LiveMapProps) {
           </button>
         </span>
       </div>
+      <FileIconSprite />
       <div
         ref={wrapper}
         className="map lmap"
@@ -668,6 +695,8 @@ function MapInner(props: LiveMapProps) {
         // Ready once the layout on screen is the one of the visible map, not a previous one.
         data-ready={layout?.key === visible.key}
         data-files={visible.files.size}
+        // Above this many file nodes the map drops its decorative motion (orchestrator.css).
+        data-dense={dense ? '' : undefined}
         tabIndex={-1}
       >
         <ReactFlow
@@ -689,65 +718,74 @@ function MapInner(props: LiveMapProps) {
           onMoveStart={onMoveStart}
         >
           <ViewportPortal>
+            <BranchLayer branches={branches} active={lit} dense={dense} />
+            {/* The live links run under the nodes too: only their tips and trips sit on top. */}
+            <svg className="lmap-branches lmap-live" aria-hidden="true">
+              {links.map(({ agent, d }) => (
+                <path
+                  key={agent.id}
+                  className={`lmap-link ${EDGE[agent.state] ?? 'e e-attach'}`}
+                  d={d}
+                />
+              ))}
+            </svg>
             <svg className="lmap-links" aria-hidden="true">
               {importLinks.map((d, i) => (
                 <path key={i} className="e e-imp" d={d} />
               ))}
-              {chips.map(({ agent, x, y, target }) => {
-                if (!target) return null;
-                const d = linkPath(x, y, row, target);
-                const [tx, ty] = linkEnd(x, target);
-                const end =
+              <BranchTips branches={branches} dense={dense} />
+              {links.map(({ agent, end }) => {
+                const tip =
                   agent.state === 'writing' ? 'write' : agent.state === 'reading' ? 'read' : null;
                 return (
-                  <g key={agent.id}>
-                    <path className={EDGE[agent.state] ?? 'e e-attach'} d={d} />
-                    {end && <circle className={`e-end-${end}`} cx={tx} cy={ty} r={3} />}
-                  </g>
+                  tip && (
+                    <circle
+                      key={agent.id}
+                      className={`e-end-${tip}`}
+                      cx={end[0]}
+                      cy={end[1]}
+                      r={3.5}
+                    />
+                  )
                 );
               })}
             </svg>
-            {chips.map(({ agent, x, y, target }) => {
+            {links.map(({ agent, points }) => {
               // One trip along the link per new target: reads flow to the agent, writes to the file.
-              const moving = target && (agent.state === 'reading' || agent.state === 'writing');
+              const moving = agent.state === 'reading' || agent.state === 'writing';
               return (
                 <Trip
                   key={agent.id}
                   {...(moving ? { trip: agent.target!, reverse: agent.state === 'reading' } : {})}
                   state={agent.state}
-                  points={target ? linkPoints(x, y, row, target) : []}
+                  points={points}
                 />
               );
             })}
-            {chips.map(({ agent, x, y }) => (
-              <div
-                key={agent.id}
-                className={`achip ag-${agent.kind} s-${agent.state}${inspection ? ' map-inspect-chip nodrag nopan' : ''}`}
-                style={{ left: x, top: y, width: CHIP_W }}
-                data-agent={agent.code}
-                data-state={agent.state}
-                {...(inspection && {
-                  role: 'button',
-                  tabIndex: 0,
-                  'aria-label': `Inspect ${agent.name}`,
-                  'aria-pressed': inspection.selectedAgent === agent.id,
-                  onClick: () => inspection.inspectAgent(agent.id),
-                  onKeyDown: (event) => {
-                    if (event.key !== 'Enter' && event.key !== ' ') return;
-                    event.preventDefault();
-                    inspection.inspectAgent(agent.id);
-                  },
-                })}
-              >
-                <Sigil code={agent.code} agent={agent.kind} />
-                <span className="nmx ell">{agent.name}</span>
-                <span className="st">
-                  <Glyph name={`s-${agent.state}`} />
-                  {agent.label}
-                </span>
-              </div>
-            ))}
+            {layout && (
+              <OrchestratorHub
+                {...(hubs.mainAgent ? { agent: hubs.mainAgent } : {})}
+                box={hubs.main}
+                selected={Boolean(
+                  hubs.mainAgent && inspection?.selectedAgent === hubs.mainAgent.id,
+                )}
+                quiet={!showEmpty}
+                {...(inspection ? { onInspect: inspection.inspectAgent } : {})}
+              />
+            )}
+            <AnimatePresence>
+              {hubs.satellites.map(({ agent, box }) => (
+                <Satellite
+                  key={agent.id}
+                  agent={agent}
+                  box={box}
+                  selected={inspection?.selectedAgent === agent.id}
+                  {...(inspection ? { onInspect: inspection.inspectAgent } : {})}
+                />
+              ))}
+            </AnimatePresence>
           </ViewportPortal>
+          <Background variant={BackgroundVariant.Dots} gap={22} size={1.2} />
           <MiniMap
             className="lmap-mini"
             nodeComponent={MiniNode}
@@ -766,16 +804,6 @@ function MapInner(props: LiveMapProps) {
           <p className="lmap-note shell-error" role="alert">
             The map could not be laid out.
           </p>
-        )}
-        {layout && showEmpty && (
-          <div className="empty lmap-empty" data-testid="map-empty">
-            <Icon name="live" className="g" />
-            <h2>No session yet</h2>
-            <p>
-              Start a task: the reads, edits and commands of the agents light up the files they
-              touch, right here.
-            </p>
-          </div>
         )}
         {follow.stopped && (
           <p className="lmap-pill" role="status">

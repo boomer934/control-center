@@ -7,12 +7,21 @@ export type ResolvedTheme = 'dark' | 'light';
 export const DENSITIES = ['compact', 'comfortable'] as const;
 export type Density = (typeof DENSITIES)[number];
 
+/** Colour of the orchestrator and its branches on the Live map (tokens `--orch-*`). */
+export const ORCHESTRATOR_COLORS = ['violet', 'coral', 'mint', 'sky', 'rose', 'ivory'] as const;
+export type OrchestratorColor = (typeof ORCHESTRATOR_COLORS)[number];
+
 export interface ThemeSettings {
   theme: ThemePref;
   density: Density;
+  orchestrator: OrchestratorColor;
 }
 
-export const DEFAULT_SETTINGS: ThemeSettings = { theme: 'system', density: 'compact' };
+export const DEFAULT_SETTINGS: ThemeSettings = {
+  theme: 'system',
+  density: 'compact',
+  orchestrator: 'violet',
+};
 
 export const STORAGE_KEY = 'cc.appearance';
 
@@ -33,10 +42,12 @@ export function parseSettings(raw: string | null): ThemeSettings {
   try {
     const value: unknown = JSON.parse(raw);
     if (typeof value !== 'object' || value === null) return DEFAULT_SETTINGS;
-    const { theme, density } = value as Record<string, unknown>;
+    const { theme, density, orchestrator } = value as Record<string, unknown>;
     return {
       theme: THEME_PREFS.find((t) => t === theme) ?? DEFAULT_SETTINGS.theme,
       density: DENSITIES.find((d) => d === density) ?? DEFAULT_SETTINGS.density,
+      orchestrator:
+        ORCHESTRATOR_COLORS.find((c) => c === orchestrator) ?? DEFAULT_SETTINGS.orchestrator,
     };
   } catch {
     return DEFAULT_SETTINGS;

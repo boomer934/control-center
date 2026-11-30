@@ -17,7 +17,7 @@ import {
   type AgentModel,
 } from '@control-center/ipc-contract';
 
-/** `--effort` levels of Claude Code 2.1.326 (`claude --help`). */
+/** Fallback `--effort` levels from packages/agent-compat/compat.json. */
 export const CLAUDE_EFFORTS: readonly string[] = agentCompat.claude.fallbackEfforts;
 
 /**

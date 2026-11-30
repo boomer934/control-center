@@ -1,21 +1,19 @@
 // Usage: node scripts/compat/probe.mjs --claude 2.1.326 --codex 0.171.0-alpha.13.2
 /* eslint-disable security/detect-non-literal-fs-filename, security/detect-object-injection -- Fixed package names, probe-owned paths and parsed inventories. */
-import { execFile } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, dirname, isAbsolute, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parseArgs, stripVTControlCharacters } from 'node:util';
+import {
+  agentCompat,
+  codexProtocolSnapshotSchema,
+  exactCliVersionSchema,
+} from '@control-center/agent-compat';
 import { collectProtocol, compareProtocol, schemaFiles } from './protocol.mjs';
 
-const compat = JSON.parse(
-  readFileSync(new URL('../../packages/agent-compat/compat.json', import.meta.url), 'utf8'),
-);
 const snapshotUrl = new URL('../../packages/agent-compat/codex-protocol.json', import.meta.url);
-// Checked only after limiting the version to 80 characters; separators cannot match identifiers.
-const exactVersion =
-  // eslint-disable-next-line security/detect-unsafe-regex
-  /^(?:0|[1-9]\d*)(?:\.(?:0|[1-9]\d*)){2}(?:-[a-zA-Z0-9]+(?:[.-][a-zA-Z0-9]+)*)?$/;
 const packageNames = { claude: '@anthropic-ai/claude-code', codex: '@openai/codex' };
 const requiredClaudeFlags = [
   '-p',
@@ -40,7 +38,7 @@ export function parseVersions(args) {
   if (
     tokens.length !== Object.keys(values).length ||
     tokens.length === 0 ||
-    Object.values(values).some((version) => version.length > 80 || !exactVersion.test(version))
+    Object.values(values).some((version) => !exactCliVersionSchema.safeParse(version).success)
   ) {
     throw new Error('Pass one exact version per CLI.');
   }
@@ -52,6 +50,7 @@ export function checkClaudeHelp(help, hiddenPermissionFlag = false) {
   let effortHelp = '';
   let inEffort = false;
   for (const line of unstyle(help).split(/\r?\n/)) {
+    if (line.trim() === '' || !/^\s/.test(line)) inEffort = false;
     if (line.length > 512) continue;
     // eslint-disable-next-line security/detect-unsafe-regex
     const match = /^ {2}(-[a-zA-Z]|--[a-z][\w-]*)(?:, (--[a-z][\w-]*))?(?=[ \t]|$)/.exec(line);
@@ -70,7 +69,7 @@ export function checkClaudeHelp(help, hiddenPermissionFlag = false) {
     ...new Set(list?.every((level) => /^[a-z][a-z\d-]{0,23}$/.test(level)) ? list : []),
   ];
   const missingFlags = requiredClaudeFlags.filter((flag) => !flags.has(flag));
-  const removedEfforts = compat.claude.fallbackEfforts.filter(
+  const removedEfforts = agentCompat.claude.fallbackEfforts.filter(
     (effort) => !efforts.includes(effort),
   );
   return {
@@ -155,23 +154,75 @@ function isolatedEnvironment(cwd) {
   };
 }
 
-function run(program, args, cwd, timeout = 30_000) {
+export function run(program, args, cwd, env, timeout = 30_000) {
   return new Promise((done) => {
-    // All executables are npm or binaries from the two pinned official packages, with fixed argv.
-    const child = execFile(
-      program.command,
-      [...program.args, ...args],
-      {
-        cwd,
-        env: isolatedEnvironment(cwd),
-        timeout,
-        maxBuffer: 2 * 1024 * 1024,
-        windowsHide: true,
-      },
-      (error, stdout, stderr) =>
-        done({ code: error?.code ?? (error ? 'error' : 0), stdout, stderr }),
-    );
-    child.stdin?.end();
+    // Keep the launcher alive until taskkill can find its descendants.
+    const child = spawn(program.command, [...program.args, ...args], {
+      cwd,
+      env,
+      stdio: ['ignore', 'pipe', 'pipe'],
+      windowsHide: true,
+    });
+    let failure;
+    let termination;
+
+    function stop(reason) {
+      if (failure) return;
+      failure = reason;
+      if (child.exitCode !== null || child.signalCode !== null || !child.pid) {
+        child.stdout.destroy();
+        child.stderr.destroy();
+        return;
+      }
+      const systemRoot = env.SystemRoot ?? env.SYSTEMROOT ?? env.WINDIR ?? env.windir;
+      if (process.platform === 'win32' && systemRoot && isAbsolute(systemRoot)) {
+        termination = new Promise((resolveKill) => {
+          execFile(
+            join(systemRoot, 'System32', 'taskkill.exe'),
+            ['/PID', String(child.pid), '/T', '/F'],
+            { windowsHide: true, timeout: 5_000, env },
+            () => {
+              if (child.exitCode === null && child.signalCode === null) child.kill();
+              child.stdout.destroy();
+              child.stderr.destroy();
+              resolveKill();
+            },
+          );
+        });
+      } else {
+        child.kill();
+        child.stdout.destroy();
+        child.stderr.destroy();
+      }
+    }
+
+    function capture(stream) {
+      const chunks = [];
+      let bytes = 0;
+      stream.on('data', (chunk) => {
+        if (failure) return;
+        bytes += chunk.length;
+        if (bytes > 2 * 1024 * 1024) stop('output-limit');
+        else chunks.push(chunk);
+      });
+      return chunks;
+    }
+
+    const stdout = capture(child.stdout);
+    const stderr = capture(child.stderr);
+    const timer = setTimeout(() => stop('timeout'), timeout);
+    child.on('error', (error) => {
+      failure ??= error.code ?? 'error';
+    });
+    child.on('close', async (code) => {
+      clearTimeout(timer);
+      await termination;
+      done({
+        code: failure ?? code ?? 'error',
+        stdout: Buffer.concat(stdout).toString('utf8'),
+        stderr: Buffer.concat(stderr).toString('utf8'),
+      });
+    });
   });
 }
 
@@ -226,11 +277,13 @@ function readSchemas(out) {
   );
 }
 
-async function inspectInDirectory(provider, version, cwd) {
+async function inspectInDirectory(provider, version, cwd, run) {
   let step = 'install';
   const failure = () => ({ version, status: 'broken', step });
   try {
-    const installed = await run(
+    const env = isolatedEnvironment(cwd);
+    const execute = (program, args, timeout) => run(program, args, cwd, env, timeout);
+    const installed = await execute(
       npmProgram(),
       [
         'install',
@@ -242,24 +295,23 @@ async function inspectInDirectory(provider, version, cwd) {
         '--registry=https://registry.npmjs.org',
         `${packageNames[provider]}@${version}`,
       ],
-      cwd,
       180_000,
     );
     if (installed.code !== 0) return failure();
 
     step = 'version';
     const cli = cliProgram(provider, cwd);
-    const reported = await run(cli, ['--version'], cwd);
+    const reported = await execute(cli, ['--version']);
     const banner = unstyle(reported.stdout).trim();
     const expected = provider === 'claude' ? `${version} (Claude Code)` : `codex-cli ${version}`;
     if (reported.code !== 0 || banner !== expected) return failure();
 
     if (provider === 'claude') {
       step = 'help';
-      const help = await run(cli, ['--help'], cwd);
+      const help = await execute(cli, ['--help']);
       if (help.code !== 0) return failure();
       // A recognized option without its argument exits before Claude can start a session.
-      const hidden = await run(cli, ['--permission-prompt-tool'], cwd);
+      const hidden = await execute(cli, ['--permission-prompt-tool']);
       const recognized =
         hidden.code === 1 &&
         /option ['"]--permission-prompt-tool\s+<[^>]+>['"] argument missing/.test(
@@ -269,20 +321,24 @@ async function inspectInDirectory(provider, version, cwd) {
     }
 
     step = 'features';
-    const features = await run(cli, ['features', 'list'], cwd);
+    const features = await execute(cli, ['features', 'list']);
     if (features.code !== 0) return failure();
     const listedFeatures = parseFeatures(features.stdout);
 
     step = 'protocol';
     const out = join(cwd, 'schema');
     mkdirSync(out);
-    const generated = await run(
-      cli,
-      ['app-server', 'generate-json-schema', '--out', out, '--experimental'],
-      cwd,
-    );
+    const generated = await execute(cli, [
+      'app-server',
+      'generate-json-schema',
+      '--out',
+      out,
+      '--experimental',
+    ]);
     if (generated.code !== 0) return failure();
-    const baseline = JSON.parse(readFileSync(snapshotUrl, 'utf8'));
+    const baseline = codexProtocolSnapshotSchema.parse(
+      JSON.parse(readFileSync(snapshotUrl, 'utf8')),
+    );
     return { version, ...checkCodex(baseline, readSchemas(out), listedFeatures) };
   } catch {
     // Child output can include arbitrary paths and text. The report names only the failed step.
@@ -290,19 +346,20 @@ async function inspectInDirectory(provider, version, cwd) {
   }
 }
 
-async function inspect(provider, version) {
-  let step = 'prepare';
+export async function inspect(provider, version, { run: execute = run, remove = rmSync } = {}) {
+  let cwd;
   try {
-    const cwd = mkdtempSync(join(tmpdir(), 'vernier-compat-'));
-    try {
-      return await inspectInDirectory(provider, version, cwd);
-    } finally {
-      step = 'cleanup';
-      rmSync(cwd, { recursive: true, force: true, maxRetries: 3 });
-    }
+    cwd = mkdtempSync(join(tmpdir(), 'vernier-compat-'));
   } catch {
-    return { version, status: 'broken', step };
+    return { version, status: 'broken', step: 'prepare' };
   }
+  const result = await inspectInDirectory(provider, version, cwd, execute);
+  try {
+    remove(cwd, { recursive: true, force: true, maxRetries: 3 });
+  } catch {
+    return { ...result, cleanup: 'failed' };
+  }
+  return result;
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {

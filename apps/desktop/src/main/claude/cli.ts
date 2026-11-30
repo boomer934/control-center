@@ -15,8 +15,8 @@ export interface Program {
 }
 
 /**
- * Claude Code versions the normalizers were checked against: the recorded fixtures (2.1.322) and
- * the manual smoke run of `real-claude.smoke.test.ts` (2.1.326).
+ * Claude Code versions verified against the recorded fixtures and the manual smoke test.
+ * See packages/agent-compat/compat.json.
  */
 export const TESTED_CLAUDE_VERSIONS: readonly string[] = agentCompat.claude.tested;
 

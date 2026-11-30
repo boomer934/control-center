@@ -1,6 +1,16 @@
-import { readFileSync } from 'node:fs';
-import { describe, expect, it } from 'vitest';
-import { checkClaudeHelp, checkCodex, parseFeatures, parseVersions } from './probe.mjs';
+/* eslint-disable security/detect-non-literal-fs-filename -- All writes are inside the probe's temporary directory. */
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import {
+  checkClaudeHelp,
+  checkCodex,
+  inspect,
+  parseFeatures,
+  parseVersions,
+  run,
+} from './probe.mjs';
 import { collectProtocol } from './protocol.mjs';
 
 const claudeHelp = `
@@ -97,6 +107,14 @@ describe('CLI compatibility probe', () => {
     });
   });
 
+  it.each(['', '   ', 'Examples:'])('ends the effort block at %j', (line) => {
+    const help = claudeHelp.replace(
+      '                                       (low',
+      `${line}\n                                       (low`,
+    );
+    expect(checkClaudeHelp(help, true)).toMatchObject({ status: 'changed', efforts: [] });
+  });
+
   it('rejects duplicate and malformed feature rows', () => {
     expect(listedFeatures['guardianv2.thread_context']).toEqual({
       stage: 'under development',
@@ -171,7 +189,6 @@ describe('CLI compatibility probe', () => {
 
   it('has a committed baseline for all projected fields', () => {
     const path = new URL('../../packages/agent-compat/codex-protocol.json', import.meta.url);
-    // eslint-disable-next-line security/detect-non-literal-fs-filename
     const snapshot = JSON.parse(readFileSync(path, 'utf8'));
     expect(snapshot.fields).toMatchObject({
       'ClientRequest:turn/start.params.input.*.@text.text': 'string',
@@ -181,3 +198,165 @@ describe('CLI compatibility probe', () => {
     expect(Object.values(snapshot.fields)).not.toContain(null);
   });
 });
+
+const claudeVersion = '2.1.326';
+const codexVersion = '0.171.0-alpha.13.2';
+const platform = `${process.platform}-${process.arch}`;
+const suffix = process.platform === 'win32' ? '.exe' : '';
+
+function fakeLauncher(cwd, provider, native = false) {
+  const modules = join(cwd, 'node_modules');
+  const script =
+    provider === 'codex'
+      ? join(modules, '@openai/codex/bin/codex.js')
+      : join(modules, '@anthropic-ai/claude-code/cli.js');
+  mkdirSync(dirname(script), { recursive: true });
+  writeFileSync(script, '');
+  if (!native) return { command: process.execPath, args: [script] };
+
+  const executable = join(modules, `@anthropic-ai/claude-code-${platform}`, `claude${suffix}`);
+  mkdirSync(dirname(executable), { recursive: true });
+  writeFileSync(executable, '');
+  return { command: executable, args: [] };
+}
+
+const reply = (code = 0, stdout = '', stderr = '') => ({ code, stdout, stderr });
+
+describe('inspect', () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  it('runs the Claude steps in order, prefers the native CLI and isolates credentials', async () => {
+    for (const name of [
+      'ANTHROPIC_API_KEY',
+      'CLAUDE_CODE_OAUTH_TOKEN',
+      'OPENAI_API_KEY',
+      'CODEX_API_KEY',
+      'NODE_AUTH_TOKEN',
+      'NPM_TOKEN',
+      'NODE_OPTIONS',
+      'CODEX_HOME',
+      'CLAUDE_CONFIG_DIR',
+    ]) {
+      vi.stubEnv(name, 'host-only-value');
+    }
+    let directory;
+    let launcher;
+    const run = vi.fn((_program, args, cwd) => {
+      switch (args[0]) {
+        case 'install':
+          directory = cwd;
+          launcher = fakeLauncher(cwd, 'claude', true);
+          return reply();
+        case '--version':
+          return reply(0, `${claudeVersion} (Claude Code)`);
+        case '--help':
+          return reply(0, claudeHelp);
+        case '--permission-prompt-tool':
+          return reply(1, '', "error: option '--permission-prompt-tool <tool>' argument missing");
+      }
+    });
+
+    expect(await inspect('claude', claudeVersion, { run })).toMatchObject({ status: 'compatible' });
+    expect(run.mock.calls.map(([, args]) => args[0])).toEqual([
+      'install',
+      '--version',
+      '--help',
+      '--permission-prompt-tool',
+    ]);
+    expect(run.mock.calls[0][1]).toContain(`@anthropic-ai/claude-code@${claudeVersion}`);
+    for (const [program, , cwd, env] of run.mock.calls.slice(1)) {
+      expect(program).toEqual(launcher);
+      expect(cwd).toBe(directory);
+      expect(env).toMatchObject({
+        HOME: cwd,
+        USERPROFILE: cwd,
+        CODEX_HOME: cwd,
+        CLAUDE_CONFIG_DIR: cwd,
+      });
+      expect(Object.values(env)).not.toContain('host-only-value');
+    }
+    expect(Object.values(run.mock.calls[0][3])).not.toContain('host-only-value');
+    expect(existsSync(directory)).toBe(false);
+  });
+
+  it.each(['install', 'version', 'features', 'protocol'])(
+    'stops Codex at the failed %s step',
+    async (step) => {
+      let launcher;
+      const steps = ['install', 'version', 'features', 'protocol'];
+      const commands = ['install', '--version', 'features', 'app-server'];
+      const failAt = steps.indexOf(step);
+      const run = vi.fn((_program, args, cwd) => {
+        if (args[0] === commands.at(failAt)) return reply(1);
+        if (args[0] === 'install') {
+          launcher = fakeLauncher(cwd, 'codex');
+          return reply();
+        }
+        if (args[0] === '--version') return reply(0, `codex-cli ${codexVersion}`);
+        return reply(0, 'apps  stable  true');
+      });
+
+      expect(await inspect('codex', codexVersion, { run })).toEqual({
+        version: codexVersion,
+        status: 'broken',
+        step,
+      });
+      expect(run.mock.calls.map(([, args]) => args[0])).toEqual(commands.slice(0, failAt + 1));
+      for (const [program] of run.mock.calls.slice(1)) expect(program).toEqual(launcher);
+    },
+  );
+
+  it('preserves either a compatibility result or its failed step when cleanup fails', async () => {
+    const remove = vi.fn((cwd, options) => {
+      rmSync(cwd, options);
+      throw new Error('cleanup failed');
+    });
+    const run = vi.fn((_program, args, cwd) => {
+      if (args[0] === 'install') {
+        fakeLauncher(cwd, 'claude');
+        return reply();
+      }
+      if (args[0] === '--version') return reply(0, `${claudeVersion} (Claude Code)`);
+      if (args[0] === '--help') return reply(0, claudeHelp);
+      return reply(1, '', "error: option '--permission-prompt-tool <tool>' argument missing");
+    });
+
+    expect(await inspect('claude', claudeVersion, { run, remove })).toMatchObject({
+      version: claudeVersion,
+      status: 'compatible',
+      cleanup: 'failed',
+    });
+    run.mockImplementationOnce(() => reply(1));
+    expect(await inspect('claude', claudeVersion, { run, remove })).toEqual({
+      version: claudeVersion,
+      status: 'broken',
+      step: 'install',
+      cleanup: 'failed',
+    });
+  });
+});
+
+it.skipIf(process.platform !== 'win32')(
+  'terminates a running child of a JavaScript launcher on Windows',
+  async () => {
+    const launcher = `
+    const { spawn } = require('node:child_process');
+    const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' });
+    child.on('spawn', () => console.log(child.pid));
+    child.on('exit', () => process.exit(0));
+  `;
+    const command = { command: process.execPath, args: ['-e', launcher] };
+    const result = await run(command, [], tmpdir(), { SystemRoot: process.env.SystemRoot }, 1500);
+    const pid = Number(result.stdout.trim());
+    expect(pid).toBeGreaterThan(0);
+    let processError;
+    try {
+      process.kill(pid, 0);
+    } catch (error) {
+      processError = error;
+    }
+    if (!processError) process.kill(pid);
+    expect(result.code).toBe('timeout');
+    expect(processError).toMatchObject({ code: 'ESRCH' });
+  },
+);

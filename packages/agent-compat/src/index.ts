@@ -1,13 +1,15 @@
 import { z } from 'zod';
-import data from '../compat.json';
+import data from '../compat.json' with { type: 'json' };
 
 // The version is bounded before matching; prerelease separators cannot match identifiers.
 const exactVersion =
   // eslint-disable-next-line security/detect-unsafe-regex
   /^(?:0|[1-9]\d*)(?:\.(?:0|[1-9]\d*)){2}(?:-[a-zA-Z0-9]+(?:[.-][a-zA-Z0-9]+)*)?$/;
-const version = z.string().refine((value) => value.length <= 80 && exactVersion.test(value));
+export const exactCliVersionSchema = z
+  .string()
+  .refine((value) => value.length <= 80 && exactVersion.test(value));
 const tested = z
-  .array(version)
+  .array(exactCliVersionSchema)
   .min(1)
   .refine((versions) => new Set(versions).size === versions.length);
 const model = z.strictObject({
@@ -36,3 +38,15 @@ export const compatSchema = z.strictObject({
 });
 
 export const agentCompat = compatSchema.parse(data);
+
+export const codexProtocolSnapshotSchema = z.strictObject({
+  version: exactCliVersionSchema,
+  methods: z.strictObject({
+    ClientRequest: z.array(z.string()),
+    ClientNotification: z.array(z.string()),
+    ServerRequest: z.array(z.string()),
+    ServerNotification: z.array(z.string()),
+  }),
+  fields: z.record(z.string(), z.string()),
+  features: z.record(z.string(), z.strictObject({ stage: z.string(), enabled: z.boolean() })),
+});

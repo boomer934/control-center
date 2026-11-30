@@ -135,7 +135,7 @@ La sonda 5h.4 accetta una o entrambe le opzioni `--claude <versione>` e `--codex
 
 - `compatible` include nuovi metodi, feature o effort utilizzabili dal catalogo.
 - `changed` segnala differenze da esaminare, come un cambio di stato di una feature, un metodo rimosso fuori dal contratto seguito o un effort non più offerto.
-- `broken` segnala l'assenza di un flag necessario, la rimozione di un metodo usato, una modifica dei campi controllati o una sonda fallita. Il campo `step` indica a quale punto si è fermata una sonda fallita.
+- `broken` segnala l'assenza di un flag necessario, la rimozione di un metodo usato, una modifica dei campi controllati o una sonda fallita. Il campo `step` indica a quale punto si è fermata una sonda fallita. Se la rimozione della directory temporanea fallisce, `cleanup: "failed"` si aggiunge al report senza cambiare lo stato.
 
 Lo snapshot Codex riporta la versione di origine, i metodi divisi per direzione, la struttura dei campi che l'app usa e il catalogo delle feature da un profilo pulito. Il confronto ignora la documentazione dello schema e i campi non usati. Il workflow 5h.6 userà il report prima di modificare i dati.
 

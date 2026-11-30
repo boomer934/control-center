@@ -51,7 +51,10 @@ describe('terminal service', () => {
   it('writes only to the sender’s running terminal in the active workspace', () => {
     const { pty } = createPty();
     const start = vi.fn(() => pty);
-    const service = createTerminalService(start);
+    const service = createTerminalService(start, {
+      Path: 'C:\\Windows',
+      ELECTRON_RUN_AS_NODE: '1',
+    });
     const active = (id: string) => id === 'workspace';
     expect(service.start(1, request, cwd, shell, vi.fn())).toBe('started');
     expect(start).toHaveBeenCalledWith(shell.file, shell.args, {
@@ -59,6 +62,7 @@ describe('terminal service', () => {
       cols: 80,
       rows: 24,
       useConpty: true,
+      env: { Path: 'C:\\Windows' },
     });
     expect(service.write(2, request.id, 'text', active)).toBe(false);
     expect(service.write(1, request.id, 'text', () => false)).toBe(false);

@@ -1,11 +1,12 @@
 // The test suites of a session's folder (phase 5i.1, ADR 0025), read from the project's own files:
 // the `test` and `test:*` scripts of `package.json`, and pytest when `pyproject.toml` names it.
-// Both files are read only inside the folder (no link leaves it) and with a size limit.
+// Both files are read only as regular files of the folder itself: never through a link or another
+// reparse point, never a hard link, and with a size limit.
 import { createHash } from 'node:crypto';
-import { open, type FileHandle } from 'node:fs/promises';
+import { lstat, open, type FileHandle } from 'node:fs/promises';
+import { join } from 'node:path';
 import { MAX_TEST_SUITES, type TestSuiteId } from '@control-center/ipc-contract';
 import { readLimited } from '../claude/models';
-import { resolveWorkspaceFile, type WorkspaceRoot } from '../workspace/paths';
 
 const MAX_PROJECT_FILE_BYTES = 1024 * 1024;
 const SCRIPT = /^test(?::[A-Za-z0-9._-]{1,60})?$/;
@@ -23,16 +24,27 @@ export interface DetectedSuite {
   command: string;
 }
 
-/** What a confirmation is bound to: the suite and its exact command. */
-export const suiteSignature = (suite: DetectedSuite): string =>
-  createHash('sha256').update(`${suite.id}\0${suite.command}`).digest('hex');
+/**
+ * What a confirmation is bound to: the suite, its exact command and the program that runs it (by
+ * its real path), so a changed script or another installation of the runner asks again.
+ */
+export const suiteSignature = (suite: DetectedSuite, runner: string): string =>
+  createHash('sha256').update(`${suite.id}\0${suite.command}\0${runner}`).digest('hex');
 
+/**
+ * A file directly in the (canonical) root, read only when it is a regular file with one link and
+ * the file opened is the one checked: a link swapped in between reads as missing.
+ */
 async function readProjectFile(root: string, name: string): Promise<string | undefined> {
-  const file = await resolveWorkspaceFile(root as WorkspaceRoot, name);
-  if (!file) return undefined;
+  const file = join(root, name);
   let handle: FileHandle | undefined;
   try {
+    const checked = await lstat(file, { bigint: true });
+    if (!checked.isFile() || checked.isSymbolicLink() || checked.nlink !== 1n) return undefined;
     handle = await open(file, 'r');
+    const opened = await handle.stat({ bigint: true });
+    if (!opened.isFile() || opened.dev !== checked.dev || opened.ino !== checked.ino)
+      return undefined;
     return await readLimited(handle, MAX_PROJECT_FILE_BYTES);
   } catch {
     return undefined;

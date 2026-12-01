@@ -14,6 +14,8 @@ import { suiteSignature, type DetectedSuite } from './suites';
 const SESSION = '11111111-1111-4111-8111-111111111111';
 const OTHER = '22222222-2222-4222-8222-222222222222';
 const WS = 'a'.repeat(64);
+const RUNNER = 'C:\\Windows\\System32\\cmd.exe';
+const SECRET = 'not-a-real-token-1234567890';
 const NPM: DetectedSuite = {
   id: 'npm:test',
   kind: 'npm',
@@ -29,8 +31,13 @@ class FakeChild extends EventEmitter {
   exitCode: number | null = null;
   signalCode: NodeJS.Signals | null = null;
   exit(code: number | null) {
-    this.exitCode = code;
+    this.exited(code);
     this.emit('close', code);
+  }
+  /** The process exits but something it started keeps its output open. */
+  exited(code: number | null) {
+    this.exitCode = code;
+    this.emit('exit', code);
   }
 }
 
@@ -39,7 +46,14 @@ afterEach(async () => {
   for (const dir of dirs.splice(0)) await rm(dir, { recursive: true, force: true });
 });
 
-async function setup(options: { confirmed?: boolean; answer?: boolean } = {}) {
+async function setup(
+  options: {
+    confirmed?: boolean;
+    answer?: boolean;
+    contain?: boolean;
+    platform?: NodeJS.Platform;
+  } = {},
+) {
   // a workspace root is canonical: CI's temp folder is a short 8.3 path
   const root = await realpath(await mkdtemp(join(tmpdir(), 'cc-test-runs-')));
   dirs.push(root);
@@ -65,21 +79,26 @@ async function setup(options: { confirmed?: boolean; answer?: boolean } = {}) {
   ]);
   let suites = [NPM];
   const saved: Record<string, string> = options.confirmed
-    ? { 'npm:test': suiteSignature(NPM) }
+    ? { 'npm:test': suiteSignature(NPM, RUNNER) }
     : {};
   const children: FakeChild[] = [];
   const ended: ChildProcess[] = [];
   const group: ProcessGroup = {
-    contain: () => true,
+    contain: () => options.contain ?? true,
     end: (child) => {
       ended.push(child);
-      queueMicrotask(() => (child as unknown as FakeChild).exit(null));
+      const fake = child as unknown as FakeChild;
+      queueMicrotask(() =>
+        fake.exitCode === null ? fake.exit(null) : fake.emit('close', fake.exitCode),
+      );
       return true;
     },
     drain: async () => {},
     close: () => {},
   };
   const confirm = vi.fn(async () => options.answer ?? true);
+  let runner: string | undefined = RUNNER;
+  const report = vi.fn();
   const deps: TestServiceDeps = {
     store: {
       get: async () => ({ ...saved }),
@@ -87,9 +106,11 @@ async function setup(options: { confirmed?: boolean; answer?: boolean } = {}) {
     },
     find: (owner, id) => (owner === 1 ? open.get(id) : undefined),
     confirm,
-    report: vi.fn(),
+    report,
+    env: { API_TOKEN: SECRET, Path: '' },
+    platform: options.platform ?? 'linux',
     detect: async () => suites,
-    command: () => ({ command: 'node', args: [] }),
+    command: () => (runner === undefined ? undefined : { command: 'node', args: [], runner }),
     spawn: () => {
       const child = new FakeChild();
       children.push(child);
@@ -97,6 +118,7 @@ async function setup(options: { confirmed?: boolean; answer?: boolean } = {}) {
     },
     processGroup: () => group,
     timeoutMs: 60_000,
+    closeWaitMs: 1000,
   };
   const service = createTestService(deps);
   return {
@@ -107,7 +129,10 @@ async function setup(options: { confirmed?: boolean; answer?: boolean } = {}) {
     confirm,
     saved,
     open,
+    report,
+    root,
     setSuites: (next: DetectedSuite[]) => (suites = next),
+    setRunner: (next: string | undefined) => (runner = next),
   };
 }
 
@@ -132,7 +157,7 @@ describe('test runs', () => {
   it('confirms in the main dialog, and a changed script needs a new yes', async () => {
     const h = await setup({ answer: true });
     expect(await h.service.confirm(1, SESSION, 'npm:test')).toBe('confirmed');
-    expect(h.confirm).toHaveBeenCalledWith(1, { suite: NPM, worktree: 'repo' });
+    expect(h.confirm).toHaveBeenCalledWith(1, { suite: NPM, worktree: 'repo', runner: RUNNER });
     // already confirmed: no second dialog
     expect(await h.service.confirm(1, SESSION, 'npm:test')).toBe('confirmed');
     expect(h.confirm).toHaveBeenCalledTimes(1);
@@ -142,6 +167,23 @@ describe('test runs', () => {
       error: 'unconfirmed',
     });
     expect(await h.service.confirm(1, SESSION, 'pytest')).toBe('not-found');
+  });
+
+  it('needs a new yes when the program that runs the suite changes', async () => {
+    const h = await setup({ confirmed: true });
+    h.setRunner('C:\\Other\\cmd.exe');
+    expect(await h.service.list(1, SESSION)).toMatchObject({ suites: [{ confirmed: false }] });
+    expect(await h.service.start(1, SESSION, 'npm:test')).toEqual({
+      ok: false,
+      error: 'unconfirmed',
+    });
+    h.setRunner(undefined);
+    expect(await h.service.confirm(1, SESSION, 'npm:test')).toBe('runner-unavailable');
+    expect(await h.service.start(1, SESSION, 'npm:test')).toEqual({
+      ok: false,
+      error: 'runner-unavailable',
+    });
+    expect(h.confirm).not.toHaveBeenCalled();
   });
 
   it('does not save a yes given to a script that changed while the dialog was open', async () => {
@@ -216,6 +258,61 @@ describe('test runs', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it('ends what a run left behind once its process exited, and cuts its output', async () => {
+    vi.useFakeTimers();
+    try {
+      const h = await setup({ confirmed: true });
+      await h.service.start(1, SESSION, 'npm:test');
+      const child = h.children[0]!;
+      // the process is gone, something it started still holds the output
+      child.exited(0);
+      await vi.advanceTimersByTimeAsync(999);
+      expect(h.ended).toHaveLength(0);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(h.ended).toEqual([child]);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(h.emitted.get(SESSION)!.at(-1)).toMatchObject({ outcome: 'passed' });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('ends the job on cancel even after the run process exited', async () => {
+    const h = await setup({ confirmed: true });
+    await h.service.start(1, SESSION, 'npm:test');
+    const child = h.children[0]!;
+    child.exited(1);
+    expect(h.service.cancel(1, SESSION)).toBe(true);
+    expect(h.ended).toEqual([child]);
+    await settle();
+    await settle();
+    expect(h.emitted.get(SESSION)!.at(-1)).toMatchObject({ outcome: 'cancelled' });
+  });
+
+  it('stops a run that could not be put in a Job Object on Windows', async () => {
+    const h = await setup({ confirmed: true, contain: false, platform: 'win32' });
+    expect((await h.service.start(1, SESSION, 'npm:test')).ok).toBe(true);
+    await settle();
+    await settle();
+    expect(h.report).toHaveBeenCalledWith(expect.objectContaining({ name: 'TestRunNotContained' }));
+    expect(h.emitted.get(SESSION)!.at(-1)).toMatchObject({ outcome: 'error' });
+    expect((await h.service.start(1, SESSION, 'npm:test')).ok).toBe(true);
+  });
+
+  it('masks the credential values of the user in the errors of a run', async () => {
+    const h = await setup({ confirmed: true });
+    await h.service.start(1, SESSION, 'npm:test');
+    const child = h.children[0]!;
+    child.stdout.write(
+      `TypeError: login refused for ${SECRET}\n    at check (${join(h.root, 'a.test.ts')}:3:7)\n`,
+    );
+    child.exit(1);
+    await settle();
+    const events = h.emitted.get(SESSION)!;
+    expect(events.some((event) => event.type === 'error.detected')).toBe(true);
+    expect(JSON.stringify(events)).not.toContain(SECRET);
   });
 
   it('stops the runs of a closing window', async () => {

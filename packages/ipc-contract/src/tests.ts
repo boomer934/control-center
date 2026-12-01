@@ -48,6 +48,7 @@ export const TestsConfirmResultSchema = z.enum([
   'not-found',
   'closed',
   'workspace-unavailable',
+  'runner-unavailable',
 ]);
 export type TestsConfirmResult = z.infer<typeof TestsConfirmResultSchema>;
 

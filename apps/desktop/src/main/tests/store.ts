@@ -58,16 +58,23 @@ export function createTestSuiteStore(dataDir: string) {
         const suites = { ...current[workspaceId], [suiteId]: suiteSignature };
         const entries = Object.entries(suites).slice(-MAX_SUITES);
         const { [workspaceId]: _old, ...others } = current;
-        const next: Stored = Object.fromEntries([
-          ...Object.entries(others).slice(-(MAX_WORKSPACES - 1)),
-          [workspaceId, Object.fromEntries(entries)],
-        ]);
+        const older = Object.entries(others).slice(-(MAX_WORKSPACES - 1));
+        const build = (): Stored =>
+          Object.fromEntries([...older, [workspaceId, Object.fromEntries(entries)]]);
+        const text = (stored: Stored) => `${JSON.stringify({ v: 1, workspaces: stored })}\n`;
+        let next = build();
+        // never more than read() reads back: the least recently confirmed workspaces go first
+        while (Buffer.byteLength(text(next)) > MAX_FILE_BYTES && older.length) {
+          older.shift();
+          next = build();
+        }
         const parsed = storedSchema.safeParse({ v: 1, workspaces: next });
-        if (!parsed.success) return false;
+        if (!parsed.success || Buffer.byteLength(text(parsed.data.workspaces)) > MAX_FILE_BYTES)
+          return false;
         const temporary = `${file}.${randomUUID()}.tmp`;
         try {
           await mkdir(dirname(file), { recursive: true });
-          await writeFile(temporary, `${JSON.stringify(parsed.data)}\n`, { flag: 'wx' });
+          await writeFile(temporary, text(parsed.data.workspaces), { flag: 'wx' });
           await rename(temporary, file);
           cached = next;
           return true;

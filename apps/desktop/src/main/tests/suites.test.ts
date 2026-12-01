@@ -1,9 +1,20 @@
-import { mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
+import { realpathSync } from 'node:fs';
+import {
+  link,
+  mkdir,
+  mkdtemp,
+  readFile,
+  realpath,
+  rm,
+  stat,
+  symlink,
+  writeFile,
+} from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { testSuiteDialog } from './dialogs';
-import { readCounts, testCommand, testEnv } from './runner';
+import { PYTEST_BOOTSTRAP, readCounts, secretValues, testCommand, testEnv } from './runner';
 import { createTestSuiteStore } from './store';
 import { detectSuites, npmSuites, pytestSuite, suiteSignature } from './suites';
 
@@ -56,11 +67,28 @@ describe('test suites', () => {
     const suites = await detectSuites(root);
     expect(suites.map((suite) => suite.id)).toEqual(['npm:test', 'pytest']);
     const [npm] = suites;
-    expect(suiteSignature(npm!)).toMatch(/^[0-9a-f]{64}$/);
-    expect(suiteSignature({ ...npm!, command: 'vitest; curl evil' })).not.toBe(
-      suiteSignature(npm!),
+    const shell = 'C:\\cmd.exe';
+    expect(suiteSignature(npm!, shell)).toMatch(/^[0-9a-f]{64}$/);
+    expect(suiteSignature({ ...npm!, command: 'vitest; curl evil' }, shell)).not.toBe(
+      suiteSignature(npm!, shell),
     );
+    expect(suiteSignature(npm!, 'C:\\other\\cmd.exe')).not.toBe(suiteSignature(npm!, shell));
     expect(await detectSuites(join(root, 'missing'))).toEqual([]);
+  });
+
+  it('reads no manifest through a hard link or a symbolic link', async () => {
+    const root = await temp();
+    await mkdir(join(root, 'sub'));
+    await writeFile(join(root, 'sub', 'other.json'), JSON.stringify({ scripts: { test: 'x' } }));
+    await link(join(root, 'sub', 'other.json'), join(root, 'package.json'));
+    expect(await detectSuites(root)).toEqual([]);
+    await rm(join(root, 'package.json'));
+    try {
+      await symlink(join(root, 'sub', 'other.json'), join(root, 'package.json'), 'file');
+    } catch {
+      return; // creating symbolic links needs a right this account may not have
+    }
+    expect(await detectSuites(root)).toEqual([]);
   });
 });
 
@@ -87,48 +115,66 @@ describe('test runner', () => {
     expect(readCounts('Done in 2s')).toBeUndefined();
   });
 
-  it('runs npm scripts through npm-cli.js with Node and pytest with Python, never a shell', async () => {
-    const bin = await temp();
-    await writeFile(join(bin, 'node.exe'), '');
-    await writeFile(join(bin, 'npm.cmd'), '');
-    const env = { Path: bin };
+  it('runs the approved npm command itself with the system cmd.exe, and pytest with Python', async () => {
     const npm = {
       id: 'npm:test' as const,
       kind: 'npm' as const,
       script: 'test',
       label: '',
-      command: '',
+      command: 'vitest run',
     };
-    // npm without its package next to the shim: not usable
-    expect(testCommand(npm, undefined, env)).toBeUndefined();
-    const cli = join(bin, 'node_modules', 'npm', 'bin');
-    await (await import('node:fs/promises')).mkdir(cli, { recursive: true });
-    await writeFile(join(cli, 'npm-cli.js'), '');
-    expect(testCommand(npm, 'src/a.test.ts', env)).toEqual({
-      command: join(bin, 'node.exe'),
-      args: [join(cli, 'npm-cli.js'), 'run', 'test', '--', 'src/a.test.ts'],
+    const systemRoot = process.env.SystemRoot ?? 'C:\\Windows';
+    const shell = realpathSync.native(join(systemRoot, 'System32', 'cmd.exe'));
+    expect(testCommand(npm, 'src/a.test.ts', { SystemRoot: systemRoot })).toEqual({
+      command: shell,
+      args: ['/d', '/s', '/c', '"vitest run src/a.test.ts"'],
+      verbatim: true,
+      runner: shell,
     });
+    // never a cmd.exe of another folder
+    expect(testCommand(npm, undefined, { SystemRoot: await temp() })).toBeUndefined();
+    const bin = await temp();
+    const env = { Path: bin };
     const pytest = { id: 'pytest' as const, kind: 'pytest' as const, label: '', command: '' };
     expect(testCommand(pytest, undefined, env)).toBeUndefined();
     const store = join(await temp(), 'Microsoft', 'WindowsApps');
-    await (await import('node:fs/promises')).mkdir(store, { recursive: true });
+    await mkdir(store, { recursive: true });
     await writeFile(join(store, 'python.exe'), '');
     expect(testCommand(pytest, undefined, { Path: store })).toBeUndefined();
     await writeFile(join(bin, 'python.exe'), '');
     expect(testCommand(pytest, 'tests/test_a.py', env)).toEqual({
       command: join(bin, 'python.exe'),
-      args: ['-m', 'pytest', 'tests/test_a.py'],
+      args: ['-c', PYTEST_BOOTSTRAP, 'tests/test_a.py'],
+      runner: join(bin, 'python.exe'),
     });
   });
 
-  it('drops the app variables and turns off colors and watch modes', () => {
-    const env = testEnv({
+  it('keeps only the variables runners need, with node_modules\\.bin first for npm', () => {
+    const user = {
       Path: 'x',
+      SystemRoot: 'C:\\Windows',
       ELECTRON_RUN_AS_NODE: '1',
       CC_E2E_CONFIRM: 'accept',
-      TOKEN: 't',
+      GITHUB_TOKEN: 't',
+      AWS_SECRET_ACCESS_KEY: 'k',
+    };
+    const plain = { SystemRoot: 'C:\\Windows', CI: '1', FORCE_COLOR: '0', NO_COLOR: '1' };
+    expect(testEnv(user, 'C:\\a\\b', 'pytest')).toEqual({ Path: 'x', ...plain });
+    expect(testEnv(user, 'C:\\a\\b', 'npm')).toEqual({
+      Path: 'C:\\a\\b\\node_modules\\.bin;C:\\a\\node_modules\\.bin;C:\\node_modules\\.bin;x',
+      ...plain,
     });
-    expect(env).toEqual({ Path: 'x', TOKEN: 't', CI: '1', FORCE_COLOR: '0', NO_COLOR: '1' });
+  });
+
+  it('knows the values of credential variables, longest first', () => {
+    expect(
+      secretValues({
+        GITHUB_TOKEN: 'abcdefgh12',
+        DB_PASSWORD: 'abcdefghijklmnop',
+        NAME: 'abcdefghij',
+        API_KEY: 'short',
+      }),
+    ).toEqual(['abcdefghijklmnop', 'abcdefgh12']);
   });
 });
 
@@ -145,6 +191,33 @@ describe('confirmations', () => {
     expect(await createTestSuiteStore(dir).get(ws)).toEqual({});
   });
 
+  it('never writes more than it reads back: the oldest workspaces go first', async () => {
+    const dir = await temp();
+    const file = join(dir, 'test-suites.json');
+    const id = (n: number) => n.toString(16).padStart(64, '0');
+    const suite = (n: number) => `npm:test:${'s'.repeat(60)}${n}`;
+    const full = Object.fromEntries(
+      Array.from({ length: 40 }, (_, n) => [suite(n), 'b'.repeat(64)]),
+    );
+    // a file just under the limit, that read() still reads
+    const text = (count: number) =>
+      `${JSON.stringify({ v: 1, workspaces: Object.fromEntries(Array.from({ length: count }, (_, n) => [id(n), full])) })}\n`;
+    let count = 1;
+    while (Buffer.byteLength(text(count + 1)) <= 512 * 1024) count++;
+    await writeFile(file, text(count));
+    expect((await stat(file)).size).toBeLessThanOrEqual(512 * 1024);
+    const store = createTestSuiteStore(dir);
+    expect(Object.keys(await store.get(id(0)))).toHaveLength(40);
+    for (let n = 0; n < 40; n++)
+      expect(await store.confirm(id(500), suite(n), 'c'.repeat(64))).toBe(true);
+    expect((await stat(file)).size).toBeLessThanOrEqual(512 * 1024);
+    const reopened = createTestSuiteStore(dir);
+    expect(Object.keys(await reopened.get(id(500)))).toHaveLength(40);
+    expect(await reopened.get(id(0))).toEqual({});
+    expect(Object.keys(await reopened.get(id(count - 1)))).toHaveLength(40);
+    expect(JSON.parse(await readFile(file, 'utf8')).v).toBe(1);
+  });
+
   it('asks with Cancel as the default and shows the command', () => {
     const dialog = testSuiteDialog({
       suite: {
@@ -155,9 +228,12 @@ describe('confirmations', () => {
         command: 'vitest',
       },
       worktree: 'repo-codex',
+      runner: 'C:\\Windows\\System32\\cmd.exe',
     });
     expect(dialog).toMatchObject({ defaultId: 0, cancelId: 0, buttons: ['Cancel', 'Allow suite'] });
     expect(dialog.detail).toContain('vitest');
+    expect(dialog.detail).toContain('C:\\Windows\\System32\\cmd.exe');
+    expect(dialog.detail).toContain('"pre" and "post" scripts do not run');
     expect(dialog.message).toContain('repo-codex');
   });
 });

@@ -12,11 +12,11 @@ const CANCEL_BUTTON = 0;
 const MAX_SHOWN = 1000;
 
 export function testSuiteDialog(request: TestConfirmRequest): MessageBoxOptions {
-  const { suite, worktree } = request;
+  const { suite, worktree, runner } = request;
   const command =
     suite.kind === 'npm'
-      ? `The script runs:\n${suite.command.slice(0, MAX_SHOWN)}`
-      : 'pytest runs the tests it finds in this folder, with the Python on your PATH.';
+      ? `This command runs, with ${runner} (its "pre" and "post" scripts do not run):\n${suite.command.slice(0, MAX_SHOWN)}`
+      : `pytest runs the tests it finds in this folder, with ${runner}.`;
   return {
     type: 'warning',
     buttons: ['Cancel', 'Allow suite'],
@@ -25,6 +25,6 @@ export function testSuiteDialog(request: TestConfirmRequest): MessageBoxOptions 
     noLink: true,
     title: 'Run tests',
     message: `Allow "${suite.label}" in ${worktree}?`,
-    detail: `${command}\n\nIt is code of this project and runs with your account's rights. Control Center remembers your yes for this workspace until the command changes.`,
+    detail: `${command}\n\nIt is code of this project and runs with your account's rights. Control Center remembers your yes for this workspace until the command or the program that runs it changes.`,
   };
 }

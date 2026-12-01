@@ -1,7 +1,7 @@
 // What the inspector offers for a file node of an open agent session (phase 5i.1): the diff of
 // that session's change, from the baseline of its turn that wrote the file, and the test suites of
 // the session's worktree. The result of a run shows on the session's lane in the timeline.
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type {
   SessionDiff,
   SessionDiffError,
@@ -25,11 +25,15 @@ const diffMessage = (error: SessionDiffError) =>
       ? 'The session is closed.'
       : gitMessage(error);
 
+const RUNNER_MISSING =
+  'The runner of this suite (the system cmd.exe, or Python on PATH) was not found.';
+
 const confirmMessage: Record<Exclude<TestsConfirmResult, 'confirmed'>, string> = {
   cancelled: 'The suite was not allowed.',
   'not-found': 'The suite is no longer in this folder.',
   closed: 'The session is closed.',
   'workspace-unavailable': 'The session folder is no longer available.',
+  'runner-unavailable': RUNNER_MISSING,
 };
 
 const startMessage: Record<Extract<TestsRunResult, { ok: false }>['error'], string> = {
@@ -39,7 +43,7 @@ const startMessage: Record<Extract<TestsRunResult, { ok: false }>['error'], stri
   unconfirmed: 'The suite changed since you allowed it. Allow it again.',
   busy: 'Tests are already running in this worktree.',
   'invalid-file': 'This file cannot be passed to the suite.',
-  'runner-unavailable': 'The runner of this suite (Node and npm, or Python) was not found on PATH.',
+  'runner-unavailable': RUNNER_MISSING,
 };
 
 /** Names a runner can take as a single test file. */
@@ -49,17 +53,21 @@ export function SessionFileActions({
   sessionId,
   path,
   attributable,
+  runsFinished,
 }: {
   sessionId: string;
   path: string;
   /** The attribution the session last announced for the file, if it announced one. */
   attributable?: boolean | undefined;
+  /** How many test runs of the session have ended: the list is read again when one ends. */
+  runsFinished: number;
 }) {
   const [diff, setDiff] = useState<SessionDiff | 'loading'>();
   const [suites, setSuites] = useState<TestsList | 'loading'>();
   const [status, setStatus] = useState('');
   const [busy, setBusy] = useState(false);
   const oneFile = TEST_FILE.test(path) ? path : undefined;
+  const ended = useRef(runsFinished);
 
   function showDiff() {
     setDiff('loading');
@@ -75,6 +83,13 @@ export function SessionFileActions({
       .list({ id: sessionId })
       .then(setSuites, () => setSuites({ ok: false, error: 'closed' }));
   }
+
+  // a run ended: the suites are free again
+  useEffect(() => {
+    if (ended.current === runsFinished) return;
+    ended.current = runsFinished;
+    if (suites && suites !== 'loading' && suites.ok && suites.running) listSuites(false);
+  });
 
   async function run(suite: TestSuite, file?: string) {
     setBusy(true);

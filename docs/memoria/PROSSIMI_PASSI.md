@@ -26,7 +26,7 @@ In ordine. Il riferimento tra parentesi è alla fase di `PIANO.md`. Le voci fatt
 **G4–G5, Claude in anticipo:**
 
 - **[Claude] (5i.1, a + b)** Fatta su `feat/5i1a-diff-tests` (commit `bbe7568` e `c721152`, ADR 0025). Resta: push, PR, CI verde, merge dell'utente. Su scelta dell'utente comprende anche la 5i.1b, che Codex non deve più fare.
-- **[Codex] (5i.1, revisione)** `gpt-6.2-sol` · high sulla PR della 5i.1: processi, file dell'utente, IPC.
+- **[Codex] (5i.1, revisione)** ✅ fatta sulla [PR #109](https://github.com/boomer934/control-center/pull/109): 9 rilievi, corretti da Claude sullo stesso branch. Resta il merge dell'utente a CI verde.
 - **[Claude] (5j.3, revisione)** quando Codex apre la PR di `feat/5j3-ui-identity`; poi 5i.2a.
 
 **[Codex] (6.1–6.3)** da `main` `007eec1` (la 6.0 è unita): 6.1 Docker `gpt-6.2-sol` · high, 6.2 porte e 6.3 GPU/Ollama `gpt-6.2-sol` · medium, con prova del pannello su Docker Desktop reale (installato per utente, va avviato).

@@ -1,14 +1,17 @@
 // Test runs of agent sessions (phase 5i.1, ADR 0025).
 //
 // - A suite is looked up again in the session's folder at every list, confirmation and start: what
-//   runs is what the project says now, and it runs only if the user confirmed that exact command
-//   for the workspace (native dialog of the main, see ipc.ts).
+//   runs is what the project says now, and it runs only if the user confirmed that exact command,
+//   with that runner, for the workspace (native dialog of the main, see ipc.ts). The command that
+//   starts is the one just checked: nothing reads the project's files again (runner.ts).
 // - At most one run per Git worktree, whoever started it: two suites in one folder would share its
 //   build outputs and ports.
-// - The run goes in the session's own folder (its worktree), in a Job Object; its start and end are
-//   events of that session (`test.started`, `test.finished`), so the result shows on its lane.
+// - The run goes in the session's own folder (its worktree), in a Job Object, or not at all on
+//   Windows; its start and end are events of that session (`test.started`, `test.finished`), so the
+//   result shows on its lane. Stopping a run ends its job, even after the run's own process exited.
 // - The output goes to the same error scanner as the terminal (origin `test`): the errors join
-//   the session's events too. Nothing of the output is stored.
+//   the session's events too, with the user's credential values masked. Nothing of the output is
+//   stored.
 import { randomUUID } from 'node:crypto';
 import type { ErrorInput } from '@control-center/app-log';
 import type { AppEventDraft, TestOutcome } from '@control-center/event-schema';
@@ -25,6 +28,7 @@ import { createTerminalErrorScanner } from '../terminal/errors';
 import { resolveWorkspaceFile, type WorkspaceRoot } from '../workspace/paths';
 import {
   readCounts,
+  secretValues,
   startTest,
   TEST_TIMEOUT_MS,
   testCommand,
@@ -40,6 +44,8 @@ export interface TestConfirmRequest {
   suite: DetectedSuite;
   /** The session's worktree, as the chat names it. */
   worktree: string;
+  /** The program that runs the suite, by its real path. */
+  runner: string;
 }
 
 export interface TestServiceDeps {
@@ -55,7 +61,9 @@ export interface TestServiceDeps {
   command?: (suite: DetectedSuite, file: string | undefined) => TestCommand | undefined;
   spawn?: SpawnTest;
   processGroup?: () => ProcessGroup;
+  platform?: NodeJS.Platform;
   timeoutMs?: number;
+  closeWaitMs?: number;
 }
 
 interface Run {
@@ -66,14 +74,31 @@ interface Run {
   stop(reason: 'cancelled' | 'timeout'): void;
 }
 
+/** Replaces each of `values` in the strings of `value`, at any depth. */
+function mask<T>(value: T, values: readonly string[]): T {
+  if (!values.length) return value;
+  if (typeof value === 'string') {
+    let out: string = value;
+    for (const secret of values) out = out.split(secret).join('<redacted>');
+    return out as T;
+  }
+  if (Array.isArray(value)) return value.map((item: unknown) => mask(item, values)) as T;
+  if (value && typeof value === 'object')
+    return Object.fromEntries(
+      Object.entries(value).map(([key, item]) => [key, mask(item, values)]),
+    ) as T;
+  return value;
+}
+
 export function createTestService(deps: TestServiceDeps) {
+  const env = deps.env ?? process.env;
+  const platform = deps.platform ?? process.platform;
   const detect = deps.detect ?? detectSuites;
-  const command =
-    deps.command ?? ((suite, file) => testCommand(suite, file, deps.env ?? process.env));
+  const command = deps.command ?? ((suite, file) => testCommand(suite, file, env));
   /** worktree key → the run going on in it. */
   const runs = new Map<string, Run>();
 
-  /** The session, still open and still in its folder. */
+  /** The session, still open, still in its folder and in the same worktree. */
   const session = async (owner: number, id: string) => {
     const target = deps.find(owner, id);
     if (!target) return 'closed' as const;
@@ -81,8 +106,11 @@ export function createTestService(deps: TestServiceDeps) {
     return target;
   };
 
-  const confirmed = async (target: AgentSessionTarget, suite: DetectedSuite) =>
-    (await deps.store.get(target.workspaceId))[suite.id] === suiteSignature(suite);
+  /** The signature of `suite` with the runner that would run it now; undefined: no runner. */
+  const signature = (suite: DetectedSuite) => {
+    const runner = command(suite, undefined)?.runner;
+    return runner === undefined ? undefined : suiteSignature(suite, runner);
+  };
 
   function begin(
     target: AgentSessionTarget,
@@ -103,31 +131,36 @@ export function createTestService(deps: TestServiceDeps) {
     };
     target.emit([{ type: 'test.started', ...base }]);
     const group = (deps.processGroup ?? createProcessGroup)();
+    const secrets = secretValues(env);
     const scanner = createTerminalErrorScanner(target.root, (errors) => {
       const drafts: AppEventDraft[] = errors.map((error) => ({
-        ...error,
+        ...mask(error, secrets),
         type: 'error.detected',
         origin: 'test',
       }));
       target.emit(drafts);
     });
+    const notEnded = () =>
+      deps.report({
+        origin: 'main',
+        source: 'child:tests',
+        kind: 'child-exit',
+        name: 'TestRunNotEnded',
+        message: 'Could not end a test run',
+      });
     let stopped: 'cancelled' | 'timeout' | undefined;
     let running: ReturnType<typeof startTest> | undefined;
+    /** Ends the run's job: its process and all it started, even once that process is gone. */
+    const endJob = () => {
+      const child = running?.child;
+      return child !== undefined && group.end(child);
+    };
     const kill = () => {
       const child = running?.child;
-      if (!child || child.exitCode !== null || child.signalCode !== null) return;
-      killTree(
-        child,
-        () =>
-          deps.report({
-            origin: 'main',
-            source: 'child:tests',
-            kind: 'child-exit',
-            name: 'TestRunNotEnded',
-            message: 'Could not end a test run',
-          }),
-        { endJob: () => group.end(child) },
-      );
+      if (!child || endJob()) return;
+      // no job: taskkill names the process by PID, only while it is alive (kill-tree.ts)
+      if (child.exitCode !== null || child.signalCode !== null) return;
+      killTree(child, notEnded);
     };
     const timer = setTimeout(() => run.stop('timeout'), deps.timeoutMs ?? TEST_TIMEOUT_MS);
     timer.unref?.();
@@ -160,12 +193,31 @@ export function createTestService(deps: TestServiceDeps) {
       ]);
     };
     try {
-      running = startTest(program, target.root, testEnv(deps.env ?? process.env), deps.spawn);
+      running = startTest(program, target.root, testEnv(env, target.root, suite.kind), {
+        ...(deps.spawn ? { spawn: deps.spawn } : {}),
+        ...(deps.closeWaitMs !== undefined ? { closeWaitMs: deps.closeWaitMs } : {}),
+        onLinger: () => {
+          if (!endJob()) notEnded();
+        },
+      });
     } catch {
       finish('error', '');
       return runId;
     }
-    group.contain(running.child);
+    const child = running.child;
+    if (!group.contain(child) && platform === 'win32' && child.pid !== undefined) {
+      // not in a job, its processes could outlive a stop: the run does not go on
+      deps.report({
+        origin: 'main',
+        source: 'child:tests',
+        kind: 'child-exit',
+        name: 'TestRunNotContained',
+        message: 'A test run could not be put in a Job Object and was stopped',
+      });
+      kill();
+      void running.done.then(({ tail }) => finish('error', tail));
+      return runId;
+    }
     running.onOutput((text) => scanner.push(text));
     void running.done.then(({ code, tail, error }) => {
       const outcome: TestOutcome =
@@ -186,12 +238,15 @@ export function createTestService(deps: TestServiceDeps) {
       const run = runs.get(target.worktree.key);
       return {
         ok: true,
-        suites: suites.map((suite) => ({
-          id: suite.id,
-          label: suite.label,
-          command: target.clean(suite.command).slice(0, 1000),
-          confirmed: saved[suite.id] === suiteSignature(suite),
-        })),
+        suites: suites.map((suite) => {
+          const signed = signature(suite);
+          return {
+            id: suite.id,
+            label: suite.label,
+            command: target.clean(suite.command).slice(0, 1000),
+            confirmed: signed !== undefined && saved[suite.id] === signed,
+          };
+        }),
         running: run ? { runId: run.runId, suite: run.suite } : null,
       };
     },
@@ -202,16 +257,20 @@ export function createTestService(deps: TestServiceDeps) {
       if (typeof target === 'string') return target;
       const suite = (await detect(target.root)).find((entry) => entry.id === suiteId);
       if (!suite) return 'not-found';
-      if (await confirmed(target, suite)) return 'confirmed';
+      const runner = command(suite, undefined)?.runner;
+      if (runner === undefined) return 'runner-unavailable';
+      const signed = suiteSignature(suite, runner);
+      if ((await deps.store.get(target.workspaceId))[suite.id] === signed) return 'confirmed';
       const yes = await Promise.resolve()
-        .then(() => deps.confirm(owner, { suite, worktree: target.worktreeName }))
+        .then(() => deps.confirm(owner, { suite, worktree: target.worktreeName, runner }))
         .catch(() => false);
       if (!yes) return 'cancelled';
-      // the script may have changed while the dialog was open: what was shown is what is saved
+      // the script or the runner may have changed while the dialog was open: what was shown is
+      // what is saved, or nothing
       const again = (await detect(target.root)).find((entry) => entry.id === suiteId);
-      if (!again || suiteSignature(again) !== suiteSignature(suite)) return 'cancelled';
+      if (!again || signature(again) !== signed) return 'cancelled';
       if (deps.find(owner, id) === undefined) return 'closed';
-      return (await deps.store.confirm(target.workspaceId, suite.id, suiteSignature(suite)))
+      return (await deps.store.confirm(target.workspaceId, suite.id, signed))
         ? 'confirmed'
         : 'cancelled';
     },
@@ -227,11 +286,14 @@ export function createTestService(deps: TestServiceDeps) {
       if (runs.has(target.worktree.key)) return { ok: false, error: 'busy' };
       const suite = (await detect(target.root)).find((entry) => entry.id === suiteId);
       if (!suite) return { ok: false, error: 'not-found' };
-      if (!(await confirmed(target, suite))) return { ok: false, error: 'unconfirmed' };
       if (file && !(await resolveWorkspaceFile(target.root as WorkspaceRoot, file)))
         return { ok: false, error: 'invalid-file' };
+      // the command checked against the confirmation is the one that starts
       const program = command(suite, file);
       if (!program) return { ok: false, error: 'runner-unavailable' };
+      const saved = await deps.store.get(target.workspaceId);
+      if (saved[suite.id] !== suiteSignature(suite, program.runner))
+        return { ok: false, error: 'unconfirmed' };
       // checked again after the waits: the session may have closed, another run may have started
       if (deps.find(owner, id) === undefined) return { ok: false, error: 'closed' };
       if (runs.has(target.worktree.key)) return { ok: false, error: 'busy' };

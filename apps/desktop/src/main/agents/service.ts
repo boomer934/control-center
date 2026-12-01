@@ -568,7 +568,15 @@ export function createAgentService<P>(deps: AgentServiceDeps<P>) {
         root: entry.root,
         worktree: entry.worktree,
         worktreeName: worktreeRecord(entry).name,
-        verify: () => verifyRoot(entry.root).catch(() => false),
+        // as before a turn: Git initialized in a parent folder (or a removed repository) moves
+        // the folder to another worktree, whose lock this session does not hold (5g.1)
+        verify: async () => {
+          const [rooted, current] = await Promise.all([
+            verifyRoot(entry.root).catch(() => false),
+            readWorktree(entry.root).catch(() => undefined),
+          ]);
+          return rooted && current?.key === entry.worktree.key;
+        },
         emit: (drafts) => {
           if (entry.closed || owned(owner, id) !== entry || !session.reportAppEvents) return false;
           session.reportAppEvents(drafts, new Date());

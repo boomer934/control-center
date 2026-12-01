@@ -85,6 +85,23 @@ describe('diff tracker', () => {
     });
   });
 
+  it('keeps a mixed diff mixed, whatever is written after', () => {
+    const { tracker, open, turn } = setup();
+    open('claude:a', 'C:\\repo', 'c:\\repo');
+    open('codex:b', 'C:\\repo', 'c:\\repo');
+    turn('claude:a', 't1', ['src/a.ts']);
+    turn('codex:b', 't2', ['src/a.ts']);
+    // many writes of both sessions afterwards, the same file included
+    for (let i = 0; i < 40; i++) {
+      turn('codex:b', `b${i}`, ['src/a.ts', ...Array.from({ length: 200 }, (_, n) => `f${n}.ts`)]);
+      turn('claude:a', `a${i}`, ['other.ts']);
+    }
+    expect(tracker.lookup('claude:a', 'src/a.ts')).toMatchObject({
+      baseline: { id: 't1' },
+      attributable: false,
+    });
+  });
+
   it('has no diff for a file the session did not write, wrote outside, or wrote without a baseline', () => {
     const { tracker, open, turn } = setup();
     open('claude:a', 'C:\\repo', 'c:\\repo');

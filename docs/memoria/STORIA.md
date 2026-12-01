@@ -1,10 +1,11 @@
 # Storia del progetto
 
-## 2026-12-01 — Revisione a posteriori della 5g.2
+## 2026-12-01 — Revisione a posteriori della 5g.2 e chiusura della 5g
 
 - **Fatto.** L'utente ha unito la PR #102 (5g.2, `9ce1126`) prima della revisione di Claude. `/code-review high` sul diff: 4 rilievi minori, nessuno bloccante, assegnati alla 5j.5. Su `main`: `pnpm verify` verde (700 test) ed E2E `live-sessions`, `claude`, `codex`, `security` verdi (32). Riallineata la PR #103 del piano a `main` (conflitto in `STORIA.md`).
-- **Problemi.** La prova con le due CLI reali non è passata: la sessione OAuth di Claude Code 2.1.326 è scaduta. L'errore è rimasto nella sessione di `ClaudeTree`, mentre Codex in `CodexTree` restava in attesa di approvazione. `codex/session.test.ts` è caduto una volta sotto carico (`PROBLEMI_NOTI.md`).
-- **Prossimo.** Login di Claude Code da parte dell'utente, poi prova reale della 5g e chiusura.
+- **Problemi.** Il primo tentativo della prova con le CLI reali è caduto sulla sessione OAuth scaduta di Claude Code 2.1.326. L'errore è rimasto nella sessione di `ClaudeTree`, mentre Codex in `CodexTree` restava in attesa di approvazione. `codex/session.test.ts` è caduto una volta sotto carico (`PROBLEMI_NOTI.md`).
+- **Verifiche.** Dopo il nuovo login dell'utente, `CC_REAL_LIVE_SESSIONS=1` › "signed-in CLIs" verde (28,7 s): scritture nei due worktree, approvazione e Stop sulla sessione giusta, ripresa dalla cronologia dopo il riavvio. **Fase 5g chiusa.**
+- **Prossimo.** Onda G2: 5j.1 e 6.0 (Claude), 5j.5 (Codex, con i 4 rilievi).
 
 ## 2026-12-01 — Piano esecutivo definitivo fino alla v1.0
 

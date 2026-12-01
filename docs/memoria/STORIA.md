@@ -1,5 +1,12 @@
 # Storia del progetto
 
+## 2026-12-01 — 6.0 unita: correzioni dei riesami della PR #105 (Opus 5.5 · high)
+
+- **Fatto.** PR #105 unita dall'utente (`007eec1`, squash) dopo tre riesami di Codex. Ultimi due commit: `1151d2c` e `c9e88c6`.
+- **Decisioni.** Un'azione Docker con risposta persa si sblocca solo davanti all'effetto dell'azione (`hasTakenEffect`): `start` = `running` o nuovo `StartedAt`; `stop` = stato fermo; `restart` = nuovo `StartedAt`, perché Moby ferma e poi avvia e a metà legge `exited`. Il confronto è con un `inspect` fatto subito prima del `POST`, non con quello del dialogo. Senza effetto il blocco dura al più 5 minuti; tolta la regola dei 15 s. Dopo `pending`, o dopo una risposta di errore dell'Engine, `infra:changed` parte sempre. Una lettura della lista partita prima di un'azione torna con la revisione di partenza (più bassa): il renderer tiene la più alta. La revisione segue tutto il payload (anche una rinomina). ADR 0024 aggiornata.
+- **Problemi.** `SendKeys` nei test dei dialoghi nativi poteva mandare Invio a un'altra app: ora `PostMessage` di `WM_KEYDOWN`/`WM_KEYUP` al controllo con il focus nel thread del dialogo (`GetGUIThreadInfo`), quindi i due test si possono eseguire anche in locale. gitleaks non è installato in locale: l'hook salta la scansione.
+- **Verifiche.** `pnpm verify` 841 passati e 7 saltati, 0 errori di lint; E2E `infra` e `security` 25 passati. Docker Desktop reale non provato (assente su questa macchina).
+
 ## 2026-12-01 — 6.0: contratto infra e Docker Engine API (Opus 5.5 · high)
 
 - **Fatto.** Branch `feat/6-infra-contract` da `main` `85cb458` (5j.1 unita con la PR #104), commit `0cc9373`, ADR 0024:

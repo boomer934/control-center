@@ -486,7 +486,10 @@ export function registerIpc(
     | undefined;
   const infra: Handlers['infra'] = {
     snapshot: () => e2eMachineSnapshot() ?? machineSnapshot(),
-    dockerContainers: () => docker.containers(),
+    dockerContainers: (_request, { senderId }) =>
+      senderId !== undefined && windowOwner(senderId)
+        ? docker.containers(senderId)
+        : Promise.resolve({ status: 'unavailable' as const }),
     dockerAction: (request, { senderId }) => {
       const owner = senderId === undefined ? undefined : windowOwner(senderId);
       return senderId !== undefined && owner

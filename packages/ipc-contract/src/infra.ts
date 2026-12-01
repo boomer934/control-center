@@ -69,8 +69,13 @@ export const DockerContainerSchema = z.strictObject({
 export type DockerContainer = z.infer<typeof DockerContainerSchema>;
 
 /** `unavailable`: no Docker Engine answers on the local pipe (not installed or not running). */
+/**
+ * `unavailable`: no Engine answers (an empty state, not an error); `busy`: this window already has
+ * the most list calls open at once; `ok`: the list, with a revision that changes when it does.
+ */
 export const DockerContainersResultSchema = z.discriminatedUnion('status', [
   z.strictObject({ status: z.literal('unavailable') }),
+  z.strictObject({ status: z.literal('busy') }),
   z.strictObject({
     status: z.literal('ok'),
     revision: count,
@@ -93,8 +98,9 @@ export type DockerActionRequest = z.infer<typeof DockerActionRequestSchema>;
  * - `disabled`: Settings › Infra › "Allow container actions" is off;
  * - `cancelled`: the native confirmation was refused;
  * - `busy`: another confirmation or action is still open;
- * - `pending`: sent, but the Engine has not answered in time; it may still be doing it, so new
- *   actions answer `busy` until it does, and `infra:changed` follows when it is done;
+ * - `pending`: sent, but the Engine has not answered in time or the answer was lost; it may still
+ *   be doing it, so new actions answer `busy` until it answers or the container has settled, and
+ *   `infra:changed` follows;
  * - `not-found`, `unavailable`, `failed`: the container, the Engine, the request.
  */
 export const DockerActionResultSchema = z.enum([

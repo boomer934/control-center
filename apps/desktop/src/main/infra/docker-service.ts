@@ -36,8 +36,8 @@ export interface DockerServiceOptions {
   confirm(owner: number, request: ContainerActionRequest, signal: AbortSignal): Promise<boolean>;
   /** The container list changed (after an action): the renderer reloads it. */
   changed(revision: number): void;
-  /** Tests only: how long an action waits for the Engine before answering `pending`. */
-  answerMs?: number;
+  /** Tests only: shorter waits than `ACTION_TIMING`. */
+  timing?: Partial<typeof ACTION_TIMING>;
 }
 
 /** Subscriptions per window and in all. */
@@ -45,8 +45,21 @@ export const MAX_LOG_SUBSCRIPTIONS_PER_OWNER = 4;
 export const MAX_LOG_SUBSCRIPTIONS = 16;
 /** One push at most every this many ms per subscription. */
 export const LOG_FLUSH_MS = 100;
-/** How long an action waits for the Engine's answer before telling the renderer `pending`. */
-export const ACTION_ANSWER_MS = 30_000;
+export const ACTION_TIMING = {
+  /** How long an action waits for the Engine's answer before telling the renderer `pending`. */
+  answerMs: 30_000,
+  /**
+   * After a sent action lost its answer (pipe closed, hard timeout) the Engine may still be doing
+   * it: the container is inspected every `pollMs` until two reads in a row show a settled state
+   * and at least `settleMs` have passed since the POST (the 10 s stop grace plus a margin), or
+   * until `maxMs`. Only then can another action start.
+   */
+  pollMs: 1000,
+  settleMs: 15_000,
+  maxMs: 300_000,
+};
+/** Container list calls one window may have open at once; more answer `busy`. */
+export const MAX_LIST_CALLS_PER_OWNER = 2;
 /** Lines kept per flush window; the rest of a burst is counted in `dropped`. */
 export const LOG_LINES_PER_FLUSH = 200;
 
@@ -56,29 +69,59 @@ interface Subscription {
 }
 
 const code = (error: unknown) => (error instanceof DockerError ? error.code : 'failed');
+/** States in which the Engine is still moving the container. */
+const TRANSIENT_STATES = new Set<string>(['restarting', 'removing']);
 
 export function createDockerService(options: DockerServiceOptions) {
-  const { engine, settings, confirm, changed, answerMs = ACTION_ANSWER_MS } = options;
+  const { engine, settings, confirm, changed } = options;
+  const timing = { ...ACTION_TIMING, ...options.timing };
   let revision = 0;
   let lastList = '';
   let acting = false;
-  // one Engine read at a time: concurrent calls share it instead of opening a pipe each
-  let listing: Promise<DockerContainersResult> | undefined;
+  // Bumped when an action changes the containers: a list read started before that is stale.
+  let generation = 0;
+  // one Engine read at a time per generation: concurrent calls share it instead of opening a pipe
+  let listing: { generation: number; result: Promise<DockerContainersResult> } | undefined;
+  const listCalls = new Map<number, number>();
   const subscriptions = new Map<string, Subscription>();
 
   const ownedBy = (owner: number) =>
     [...subscriptions.values()].filter((s) => s.owner === owner).length;
 
-  function containers(): Promise<DockerContainersResult> {
-    listing ??= readContainers().finally(() => {
-      listing = undefined;
-    });
-    return listing;
+  async function containers(owner: number): Promise<DockerContainersResult> {
+    const open = listCalls.get(owner) ?? 0;
+    if (open >= MAX_LIST_CALLS_PER_OWNER) return { status: 'busy' };
+    listCalls.set(owner, open + 1);
+    try {
+      let entry = listing;
+      if (entry?.generation !== generation) {
+        const fresh = { generation, result: readContainers(generation) };
+        entry = listing = fresh;
+        void fresh.result.finally(() => {
+          if (listing === fresh) listing = undefined;
+        });
+      }
+      return await entry.result;
+    } finally {
+      const left = (listCalls.get(owner) ?? 1) - 1;
+      if (left > 0) listCalls.set(owner, left);
+      else listCalls.delete(owner);
+    }
   }
 
-  async function readContainers(): Promise<DockerContainersResult> {
+  /** An action changed the containers: older list reads are stale, the renderer reloads. */
+  function containersChanged(): void {
+    generation += 1;
+    revision += 1;
+    lastList = '';
+    changed(revision);
+  }
+
+  async function readContainers(startedAt: number): Promise<DockerContainersResult> {
     try {
       const list = await engine.list();
+      // started before an action changed the list: answer it, but do not let it set the revision
+      if (startedAt !== generation) return { status: 'ok', revision, containers: list };
       const shape = JSON.stringify(list.map((c) => [c.id, c.state, c.status]));
       if (shape !== lastList) {
         lastList = shape;
@@ -115,24 +158,35 @@ export function createDockerService(options: DockerServiceOptions) {
       if (!(await settings.get()).allowContainerActions) return 'disabled';
       // the page that asked may have gone while the setting was read
       if (signal.aborted) return 'cancelled';
+      const sentAt = Date.now();
+      let markLost: () => void = () => undefined;
+      const lost = new Promise<'pending'>((resolve) => {
+        markLost = () => resolve('pending');
+      });
       const settled = engine.act(request.id, request.action).then(
-        () => {
-          revision += 1;
-          lastList = '';
-          changed(revision);
-          return 'done' as const;
+        (): DockerActionResult => {
+          containersChanged();
+          return 'done';
         },
-        (error: unknown) => code(error),
+        async (error: unknown): Promise<DockerActionResult> => {
+          // refused before it reached the Engine: nothing happened
+          if (!(error instanceof DockerError && error.sent)) return code(error);
+          // sent, then the answer was lost: the Engine may still be doing it (a slow restart
+          // goes on after the client disconnects), so the container is watched until it settles
+          markLost();
+          await reconcile(request.id, sentAt);
+          containersChanged();
+          return 'pending';
+        },
       );
       let timer: ReturnType<typeof setTimeout> | undefined;
       const late = new Promise<'pending'>((resolve) => {
-        timer = setTimeout(() => resolve('pending'), answerMs);
+        timer = setTimeout(() => resolve('pending'), timing.answerMs);
       });
-      const outcome = await Promise.race([settled, late]);
+      const outcome = await Promise.race([settled, late, lost]);
       clearTimeout(timer);
       if (outcome === 'pending') {
-        // The Engine keeps going after the client gives up (a slow restart): no other action
-        // starts until it answers, or until the transport's hard limit drops the request.
+        // no other action starts until the Engine answers or the container has settled
         release = false;
         void settled.finally(() => {
           acting = false;
@@ -141,6 +195,22 @@ export function createDockerService(options: DockerServiceOptions) {
       return outcome;
     } finally {
       if (release) acting = false;
+    }
+  }
+
+  /** Waits until the container looks settled after an action whose answer was lost. */
+  async function reconcile(id: string, sentAt: number): Promise<void> {
+    let steady = 0;
+    while (Date.now() - sentAt < timing.maxMs) {
+      await new Promise((resolve) => setTimeout(resolve, timing.pollMs));
+      let state: string | undefined;
+      try {
+        state = (await engine.inspect(id)).state;
+      } catch (error) {
+        if (code(error) === 'not-found') return;
+      }
+      steady = state !== undefined && !TRANSIENT_STATES.has(state) ? steady + 1 : 0;
+      if (steady >= 2 && Date.now() - sentAt >= timing.settleMs) return;
     }
   }
 

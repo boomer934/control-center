@@ -109,4 +109,35 @@ describe('saveInfraSettings', () => {
     ).resolves.toBe(false);
     expect(ask).not.toHaveBeenCalled();
   });
+
+  it('refuse a late "on" when a "turn off" lands while the dialog is open', async () => {
+    const settings = createInfraSettings(dir);
+    const saved = saveInfraSettings(settings, { allowContainerActions: true }, async () => {
+      await settings.set({ allowContainerActions: false });
+      return true;
+    });
+    await expect(saved).resolves.toBe(false);
+    await expect(createInfraSettings(dir).get()).resolves.toEqual(DEFAULT_INFRA_SETTINGS);
+  });
+
+  it('refuse a "keep on" that would undo a "turn off" saved after its read', async () => {
+    const settings = createInfraSettings(dir);
+    await settings.set({ allowContainerActions: true });
+    const ask = vi.fn(async () => true);
+    // the read sees "on", the off is queued right behind it, the "on" write comes after both
+    const keepOn = saveInfraSettings(settings, { allowContainerActions: true }, ask);
+    const off = saveInfraSettings(settings, { allowContainerActions: false }, ask);
+    await expect(off).resolves.toBe(true);
+    await expect(keepOn).resolves.toBe(false);
+    expect(ask).not.toHaveBeenCalled();
+    await expect(createInfraSettings(dir).get()).resolves.toEqual(DEFAULT_INFRA_SETTINGS);
+  });
+
+  it('refuse a save tied to a revision that another save has passed', async () => {
+    const settings = createInfraSettings(dir);
+    const { revision } = await settings.read();
+    await settings.set({ allowContainerActions: false });
+    await expect(settings.set({ allowContainerActions: true }, revision)).resolves.toBe(false);
+    await expect(settings.get()).resolves.toEqual(DEFAULT_INFRA_SETTINGS);
+  });
 });

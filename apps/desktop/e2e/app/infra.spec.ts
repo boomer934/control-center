@@ -21,7 +21,7 @@ test.skip(process.platform !== 'win32', 'the Docker channels use a Windows named
 
 async function withApp(
   env: Record<string, string>,
-  run: (page: Page) => Promise<void>,
+  run: (page: Page, pid: number) => Promise<void>,
   options: { allowContainerActions?: boolean } = {},
 ): Promise<void> {
   const userDataDir = await mkdtemp(join(tmpdir(), 'cc-infra-e2e-'));
@@ -34,7 +34,8 @@ async function withApp(
     );
   const { app, page } = await launchApp({ userDataDir, env });
   try {
-    await run(page);
+    // the main process, which owns the native dialogs (not the launcher Playwright started)
+    await run(page, await app.evaluate(() => process.pid));
   } finally {
     await app.close();
     await rm(userDataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
@@ -126,21 +127,86 @@ test('a refused confirmation runs nothing', async () => {
 });
 
 /**
- * Brings the native dialog titled `title` to the front and presses Enter in it, as a user who
- * confirms by reflex. Windows only; fails when no such window shows up within a few seconds.
+ * Presses Enter in the native dialog titled `title` that belongs to the app process `pid`, as a
+ * user who confirms by reflex. The window is looked up by process and exact title, brought to the
+ * front, and Enter is sent only if it really is the foreground window: a key never lands in
+ * another app, and a dialog that never shows up fails the test instead of passing it. Windows only.
  */
-async function pressEnterInDialog(title: string): Promise<void> {
-  const script = [
-    '$shell = New-Object -ComObject WScript.Shell',
-    `for ($i = 0; $i -lt 50; $i++) { if ($shell.AppActivate('${title}')) { Start-Sleep -Milliseconds 300; $shell.SendKeys('{ENTER}'); exit 0 }; Start-Sleep -Milliseconds 100 }`,
-    'exit 1',
-  ].join('; ');
-  await promisify(execFile)('powershell.exe', [
-    '-NoProfile',
-    '-NonInteractive',
-    '-Command',
-    script,
-  ]);
+async function pressEnterInDialog(pid: number, title: string): Promise<void> {
+  const source = `
+using System;
+using System.Runtime.InteropServices;
+using System.Text;
+public static class CcDialog {
+  delegate bool EnumProc(IntPtr hwnd, IntPtr lParam);
+  [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc cb, IntPtr lParam);
+  [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint pid);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr hwnd, StringBuilder text, int max);
+  [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr hwnd);
+  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hwnd);
+  [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+  public static IntPtr Find(uint pid, string title) {
+    IntPtr found = IntPtr.Zero;
+    EnumWindows((hwnd, _) => {
+      uint owner; GetWindowThreadProcessId(hwnd, out owner);
+      if (owner != pid || !IsWindowVisible(hwnd)) return true;
+      var text = new StringBuilder(256); GetWindowText(hwnd, text, 256);
+      if (text.ToString() != title) return true;
+      found = hwnd; return false;
+    }, IntPtr.Zero);
+    return found;
+  }
+  public static string Owners(string title) {
+    var owners = new StringBuilder();
+    EnumWindows((hwnd, _) => {
+      var text = new StringBuilder(256); GetWindowText(hwnd, text, 256);
+      if (text.ToString() != title) return true;
+      uint owner; GetWindowThreadProcessId(hwnd, out owner);
+      owners.Append(owner).Append(IsWindowVisible(hwnd) ? " " : "(hidden) ");
+      return true;
+    }, IntPtr.Zero);
+    return owners.ToString();
+  }
+}`;
+  // a file, not -Command: quotes inside the C# source do not survive the command line
+  const script = `param([uint32]$AppPid, [string]$Title)
+Add-Type -TypeDefinition @'
+${source}
+'@
+Add-Type -AssemblyName System.Windows.Forms
+for ($i = 0; $i -lt 50; $i++) {
+  $hwnd = [CcDialog]::Find($AppPid, $Title)
+  if ($hwnd -ne [IntPtr]::Zero) {
+    [void][CcDialog]::SetForegroundWindow($hwnd)
+    Start-Sleep -Milliseconds 200
+    if ([CcDialog]::GetForegroundWindow() -ne $hwnd) { exit 2 }
+    [System.Windows.Forms.SendKeys]::SendWait('{ENTER}')
+    exit 0
+  }
+  Start-Sleep -Milliseconds 100
+}
+Write-Output ("no dialog of process $AppPid; windows with this title belong to: " + [CcDialog]::Owners($Title))
+exit 1
+`;
+  const dir = await mkdtemp(join(tmpdir(), 'cc-e2e-dialog-'));
+  const file = join(dir, 'press-enter.ps1');
+  try {
+    await writeFile(file, script);
+    await promisify(execFile)('powershell.exe', [
+      '-NoProfile',
+      '-NonInteractive',
+      '-ExecutionPolicy',
+      'Bypass',
+      '-File',
+      file,
+      String(pid),
+      title,
+    ]).catch((error: { stdout?: string; code?: number }) => {
+      throw new Error(`pressEnterInDialog exit ${error.code}: ${error.stdout?.trim() ?? ''}`);
+    });
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
 }
 
 test('Enter on the real confirmation dialog cancels the action', async () => {
@@ -150,13 +216,15 @@ test('Enter on the real confirmation dialog cancels the action', async () => {
     // no CC_E2E_CONFIRM: the main process shows the real native dialog
     await withApp(
       { CC_E2E_DOCKER_PIPE: name },
-      async (page) => {
-        const result = page.evaluate(
-          (id) => window.api.infra.dockerAction({ id, action: 'restart' }),
-          FAKE_WEB_ID,
-        );
-        await pressEnterInDialog('Restart container');
-        await expect(result).resolves.toBe('cancelled');
+      async (page, pid) => {
+        const [result] = await Promise.all([
+          page.evaluate(
+            (id) => window.api.infra.dockerAction({ id, action: 'restart' }),
+            FAKE_WEB_ID,
+          ),
+          pressEnterInDialog(pid, 'Restart container'),
+        ]);
+        expect(result).toBe('cancelled');
         expect(docker.requests.filter((r) => r.method === 'POST')).toEqual([]);
       },
       { allowContainerActions: true },
@@ -167,12 +235,12 @@ test('Enter on the real confirmation dialog cancels the action', async () => {
 });
 
 test('Enter on the real dialog to allow container actions keeps them off', async () => {
-  await withApp({}, async (page) => {
-    const saved = page.evaluate(() =>
-      window.api.infra.setSettings({ allowContainerActions: true }),
-    );
-    await pressEnterInDialog('Allow container actions');
-    await expect(saved).resolves.toBe(false);
+  await withApp({}, async (page, pid) => {
+    const [saved] = await Promise.all([
+      page.evaluate(() => window.api.infra.setSettings({ allowContainerActions: true })),
+      pressEnterInDialog(pid, 'Allow container actions'),
+    ]);
+    expect(saved).toBe(false);
     await expect(page.evaluate(() => window.api.infra.getSettings())).resolves.toEqual({
       allowContainerActions: false,
     });

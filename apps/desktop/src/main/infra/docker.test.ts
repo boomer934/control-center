@@ -136,6 +136,31 @@ describe('Docker Engine transport', () => {
     await expect(engine.list()).rejects.toBeInstanceOf(DockerError);
   });
 
+  it('marks a request lost after it was sent, and one refused before, apart', async () => {
+    const { path } = fakeDockerPath();
+    raw = createServer((socket) => {
+      socket.on('error', () => undefined);
+      socket.once('data', () => socket.destroy());
+    });
+    await new Promise<void>((resolve) => raw?.listen(path, resolve));
+    await expect(createDockerEngine(path).act(FAKE_WEB_ID, 'restart')).rejects.toMatchObject({
+      code: 'unavailable',
+      sent: true,
+    });
+    await expect(
+      createDockerEngine(fakeDockerPath().path).act(FAKE_WEB_ID, 'restart'),
+    ).rejects.toMatchObject({ code: 'unavailable', sent: false });
+  });
+
+  it('refuses a JSON answer over 1 MiB', async () => {
+    const body = `[${'"x",'.repeat(300_000)}"x"]`;
+    const engine = await rawPipe(
+      `HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: ${body.length}\r\n\r\n${body}`,
+      'end',
+    );
+    await expect(engine.list()).rejects.toMatchObject({ code: 'failed' });
+  });
+
   it('settles a request closed before any answer', async () => {
     const engine = await rawPipe('', 'end');
     await expect(engine.list()).rejects.toBeInstanceOf(DockerError);

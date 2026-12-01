@@ -40,6 +40,11 @@ export class DockerError extends Error {
   constructor(
     readonly code: 'unavailable' | 'not-found' | 'failed',
     message: string,
+    /**
+     * The request had been sent when it failed without an answer: the Engine may have received it
+     * and may still be doing it, so the outcome is unknown rather than "not done".
+     */
+    readonly sent = false,
   ) {
     super(message);
     this.name = 'DockerError';
@@ -161,9 +166,10 @@ function open(socketPath: string, call: Call): Promise<IncomingMessage> {
   const signal = call.signal ? AbortSignal.any([call.signal, timeout.signal]) : timeout.signal;
   return new Promise((resolve, reject) => {
     let answered = false;
-    const fail = (error: DockerError) => {
+    let sent = false;
+    const fail = (code: DockerError['code'], message: string) => {
       clearTimeout(timer);
-      reject(error);
+      reject(new DockerError(code, message, sent));
     };
     const req = request(
       {
@@ -183,21 +189,23 @@ function open(socketPath: string, call: Call): Promise<IncomingMessage> {
       },
     );
     req.once('error', (error) => {
-      fail(
-        isConnectionError(error) || signal.aborted
-          ? new DockerError('unavailable', 'Docker Engine unavailable')
-          : new DockerError('failed', 'Docker request failed'),
-      );
+      if (isConnectionError(error) || signal.aborted)
+        fail('unavailable', 'Docker Engine unavailable');
+      else fail('failed', 'Docker request failed');
     });
     // The Engine API never switches protocol: whatever answers that way is not the Engine.
     req.once('upgrade', (_response, socket) => {
       socket.destroy();
-      fail(new DockerError('failed', 'Docker answered with a protocol switch'));
+      fail('failed', 'Docker answered with a protocol switch');
     });
     // closed before any answer and without an error (Node does that in a few cases): the promise
     // must still settle, or the caller keeps its slot forever
     req.once('close', () => {
-      if (!answered) fail(new DockerError('unavailable', 'Docker Engine unavailable'));
+      if (!answered) fail('unavailable', 'Docker Engine unavailable');
+    });
+    // the whole request reached the pipe: from here a failure leaves the outcome unknown
+    req.once('finish', () => {
+      sent = true;
     });
     req.end();
   });

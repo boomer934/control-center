@@ -1,11 +1,16 @@
 import type { IncomingMessage } from 'node:http';
 import { PassThrough } from 'node:stream';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { DockerLogsUpdate, InfraSettings } from '@control-center/ipc-contract';
-import { createDockerEngine, type DockerEngine } from './docker';
+import type {
+  DockerContainer,
+  DockerLogsUpdate,
+  InfraSettings,
+} from '@control-center/ipc-contract';
+import { createDockerEngine, DockerError, type DockerEngine, type DockerInspect } from './docker';
 import {
   createDockerService,
   LOG_FLUSH_MS,
+  MAX_LIST_CALLS_PER_OWNER,
   LOG_LINES_PER_FLUSH,
   MAX_LOG_SUBSCRIPTIONS_PER_OWNER,
   type ContainerActionRequest,
@@ -69,30 +74,30 @@ const until = (check: () => boolean) => vi.waitFor(() => expect(check()).toBe(tr
 describe('container list', () => {
   it('answers unavailable, not an error, when no Engine is there', async () => {
     const { service } = await setup({ running: false });
-    await expect(service.containers()).resolves.toEqual({ status: 'unavailable' });
+    await expect(service.containers(OWNER)).resolves.toEqual({ status: 'unavailable' });
   });
 
   it('shares one Engine read between concurrent calls', async () => {
     const { service, docker } = await setup();
     const answers = await Promise.all([
-      service.containers(),
-      service.containers(),
-      service.containers(),
+      service.containers(OWNER),
+      service.containers(OWNER + 1),
+      service.containers(OWNER + 2),
     ]);
     expect(new Set(answers).size).toBe(1);
     expect(docker?.requests.filter((r) => r.url === '/containers/json?all=1')).toHaveLength(1);
-    await service.containers();
+    await service.containers(OWNER);
     expect(docker?.requests.filter((r) => r.url === '/containers/json?all=1')).toHaveLength(2);
   });
 
   it('bumps the revision only when the list changes', async () => {
     const { service, docker } = await setup();
-    const first = await service.containers();
-    const again = await service.containers();
+    const first = await service.containers(OWNER);
+    const again = await service.containers(OWNER);
     expect(first).toMatchObject({ status: 'ok', revision: 1 });
     expect(again).toMatchObject({ status: 'ok', revision: 1 });
     docker?.setContainers(FAKE_CONTAINERS.slice(0, 1));
-    await expect(service.containers()).resolves.toMatchObject({ revision: 2 });
+    await expect(service.containers(OWNER)).resolves.toMatchObject({ revision: 2 });
   });
 });
 
@@ -129,7 +134,7 @@ describe('container actions', () => {
       { method: 'POST', url: `/containers/${FAKE_WEB_ID}/stop?t=10` },
     ]);
     expect(changed).toHaveBeenCalledOnce();
-    await expect(service.containers()).resolves.toMatchObject({
+    await expect(service.containers(OWNER)).resolves.toMatchObject({
       containers: [expect.objectContaining({ state: 'exited' }), expect.anything()],
     });
   });
@@ -207,7 +212,7 @@ describe('container actions', () => {
       settings: { get: async () => ({ allowContainerActions: true }) },
       confirm: async () => true,
       changed,
-      answerMs: 10,
+      timing: { answerMs: 10 },
     });
     services.push(service);
     await expect(service.action(OWNER, { id: FAKE_WEB_ID, action: 'restart' }, live)).resolves.toBe(
@@ -235,6 +240,139 @@ describe('container actions', () => {
     ).resolves.toBe('unavailable');
     expect(confirm).not.toHaveBeenCalled();
     expect(gone.confirm).not.toHaveBeenCalled();
+  });
+});
+
+/** A stub Engine whose answers the test releases one by one. */
+function stubEngine() {
+  const lists: Array<(value: DockerContainer[]) => void> = [];
+  const states: string[] = [];
+  let act: () => Promise<void> = async () => undefined;
+  const engine: DockerEngine = {
+    list: () => new Promise((resolve) => lists.push(resolve)),
+    inspect: async (id) => ({
+      id,
+      name: 'web',
+      image: 'img',
+      state: (states.shift() ?? 'running') as DockerInspect['state'],
+      tty: false,
+    }),
+    act: () => act(),
+    logs: () => Promise.reject(new Error('unused')),
+  };
+  const changed = vi.fn();
+  const service = createDockerService({
+    engine,
+    settings: { get: async () => ({ allowContainerActions: true }) },
+    confirm: async () => true,
+    changed,
+    timing: { answerMs: 1000, pollMs: 5, settleMs: 30, maxMs: 2000 },
+  });
+  services.push(service);
+  return {
+    service,
+    changed,
+    lists,
+    states,
+    setAct: (next: () => Promise<void>) => (act = next),
+  };
+}
+
+const container = (state: DockerContainer['state']): DockerContainer => ({
+  id: FAKE_WEB_ID,
+  name: 'web',
+  image: 'img',
+  state,
+  status: state,
+  ports: [],
+  composeProject: null,
+  created: 1,
+});
+
+describe('container list limits', () => {
+  it('answer busy beyond the open calls one window may have, not for another window', async () => {
+    const { service, lists } = stubEngine();
+    const open = Array.from({ length: MAX_LIST_CALLS_PER_OWNER }, () => service.containers(OWNER));
+    await expect(service.containers(OWNER)).resolves.toEqual({ status: 'busy' });
+    const other = service.containers(OWNER + 1);
+    await until(() => lists.length === 1);
+    lists[0]?.([]);
+    await expect(Promise.all([...open, other])).resolves.toMatchObject([
+      { status: 'ok' },
+      { status: 'ok' },
+      { status: 'ok' },
+    ]);
+    expect(lists).toHaveLength(1);
+    // the slots are free again
+    const again = service.containers(OWNER);
+    await until(() => lists.length === 2);
+    lists[1]?.([]);
+    await expect(again).resolves.toMatchObject({ status: 'ok' });
+  });
+
+  it('read again after an action instead of sharing a read that started before it', async () => {
+    const { service, lists, changed } = stubEngine();
+    const before = service.containers(OWNER);
+    await until(() => lists.length === 1);
+    await expect(service.action(OWNER, { id: FAKE_WEB_ID, action: 'stop' }, live)).resolves.toBe(
+      'done',
+    );
+    expect(changed).toHaveBeenCalledWith(1);
+    const after = service.containers(OWNER + 1);
+    await until(() => lists.length === 2);
+    lists[1]?.([container('exited')]);
+    await expect(after).resolves.toMatchObject({
+      status: 'ok',
+      revision: 2,
+      containers: [{ state: 'exited' }],
+    });
+    // the old read answers its own callers late, without moving the revision
+    lists[0]?.([container('running')]);
+    await expect(before).resolves.toMatchObject({
+      revision: 2,
+      containers: [{ state: 'running' }],
+    });
+    const next = service.containers(OWNER);
+    await until(() => lists.length === 3);
+    lists[2]?.([container('exited')]);
+    await expect(next).resolves.toMatchObject({ revision: 2 });
+  });
+});
+
+describe('container actions without an answer', () => {
+  it('answer pending at once when the answer is lost after the POST, and stay locked until the container settles', async () => {
+    const { service, changed, states, setAct } = stubEngine();
+    // confirm-time inspect, then the reconciliation reads
+    states.push('running', 'restarting', 'running', 'running', 'running', 'running', 'running');
+    setAct(() => Promise.reject(new DockerError('unavailable', 'pipe closed', true)));
+    const started = Date.now();
+    await expect(service.action(OWNER, { id: FAKE_WEB_ID, action: 'restart' }, live)).resolves.toBe(
+      'pending',
+    );
+    expect(Date.now() - started).toBeLessThan(500);
+    setAct(async () => undefined);
+    await expect(service.action(OWNER, { id: FAKE_WEB_ID, action: 'start' }, live)).resolves.toBe(
+      'busy',
+    );
+    expect(changed).not.toHaveBeenCalled();
+    await until(() => changed.mock.calls.length === 1);
+    expect(Date.now() - started).toBeGreaterThanOrEqual(30);
+    await expect(service.action(OWNER, { id: FAKE_WEB_ID, action: 'start' }, live)).resolves.toBe(
+      'done',
+    );
+  });
+
+  it('release the lock at once when the request never reached the Engine', async () => {
+    const { service, changed, setAct } = stubEngine();
+    setAct(() => Promise.reject(new DockerError('unavailable', 'no pipe', false)));
+    await expect(service.action(OWNER, { id: FAKE_WEB_ID, action: 'stop' }, live)).resolves.toBe(
+      'unavailable',
+    );
+    setAct(async () => undefined);
+    await expect(service.action(OWNER, { id: FAKE_WEB_ID, action: 'stop' }, live)).resolves.toBe(
+      'done',
+    );
+    expect(changed).toHaveBeenCalledOnce();
   });
 });
 

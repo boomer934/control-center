@@ -1,9 +1,11 @@
 // Phase 6.0 (ADR 0024): the Docker channels against a simulated Engine on a named pipe. The E2E
 // build reads the pipe name from CC_E2E_DOCKER_PIPE and answers the native confirmation from
 // CC_E2E_CONFIRM; other builds always use the real `docker_engine` pipe and the real dialog.
+import { execFile } from 'node:child_process';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { promisify } from 'node:util';
 import { expect, test, type Page } from '@playwright/test';
 import type { DockerLogsUpdate } from '@control-center/ipc-contract';
 import {
@@ -121,6 +123,60 @@ test('a refused confirmation runs nothing', async () => {
   } finally {
     await docker.close();
   }
+});
+
+/**
+ * Brings the native dialog titled `title` to the front and presses Enter in it, as a user who
+ * confirms by reflex. Windows only; fails when no such window shows up within a few seconds.
+ */
+async function pressEnterInDialog(title: string): Promise<void> {
+  const script = [
+    '$shell = New-Object -ComObject WScript.Shell',
+    `for ($i = 0; $i -lt 50; $i++) { if ($shell.AppActivate('${title}')) { Start-Sleep -Milliseconds 300; $shell.SendKeys('{ENTER}'); exit 0 }; Start-Sleep -Milliseconds 100 }`,
+    'exit 1',
+  ].join('; ');
+  await promisify(execFile)('powershell.exe', [
+    '-NoProfile',
+    '-NonInteractive',
+    '-Command',
+    script,
+  ]);
+}
+
+test('Enter on the real confirmation dialog cancels the action', async () => {
+  const { name, path } = fakeDockerPath();
+  const docker = await startFakeDocker(path, FAKE_CONTAINERS);
+  try {
+    // no CC_E2E_CONFIRM: the main process shows the real native dialog
+    await withApp(
+      { CC_E2E_DOCKER_PIPE: name },
+      async (page) => {
+        const result = page.evaluate(
+          (id) => window.api.infra.dockerAction({ id, action: 'restart' }),
+          FAKE_WEB_ID,
+        );
+        await pressEnterInDialog('Restart container');
+        await expect(result).resolves.toBe('cancelled');
+        expect(docker.requests.filter((r) => r.method === 'POST')).toEqual([]);
+      },
+      { allowContainerActions: true },
+    );
+  } finally {
+    await docker.close();
+  }
+});
+
+test('Enter on the real dialog to allow container actions keeps them off', async () => {
+  await withApp({}, async (page) => {
+    const saved = page.evaluate(() =>
+      window.api.infra.setSettings({ allowContainerActions: true }),
+    );
+    await pressEnterInDialog('Allow container actions');
+    await expect(saved).resolves.toBe(false);
+    await expect(page.evaluate(() => window.api.infra.getSettings())).resolves.toEqual({
+      allowContainerActions: false,
+    });
+  });
 });
 
 test('streams a container log to the window that subscribed', async () => {

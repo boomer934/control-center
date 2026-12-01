@@ -178,15 +178,24 @@ export function createDockerService(options: DockerServiceOptions) {
     let pending: DockerLogLine[] = [];
     let dropped = 0;
     let timer: ReturnType<typeof setTimeout> | undefined;
+    let lastPushAt: number | undefined;
+    // the stream is over; `endReason` rides on the last push, which keeps the push interval too
     let ended = false;
+    let endReason: NonNullable<DockerLogsUpdate['ended']> | undefined;
 
-    const flush = (end: DockerLogsUpdate['ended'] = null) => {
+    const flush = () => {
       timer = undefined;
+      const end = endReason ?? null;
       if (pending.length === 0 && dropped === 0 && end === null) return;
       const update = { subscription, lines: pending, dropped, ended: end };
       pending = [];
       dropped = 0;
+      lastPushAt = Date.now();
       emit(update);
+      if (end !== null) {
+        subscriptions.delete(subscription);
+        controller.abort();
+      }
     };
     const add = (lines: DockerLogLine[]) => {
       for (const line of lines) {
@@ -195,16 +204,23 @@ export function createDockerService(options: DockerServiceOptions) {
       }
       if (!timer && (pending.length > 0 || dropped > 0)) timer = setTimeout(flush, LOG_FLUSH_MS);
     };
+    /** Drops whatever is still waiting: an unsubscribe or a closed window wants nothing more. */
+    const discard = () => {
+      if (timer) clearTimeout(timer);
+      timer = undefined;
+      subscriptions.delete(subscription);
+    };
     const finish = (reason: NonNullable<DockerLogsUpdate['ended']>) => {
       if (ended) return;
       ended = true;
-      if (timer) clearTimeout(timer);
-      subscriptions.delete(subscription);
       stream.destroy();
-      // an unsubscribe or a closed window wants nothing more
-      if (controller.signal.aborted) return;
-      controller.abort();
-      flush(reason);
+      if (controller.signal.aborted) return discard();
+      endReason = reason;
+      // a push already waiting carries the end; otherwise the end waits out the interval
+      if (timer) return;
+      const wait = lastPushAt === undefined ? 0 : lastPushAt + LOG_FLUSH_MS - Date.now();
+      if (wait <= 0) flush();
+      else timer = setTimeout(flush, wait);
     };
 
     stream.on('data', (chunk: Buffer) => {
@@ -217,12 +233,19 @@ export function createDockerService(options: DockerServiceOptions) {
     });
     stream.once('end', () => {
       if (ended) return;
-      add(decoder.end());
+      try {
+        add(decoder.end());
+      } catch {
+        // cut inside a frame: what came before is kept, the end says something went wrong
+        return finish('failed');
+      }
       finish('stopped');
     });
     stream.once('error', () => finish(controller.signal.aborted ? 'stopped' : 'unavailable'));
     stream.once('close', () => finish('stopped'));
-    controller.signal.addEventListener('abort', () => finish('stopped'), { once: true });
+    controller.signal.addEventListener('abort', () => (ended ? discard() : finish('stopped')), {
+      once: true,
+    });
     return { subscription };
   }
 

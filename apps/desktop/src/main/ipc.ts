@@ -19,6 +19,7 @@ import {
   ipcMain,
   webContents,
   type IpcMainInvokeEvent,
+  type MessageBoxOptions,
   type WebContentsDidStartNavigationEventParams,
 } from 'electron';
 import { autoUpdater } from 'electron-updater';
@@ -46,6 +47,11 @@ import { createGitService } from './git/service';
 import { createDockerEngine } from './infra/docker';
 import { createDockerService, type ContainerActionRequest } from './infra/docker-service';
 import { createErrorExplainer } from './infra/explain-error';
+import {
+  CONFIRM_BUTTON,
+  containerActionDialog,
+  enableContainerActionsDialog,
+} from './infra/dialogs';
 import { createInfraSettings, saveInfraSettings } from './infra/settings';
 import { createMachineSnapshotReader } from './infra/snapshot';
 import { coalesce, makeFailureRouter } from './ipc-events';
@@ -207,19 +213,10 @@ async function confirmFullAccess(owner: number, request: FullAccessRequest): Pro
   return response === 1;
 }
 
-const ACTION_VERB = { start: 'Start', stop: 'Stop', restart: 'Restart' } as const;
-const ACTION_DETAIL = {
-  start: 'Docker starts the container with its saved configuration.',
-  stop: 'Docker asks the container to stop and kills it after 10 seconds. Anything it serves goes away until it is started again.',
-  restart:
-    'Docker stops the container (killing it after 10 seconds) and starts it again. Open connections are dropped.',
-} as const;
-
 /**
  * The native dialog before every container action (phase 6.0, ADR 0024). It belongs to the main
- * process, so a renderer cannot answer it. Cancel is the default button and the answer to Esc, so
- * Enter never runs the action. The E2E build answers it from an environment switch (see
- * errors/faults.ts); other builds have none.
+ * process, so a renderer cannot answer it; its buttons and defaults are in infra/dialogs.ts. The
+ * E2E build answers it from an environment switch (see errors/faults.ts); other builds have none.
  */
 async function confirmContainerAction(
   owner: number,
@@ -228,46 +225,29 @@ async function confirmContainerAction(
 ): Promise<boolean> {
   const scripted = e2eConfirmContainerAction();
   if (scripted !== undefined) return scripted && !signal.aborted;
-  const win = trustedWindowOf(owner);
-  if (!win || signal.aborted) return false;
-  const verb = ACTION_VERB[request.action];
-  const { response } = await dialog.showMessageBox(win, {
-    type: 'warning',
-    title: `${verb} container`,
-    message: `${verb} the container ${request.name}?`,
-    detail: `Image: ${request.image}\nState now: ${request.state}\n\n${ACTION_DETAIL[request.action]}`,
-    buttons: ['Cancel', `${verb} container`],
-    defaultId: 0,
-    cancelId: 0,
-    noLink: true,
-    // the page that asked is gone (closed, reloaded, navigated): the dialog closes as a Cancel
-    signal,
-  });
-  return response === 1 && !signal.aborted;
+  // the page that asked is gone (closed, reloaded, navigated): the dialog closes as a Cancel
+  return showConfirmation(owner, containerActionDialog(request), signal);
 }
 
 /**
  * The native dialog before Settings › Infra turns container actions on (phase 6.0, ADR 0024): the
- * renderer alone cannot turn them on. Cancel is the default button and the answer to Esc.
+ * renderer alone cannot turn them on.
  */
 async function confirmEnableContainerActions(owner: number, signal: AbortSignal): Promise<boolean> {
   const scripted = e2eConfirmContainerAction();
   if (scripted !== undefined) return scripted && !signal.aborted;
+  return showConfirmation(owner, enableContainerActionsDialog(), signal);
+}
+
+async function showConfirmation(
+  owner: number,
+  options: Omit<MessageBoxOptions, 'signal'>,
+  signal: AbortSignal,
+): Promise<boolean> {
   const win = trustedWindowOf(owner);
   if (!win || signal.aborted) return false;
-  const { response } = await dialog.showMessageBox(win, {
-    type: 'warning',
-    title: 'Allow container actions',
-    message: 'Allow Control Center to start, stop and restart Docker containers?',
-    detail:
-      'Every action still asks you first, in a dialog like this one. You can turn this off again in Settings › Infra.',
-    buttons: ['Cancel', 'Allow container actions'],
-    defaultId: 0,
-    cancelId: 0,
-    noLink: true,
-    signal,
-  });
-  return response === 1 && !signal.aborted;
+  const { response } = await dialog.showMessageBox(win, { ...options, signal });
+  return response === CONFIRM_BUTTON && !signal.aborted;
 }
 
 function trustedWindowOf(owner: number): BrowserWindow | null {

@@ -7,6 +7,7 @@ import {
   createDockerEngine,
   createLogDecoder,
   DockerError,
+  MAX_LOG_FRAME,
   MAX_LOG_LINE,
   parseContainerList,
 } from './docker';
@@ -221,6 +222,36 @@ describe('log decoder', () => {
     const frame = logFrame('stdout', 'x');
     frame[0] = 7;
     expect(() => createLogDecoder(false).push(frame)).toThrow(DockerError);
+  });
+
+  it('refuses a frame with non-zero reserved bytes or an oversized length', () => {
+    for (const byte of [1, 2, 3]) {
+      const frame = logFrame('stdout', 'x\n');
+      frame[byte] = 1;
+      expect(() => createLogDecoder(false).push(frame)).toThrow(DockerError);
+    }
+    const header = Buffer.from([1, 0, 0, 0, 0, 0, 0, 0]);
+    header.writeUInt32BE(MAX_LOG_FRAME + 1, 4);
+    expect(() => createLogDecoder(false).push(header)).toThrow(DockerError);
+    header.writeUInt32BE(MAX_LOG_FRAME, 4);
+    expect(createLogDecoder(false).push(header)).toEqual([]);
+  });
+
+  it('fails at the end of a stream cut inside a header or a payload, without a partial line', () => {
+    const frame = logFrame('stdout', 'complete\npartial line');
+    const inPayload = createLogDecoder(false);
+    expect(inPayload.push(frame.subarray(0, frame.length - 3))).toEqual([
+      { stream: 'stdout', text: 'complete' },
+    ]);
+    expect(() => inPayload.end()).toThrow(DockerError);
+
+    const inHeader = createLogDecoder(false);
+    inHeader.push(Buffer.concat([logFrame('stdout', 'a\n'), frame.subarray(0, 5)]));
+    expect(() => inHeader.end()).toThrow(DockerError);
+
+    const tty = createLogDecoder(true);
+    tty.push(Buffer.from('no newline'));
+    expect(tty.end()).toEqual([{ stream: 'stdout', text: 'no newline' }]);
   });
 
   it('removes escape sequences and control characters but keeps tabs', () => {

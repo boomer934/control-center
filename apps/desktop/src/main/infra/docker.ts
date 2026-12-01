@@ -29,6 +29,11 @@ const STOP_GRACE_S = 10;
 const MAX_CONTAINERS = 512;
 export const MAX_LOG_LINE = 4096;
 export const LOG_TAIL = 200;
+/**
+ * The largest multiplexed frame accepted. The Engine splits log messages at 16 KiB; anything far
+ * larger is a corrupt header, and reading it would swallow the frames after it as text.
+ */
+export const MAX_LOG_FRAME = 1024 * 1024;
 
 /** Why the Engine could not be used: not there, or there but answering something unexpected. */
 export class DockerError extends Error {
@@ -310,7 +315,9 @@ export function createDockerEngine(socketPath: string = DOCKER_PIPE): DockerEngi
  * Turns the bytes of `/containers/{id}/logs` into lines. Without a TTY the Engine multiplexes
  * frames (`[stream, 0, 0, 0, size:u32be]` + payload); with a TTY the stream is raw stdout. UTF-8
  * is decoded per stream across chunk boundaries; a line longer than `MAX_LOG_LINE` is cut there and
- * the rest of it, up to the next newline, is skipped.
+ * the rest of it, up to the next newline, is skipped. A frame with an unknown stream, non-zero
+ * reserved bytes or a size over `MAX_LOG_FRAME` throws, and so does `end()` in the middle of a
+ * frame: the caller ends the subscription as `failed`.
  */
 export function createLogDecoder(tty: boolean) {
   type Stream = DockerLogLine['stream'];
@@ -354,8 +361,10 @@ export function createLogDecoder(tty: boolean) {
           const kind = header[0];
           current = kind === 2 ? 'stderr' : kind === 1 || kind === 0 ? 'stdout' : null;
           remaining = header.readUInt32BE(4);
+          const reserved = header[1] !== 0 || header[2] !== 0 || header[3] !== 0;
           header = Buffer.alloc(0);
-          if (current === null) throw new DockerError('failed', 'Unexpected log frame');
+          if (current === null || reserved || remaining > MAX_LOG_FRAME)
+            throw new DockerError('failed', 'Unexpected log frame');
           continue;
         }
         const take = Math.min(remaining, chunk.length - offset);
@@ -366,8 +375,10 @@ export function createLogDecoder(tty: boolean) {
       }
       return out;
     },
-    /** The last line without a newline, when the stream ends. */
+    /** The last line without a newline, when the stream ends; throws in the middle of a frame. */
     end(): DockerLogLine[] {
+      if (header.length > 0 || remaining > 0)
+        throw new DockerError('failed', 'Log stream cut inside a frame');
       const out: DockerLogLine[] = [];
       for (const stream of ['stdout', 'stderr'] as const) {
         const s = state[stream];

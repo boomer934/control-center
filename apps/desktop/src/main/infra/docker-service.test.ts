@@ -1,8 +1,11 @@
+import type { IncomingMessage } from 'node:http';
+import { PassThrough } from 'node:stream';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { DockerLogsUpdate, InfraSettings } from '@control-center/ipc-contract';
 import { createDockerEngine, type DockerEngine } from './docker';
 import {
   createDockerService,
+  LOG_FLUSH_MS,
   LOG_LINES_PER_FLUSH,
   MAX_LOG_SUBSCRIPTIONS_PER_OWNER,
   type ContainerActionRequest,
@@ -321,5 +324,125 @@ describe('log subscriptions', () => {
     docker = undefined;
     await until(() => updates.at(-1)?.ended != null);
     expect(['unavailable', 'stopped']).toContain(updates.at(-1)?.ended);
+  });
+});
+
+/** A service on a stub Engine whose log stream is a PassThrough the test writes to. */
+function stubLogs() {
+  const stream = new PassThrough();
+  const engine: DockerEngine = {
+    list: async () => [],
+    inspect: async (id) => ({ id, name: 'web', image: 'img', state: 'running', tty: false }),
+    act: async () => undefined,
+    logs: async () => stream as unknown as IncomingMessage,
+  };
+  const service = createDockerService({
+    engine,
+    settings: { get: async () => ({ allowContainerActions: false }) },
+    confirm: async () => false,
+    changed: () => undefined,
+  });
+  services.push(service);
+  return { service, stream };
+}
+
+const lines = (count: number, prefix = 'l') =>
+  logFrame('stdout', Array.from({ length: count }, (_, i) => `${prefix}${i}\n`).join(''));
+
+describe('log push timing', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  async function subscribed() {
+    const { service, stream } = stubLogs();
+    const { updates, emit } = collect();
+    const result = await service.subscribeLogs(OWNER, FAKE_WEB_ID, emit);
+    if (typeof result === 'string') throw new Error(result);
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    return { service, stream, updates, subscription: result.subscription };
+  }
+  const ended = () => new Promise<void>((resolve) => setImmediate(resolve));
+
+  it('keeps the interval for the last push when the stream ends right after a full one', async () => {
+    const { stream, updates } = await subscribed();
+    stream.write(lines(LOG_LINES_PER_FLUSH + 50));
+    vi.advanceTimersByTime(LOG_FLUSH_MS);
+    expect(updates).toHaveLength(1);
+    expect(updates[0]).toMatchObject({ dropped: 50, ended: null });
+
+    vi.advanceTimersByTime(10);
+    stream.end();
+    await ended();
+    // the end alone also waits for the rest of the interval
+    vi.advanceTimersByTime(LOG_FLUSH_MS - 11);
+    expect(updates).toHaveLength(1);
+    vi.advanceTimersByTime(1);
+    expect(updates).toHaveLength(2);
+    expect(updates[1]).toMatchObject({ lines: [], ended: 'stopped' });
+  });
+
+  it('carries the end on a push already waiting, at its time', async () => {
+    const { stream, updates } = await subscribed();
+    stream.write(lines(LOG_LINES_PER_FLUSH + 50));
+    vi.advanceTimersByTime(LOG_FLUSH_MS);
+    vi.advanceTimersByTime(10);
+    stream.write(lines(3, 'tail'));
+    stream.end();
+    await ended();
+    expect(updates).toHaveLength(1);
+    // the new lines wait out their own interval, and the end rides on that push
+    vi.advanceTimersByTime(LOG_FLUSH_MS - 1);
+    expect(updates).toHaveLength(1);
+    vi.advanceTimersByTime(1);
+    expect(updates).toHaveLength(2);
+    expect(updates[1]).toMatchObject({ dropped: 0, ended: 'stopped' });
+    expect(updates[1]?.lines.map((l) => l.text)).toEqual(['tail0', 'tail1', 'tail2']);
+  });
+
+  it('pushes the end at once when nothing was pushed in the last interval', async () => {
+    const { stream, updates } = await subscribed();
+    stream.write(lines(1));
+    vi.advanceTimersByTime(LOG_FLUSH_MS * 3);
+    expect(updates).toHaveLength(1);
+    stream.end();
+    await ended();
+    expect(updates).toHaveLength(2);
+    expect(updates[1]).toMatchObject({ lines: [], ended: 'stopped' });
+  });
+
+  it('drops a waiting last push when the window unsubscribes', async () => {
+    const { service, stream, updates, subscription } = await subscribed();
+    stream.write(lines(LOG_LINES_PER_FLUSH + 1));
+    vi.advanceTimersByTime(LOG_FLUSH_MS);
+    stream.write(lines(2));
+    stream.end();
+    await ended();
+    expect(service.unsubscribeLogs(OWNER, subscription)).toBe(true);
+    vi.advanceTimersByTime(LOG_FLUSH_MS * 2);
+    expect(updates).toHaveLength(1);
+  });
+
+  it('drops a waiting last push when the window closes', async () => {
+    const { service, stream, updates } = await subscribed();
+    stream.write(lines(LOG_LINES_PER_FLUSH + 1));
+    vi.advanceTimersByTime(LOG_FLUSH_MS);
+    stream.end();
+    await ended();
+    service.closeOwner(OWNER);
+    vi.advanceTimersByTime(LOG_FLUSH_MS * 2);
+    expect(updates).toHaveLength(1);
+  });
+
+  it('ends as failed, keeping the lines before, when the stream is cut inside a frame', async () => {
+    const { stream, updates } = await subscribed();
+    const frame = lines(2);
+    // the second frame stops after one byte of payload, before any newline
+    stream.write(Buffer.concat([frame, frame.subarray(0, 9)]));
+    stream.end();
+    await ended();
+    vi.advanceTimersByTime(LOG_FLUSH_MS);
+    expect(updates.at(-1)?.ended).toBe('failed');
+    expect(updates.flatMap((u) => u.lines).map((l) => l.text)).toEqual(['l0', 'l1']);
   });
 });

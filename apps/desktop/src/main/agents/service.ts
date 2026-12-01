@@ -242,11 +242,11 @@ export function createAgentService<P>(deps: AgentServiceDeps<P>) {
     const entry = sessions.get(id);
     return entry && !entry.closed && entry.owner === owner ? entry : undefined;
   };
-  /** A turn, a checkpoint being taken or a session still closing keeps its worktree busy. */
-  const isWorktreeBusy = (key: string) =>
+  /** A turn, a checkpoint or a closing session keeps its worktree busy. Omit the key to check all. */
+  const isWorktreeBusy = (key?: string) =>
     [...sessions.values()].some(
       (entry) =>
-        entry.worktree.key === key &&
+        (key === undefined || entry.worktree.key === key) &&
         (entry.preparing || entry.session?.status === 'running' || (entry.closed && entry.closing)),
     );
 

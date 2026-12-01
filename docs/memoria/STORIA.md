@@ -1,5 +1,12 @@
 # Storia del progetto
 
+## 2026-12-01 — Seguito della revisione della PR #108
+
+- **Fatto.** Registrata la revisione Claude di `d9337b4`, compreso il canale IPC di sola lettura. Il blocco Git vale sia dalla radice sia dalla sottocartella dello stesso worktree e si aggiorna durante i turni avviati da un’altra finestra.
+- **Decisioni.** La UI rilegge il blocco ogni secondo nelle superfici che lo mostrano. Fit riserva almeno metà altezza, con la minimappa accanto alla legenda sui canvas bassi e abbastanza larghi. A 260 px, nella finestra di prova a 960×600, lo spazio per il grafo passa da 131 a 183 px nei temi chiaro e scuro.
+- **Verifiche.** `pnpm verify` con 866 passati e 7 saltati. E2E mirati con 35 passati e una prova opzionale con le CLI reali saltata. Il benchmark della mappa usa il 33,9% del thread principale. Impeccable senza rilievi.
+- **Problemi.** L’audit di `tar` (`GHSA-25mm-r35j-6hgm`) fallisce sulla [CI della PR](https://github.com/boomer934/control-center/actions/runs/46754676692) e su [main](https://github.com/boomer934/control-center/actions/runs/46751518635). Il confronto Git conferma che i manifest e il lockfile coincidono.
+
 ## 2026-12-01 — 5j.5 riallineata dopo 6.0 e 5j.2
 
 - **Fatto.** Ribasati i due commit di `fix/5j5-ui-debt` su `8151b83` e risolti i conflitti nella memoria, mantenendo le voci su 6.0 e 5j.2. Gli otto debiti UI e i quattro rilievi della 5g.2 conservano la [copertura documentata](FASE_5j.md#5j5--debito-ui-codex-in-parallelo-alla-5j1).

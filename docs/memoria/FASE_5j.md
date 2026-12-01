@@ -262,6 +262,7 @@ Ogni voce viene dalle revisioni o da "Quando capita" e ha il suo test:
 | Replay archiviato della sessione chiusa                | `live-sessions.spec.ts`                 |
 | Scarto della selezione di una sessione cambiata        | `timelineSelection.test.ts`             |
 | Play termina alla fine della sessione attiva           | `live-sessions.spec.ts`                 |
-| Blocco Git condiviso fra workspace omologhi            | `live-sessions.spec.ts`                 |
+| Blocco Git tra radice, sottocartella e due finestre    | `live-sessions.spec.ts`                 |
+| Fit a 220, 260 e 300 px senza coprire il grafo         | `map.spec.ts`                           |
 
-**Revisione:** Claude, `/code-review medium`.
+**Revisione Claude su `d9337b4`.** Quattro rilievi minori e nessun blocco funzionale. La review include il canale `git:worktree-busy` introdotto dalla 5j.5.

@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
 import type { AgentChat } from '../chat/useAgentChat';
 
+const REFRESH_MS = 1_000;
+
 export function useWorktreeBusy(
   workspaceId: string | undefined,
   claude: AgentChat,
@@ -9,7 +11,7 @@ export function useWorktreeBusy(
   const [checked, setChecked] = useState<{ workspaceId: string; busy: boolean }>();
   const claudePending = claude.pendingWorkspaces;
   const codexPending = codex.pendingWorkspaces;
-  // Stream content can change several times per second. Refresh on turn/action transitions only.
+  // Refresh promptly on local turn transitions, without following streaming updates.
   const runningIds = [...claude.sessions, ...codex.sessions]
     .filter((session) => session.running)
     .map((session) => session.identity.id)
@@ -18,12 +20,25 @@ export function useWorktreeBusy(
   useEffect(() => {
     if (!workspaceId) return;
     let active = true;
-    const update = (busy: boolean) => {
-      if (active) setChecked({ workspaceId, busy });
+    let timer: ReturnType<typeof setTimeout>;
+    const refresh = async () => {
+      if (document.visibilityState === 'visible') {
+        const busy = await window.api.git.worktreeBusy({ workspaceId }).catch(() => undefined);
+        if (active && busy !== undefined) {
+          setChecked((previous) =>
+            previous?.workspaceId === workspaceId && previous.busy === busy
+              ? previous
+              : { workspaceId, busy },
+          );
+        }
+      }
+      // Other windows' turns are not in the local chat state. Keep one read in flight at a time.
+      if (active) timer = setTimeout(() => void refresh(), REFRESH_MS);
     };
-    void window.api.git.worktreeBusy({ workspaceId }).then(update, () => update(false));
+    void refresh();
     return () => {
       active = false;
+      clearTimeout(timer);
     };
   }, [workspaceId, runningIds, claudePending, codexPending]);
 

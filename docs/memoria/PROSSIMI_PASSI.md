@@ -20,7 +20,8 @@ In ordine. Il riferimento tra parentesi è alla fase di `PIANO.md`. Le voci fatt
 - ✅ **[Claude] (6.0)** Unita con la [PR #105](https://github.com/boomer934/control-center/pull/105) (`007eec1`, ADR 0024). Client e servizio provati sull'Engine reale (Docker Desktop 29.7.2) il 2026-12-01.
 - ✅ **[Codex] (6.0, revisione)** Tre riesami sulla PR #105 (2026-12-01), tutti i rilievi corretti prima del merge.
 - ✅ **[Codex] (5j.5, implementazione)** Le otto voci di debito UI e i quattro rilievi 5g.2 sono corretti e coperti da test su `fix/5j5-ui-debt`, riallineato a `main`, nella [PR #108](https://github.com/boomer934/control-center/pull/108). [Mappa dei test](FASE_5j.md#5j5--debito-ui-codex-in-parallelo-alla-5j1).
-- **[Claude] (5j.5, revisione)** `/code-review medium`, con controllo incrociato della lettura IPC del blocco worktree. Baseline visive della mappa aggiornate dagli artifact della CI Windows.
+- ✅ **[Claude] (5j.5, revisione)** Completata su `d9337b4`, inclusa la lettura IPC del blocco Git introdotta dalla 5j.5. Nessun rilievo bloccante. I tre rilievi funzionali hanno copertura E2E nel follow-up Codex.
+- **[Codex] (5j.5, prima del merge)** Resta l'audit di `tar` (`GHSA-25mm-r35j-6hgm`), che fallisce anche sulla CI di `main` (`8151b83`).
 
 **G3:** ✅ **[Claude] (5j.2)** unita con la [PR #107](https://github.com/boomer934/control-center/pull/107) (`8151b83`); **[Codex] (6.1–6.3)** da `main`: 6.1 Docker `gpt-6.2-sol` · high, 6.2 porte e 6.3 GPU/Ollama `gpt-6.2-sol` · medium, con prova del pannello su Docker Desktop reale (installato per utente, va avviato).
 

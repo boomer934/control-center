@@ -301,6 +301,53 @@ test('disables Git for a turn in another workspace of the same worktree only', a
   await expect(stop).toHaveCount(0);
   await selectFolder(page, 'ClaudeTree');
   await expect(stage('root-change.txt')).toBeEnabled();
+
+  await send(page, 'Claude', claudePrompt);
+  await expect(dock.getByRole('region', { name: 'Allow Write?' })).toBeVisible();
+  await selectFolder(page, 'src');
+  // The Git panel requires a repository root for writes, so assert the read-only status directly.
+  const busy = () =>
+    page.evaluate(async () => {
+      const { active } = await window.api.workspace.getState();
+      return window.api.git.worktreeBusy({ workspaceId: active!.id });
+    });
+  await expect.poll(busy).toBe(true);
+  await selectFolder(page, 'ClaudeTree');
+  await stop.click();
+  await expect(stop).toHaveCount(0);
+  await selectFolder(page, 'src');
+  await expect.poll(busy).toBe(false);
+});
+
+test('refreshes Git when a turn starts and ends in another window', async () => {
+  root = await realpath(await mkdtemp(join(tmpdir(), 'cc-worktree-windows-')));
+  const { claude } = await setup(root);
+  await writeFile(join(claude, 'root-change.txt'), 'unstaged');
+  let page: Page;
+  ({ app, page } = await launchApp({
+    userDataDir: join(root, 'user-data'),
+    env: await fakeEnv(root),
+  }));
+  await openFolder(app, page, claude);
+  await page.getByRole('link', { name: 'Git', exact: true }).click();
+  const stage = page.getByRole('button', { name: 'Stage root-change.txt', exact: true });
+  await expect(stage).toBeEnabled();
+
+  const nextWindow = app.waitForEvent('window');
+  await app.evaluate(() => {
+    (
+      globalThis as typeof globalThis & { __ccFaults: { openWindow(): void } }
+    ).__ccFaults.openWindow();
+  });
+  const second = await nextWindow;
+  await expect(second.getByTestId('status-bar')).toContainText('ClaudeTree');
+  await second.getByRole('link', { name: 'Live', exact: true }).click();
+  await send(second, 'Claude', claudePrompt);
+  await expect(sessionDock(second).getByRole('region', { name: 'Allow Write?' })).toBeVisible();
+  await expect(stage).toBeDisabled();
+
+  await sessionDock(second).getByRole('button', { name: 'Stop', exact: true }).click();
+  await expect(stage).toBeEnabled();
 });
 
 test('writes and replays two worktrees with the signed-in CLIs', async () => {

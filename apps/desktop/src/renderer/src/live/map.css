@@ -275,12 +275,14 @@
   }
 }
 
-/* Keep the heatmap above the legend at every canvas height. */
+/* Reserve space for the graph while keeping the minimap clear of the legend. */
 .lmap-overlays {
   position: absolute;
   inset: auto var(--sp-5) 0;
   z-index: 5;
   display: grid;
+  grid-template-rows: minmax(0, auto) auto auto;
+  max-height: 50cqh;
   justify-items: start;
   gap: var(--sp-2);
   padding-bottom: var(--sp-5);
@@ -291,6 +293,7 @@
   justify-self: end;
   width: calc(var(--sp-10) * 3);
   height: min(calc(var(--sp-10) * 2), 25cqh);
+  max-height: 100%;
   margin: 0;
   pointer-events: auto;
   background: var(--bg-0);
@@ -340,6 +343,23 @@
 .lmap .readout {
   position: static;
   pointer-events: auto;
+}
+
+@container (height <= 300px) and (width >= 640px) {
+  .lmap-overlays {
+    grid-template-columns: 1fr auto;
+    grid-template-rows: auto auto;
+    align-items: end;
+  }
+  .lmap .lmap-mini {
+    grid-area: 1 / 2 / span 2;
+  }
+  .lmap .legend {
+    grid-area: 1 / 1;
+  }
+  .lmap .readout {
+    grid-area: 2 / 1;
+  }
 }
 
 /* Diff preview */

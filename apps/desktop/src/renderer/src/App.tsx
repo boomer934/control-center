@@ -385,8 +385,6 @@ function AppShell({
   const [info, setInfo] = useState<InfoState>({ kind: 'loading' });
   const workspaceId = workspaces.active?.id;
   const chat = provider === 'claude' ? claude : codex;
-  // Both agents can run in this worktree: Git and checkpoint actions wait for either one.
-  const worktreeBusy = useWorktreeBusy(workspaceId, claude, codex);
   // A session out of view may be the one waiting for approval.
   const waitingElsewhere = chat.permissions.length
     ? undefined
@@ -402,6 +400,11 @@ function AppShell({
   const { bottomOpen, bottomDock, rightOpen, compactBar } = layout;
   const [route, go] = useRoute(
     workspaceId ? (activeSelection ? 'live' : (layout.route ?? 'live')) : undefined,
+  );
+  const worktreeBusy = useWorktreeBusy(
+    route === 'git' || route === 'live' || checkpoint ? workspaceId : undefined,
+    claude,
+    codex,
   );
   const restoreTimelineFocus = useCallback(() => {
     if (activeSelection && !activeSelection.mark)
@@ -727,6 +730,7 @@ function AppShell({
           workspaceId={workspaceId}
           checkpoint={checkpoint.value}
           readOnly={checkpoint.readOnly}
+          busy={worktreeBusy}
           close={() => setCheckpoint(undefined)}
           restored={(changed) => {
             setCheckpoint(undefined);

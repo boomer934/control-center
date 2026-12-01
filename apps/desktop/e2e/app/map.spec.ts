@@ -254,22 +254,52 @@ test.describe('map overlays and file details', () => {
     try {
       await page.setViewportSize({ width: 1280, height: 480 });
       await expect.poll(transform).not.toBe(before);
-      await expect
-        .poll(() =>
-          map.evaluate((el) => {
-            const overlays = el.querySelector('.lmap-overlays')!.getBoundingClientRect();
-            const folders = [...el.querySelectorAll('.react-flow__node-ctr')];
-            return (
-              folders.length > 0 &&
-              folders.every((folder) => {
-                const box = folder.getBoundingClientRect();
-                return box.top >= el.getBoundingClientRect().top && box.bottom <= overlays.top;
-              })
-            );
-          }),
-        )
-        .toBe(true);
+
+      for (const canvasHeight of [300, 260, 220]) {
+        // Set the canvas height directly so shell layout does not decide the test dimensions.
+        const narrow = canvasHeight === 220;
+        await map.evaluate(
+          (el, { height, narrow }) => {
+            el.style.setProperty('flex', `0 0 ${height}px`);
+            if (narrow) el.style.setProperty('max-width', '580px');
+          },
+          { height: canvasHeight, narrow },
+        );
+        await expect
+          .poll(() =>
+            map.evaluate((el, narrow) => {
+              const canvas = el.getBoundingClientRect();
+              const overlays = el.querySelector('.lmap-overlays')!.getBoundingClientRect();
+              const overview = el.querySelector('.lmap-mini')!.getBoundingClientRect();
+              const legend = el.querySelector('.legend')!.getBoundingClientRect();
+              const folders = [...el.querySelectorAll('.react-flow__node-ctr')];
+              return {
+                height: canvas.height,
+                graphHasRoom: overlays.top - canvas.top >= canvas.height * (narrow ? 0.5 : 2 / 3),
+                overviewAbove: overview.height > 0 && overview.bottom <= legend.top,
+                overviewBeside: overview.bottom > legend.top && overview.left >= legend.right,
+                foldersFit:
+                  folders.length > 0 &&
+                  folders.every((folder) => {
+                    const box = folder.getBoundingClientRect();
+                    return box.top >= canvas.top && box.bottom <= overlays.top;
+                  }),
+              };
+            }, narrow),
+          )
+          .toEqual({
+            height: canvasHeight,
+            graphHasRoom: true,
+            overviewAbove: narrow,
+            overviewBeside: !narrow,
+            foldersFit: true,
+          });
+      }
     } finally {
+      await map.evaluate((el) => {
+        el.style.removeProperty('flex');
+        el.style.removeProperty('max-width');
+      });
       await page.setViewportSize({ width: 1280, height: 800 });
       await page.emulateMedia({ reducedMotion: 'no-preference' });
     }

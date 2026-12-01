@@ -32,7 +32,7 @@ import {
 } from '@control-center/ipc-contract/main';
 import { createAgentPreferences } from './agents/preferences';
 import type { FullAccessRequest } from './agents/service';
-import { worktreeKey } from './agents/worktree';
+import { describeWorktree, worktreeKey } from './agents/worktree';
 import { createCapabilityService } from './capabilities/service';
 import { resolveClaude, resolveHookNode } from './claude/cli';
 import { createClaudeDiscovery } from './claude/discovery';
@@ -380,7 +380,7 @@ export function registerIpc(
     prepareTurn: checkpointTurn,
   });
   /** A turn of either provider, or a checkpoint being taken, keeps the worktree busy (5g.1). */
-  const agentsBusy = (key: string) =>
+  const agentsBusy = (key?: string) =>
     claudeSessions.isWorktreeBusy(key) || codexSessions.isWorktreeBusy(key);
   /** What a turn waits for besides its own provider: the other one and the Git panel's writes. */
   const busyForClaude = (key: string) =>
@@ -676,8 +676,11 @@ export function registerIpc(
   const unavailable = { ok: false, error: 'workspace-unavailable' } as const;
   const git: Handlers['git'] = {
     worktreeBusy: async ({ workspaceId }, { senderId }) => {
+      if (!agentsBusy()) return false;
       const ctx = await gitContext(workspaceId, senderId);
-      return Boolean(ctx?.busy());
+      if (!ctx) return false;
+      const { key } = await describeWorktree(ctx.root);
+      return ctx.active() && agentsBusy(key);
     },
     status: async ({ workspaceId }, { senderId }) => {
       const ctx = await gitContext(workspaceId, senderId);

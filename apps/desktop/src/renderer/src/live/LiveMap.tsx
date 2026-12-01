@@ -121,21 +121,6 @@ const union = (a: Box, b: Box): Box => {
   };
 };
 
-/** Share of the canvas height a fitted map always keeps, however tall the overlays are. */
-const MIN_FIT_ROOM = 0.5;
-
-/** How far the overlays reach into the canvas from its top and bottom edges, in pixels. */
-function overlayInsets(host: HTMLElement | null): { top: number; bottom: number } {
-  if (!host) return { top: 0, bottom: 0 };
-  const frame = host.getBoundingClientRect();
-  let bottom = 0;
-  for (const el of host.querySelectorAll('.legend, .readout, .lmap-mini')) {
-    const box = el.getBoundingClientRect();
-    if (box.height) bottom = Math.max(bottom, frame.bottom - box.top);
-  }
-  return { top: 0, bottom };
-}
-
 /**
  * The dot of a trip along a link, moved by a transform on the compositor (Web Animations).
  * On a map of 500 nodes, motion that needs the main thread on every frame (an offset-path, or
@@ -211,6 +196,7 @@ function MapInner(props: LiveMapProps) {
   const rf = useReactFlow();
   const { density } = useTheme();
   const wrapper = useRef<HTMLDivElement>(null);
+  const overlays = useRef<HTMLDivElement>(null);
   const hasTerminalError = useMemo(
     () => errors?.some((error) => resolveErrorPath(error, resolveFile) !== undefined),
     [errors, resolveFile],
@@ -388,17 +374,15 @@ function MapInner(props: LiveMapProps) {
     (animate = true) => {
       const b = bounds();
       if (!b || !width || !height) return;
-      // The fitted map stays clear of what floats over the canvas: the key, the readout and the
-      // minimap at the bottom, the empty-state note at the top.
-      const { top, bottom } = overlayInsets(wrapper.current);
-      const room = Math.max(height - top - bottom, height * MIN_FIT_ROOM);
+      // The overlay stack includes its own bottom gap, so its top is the canvas limit for Fit.
+      const room = Math.max(1, height - (overlays.current?.offsetHeight ?? 0));
       const zoom = Math.min(
         1,
         width / (b.w * (1 + 2 * FIT_PADDING)),
         room / (b.h * (1 + 2 * FIT_PADDING)),
       );
       const x = (width - b.w * zoom) / 2 - b.x * zoom;
-      const y = top + (room - b.h * zoom) / 2 - b.y * zoom;
+      const y = (room - b.h * zoom) / 2 - b.y * zoom;
       void rf.setViewport({ x, y, zoom }, { duration: animate && !reducedMotion() ? 200 : 0 });
     },
     [bounds, width, height, rf],
@@ -406,24 +390,21 @@ function MapInner(props: LiveMapProps) {
 
   // The map opens fitted, and stays fitted while nobody moved it (DESIGN.md, 1b).
   const fittedKey = useRef('');
-  const fittedSize = useRef('');
-  const fittedFrame = useRef('');
+  const fittedHeight = useRef(0);
+  const fittedFrameWidth = useRef(0);
   const inspectionLayout = inspection?.layoutRef;
   useEffect(() => {
     if (!layout || !width || !height || follow.on) return;
     const key = `${layout.key}|${tempBoxes.size > 0}|${hubs.satellites.length}|${showEmpty}`;
-    const size = `${width}x${height}`;
     const frameWidth = inspectionLayout?.current?.clientWidth ?? width;
-    const frame = `${frameWidth}x${height}`;
     const sameLayout = key === fittedKey.current;
-    const sameSize = size === fittedSize.current;
-    const sameFrame = frame === fittedFrame.current;
+    const sameFrame = height === fittedHeight.current && frameWidth === fittedFrameWidth.current;
     if (fittedKey.current && userMoved.current) return;
     // An inspector opening or closing changes the canvas width without resizing the live view.
-    if (!sameLayout || (!sameSize && !sameFrame)) fit(Boolean(fittedKey.current) && sameSize);
+    if (!sameLayout || !sameFrame) fit(Boolean(fittedKey.current) && sameFrame);
     fittedKey.current = key;
-    fittedSize.current = size;
-    fittedFrame.current = frame;
+    fittedHeight.current = height;
+    fittedFrameWidth.current = frameWidth;
   }, [
     layout,
     width,
@@ -798,12 +779,38 @@ function MapInner(props: LiveMapProps) {
             </AnimatePresence>
           </ViewportPortal>
           <Background variant={BackgroundVariant.Dots} gap={22} size={1.2} />
-          <MiniMap
-            className="lmap-mini"
-            nodeComponent={MiniNode}
-            pannable
-            ariaLabel="Map overview"
-          />
+          <div className="lmap-overlays" ref={overlays}>
+            <MiniMap
+              className="lmap-mini"
+              position="bottom-right"
+              nodeComponent={MiniNode}
+              pannable
+              ariaLabel="Map overview"
+            />
+            <div className="legend" aria-label="Key">
+              <span className="lk">Key</span>
+              {LEGEND.map((state) => (
+                <span key={state} className={`li s-${state}`}>
+                  <Glyph name={`s-${state}`} />
+                  {state}
+                </span>
+              ))}
+            </div>
+            <div className="readout" data-testid="map-readout">
+              <span>
+                <b>{readout.written}</b> edited
+              </span>
+              <span>
+                <b>{readout.read}</b> read
+              </span>
+              <span>
+                <b className="add">+{readout.add}</b> <b className="del">−{readout.del}</b>
+              </span>
+              <span>
+                <b>{visible.files.size}</b> on map
+              </span>
+            </div>
+          </div>
         </ReactFlow>
 
         {!layout && !failed && (
@@ -824,34 +831,13 @@ function MapInner(props: LiveMapProps) {
         )}
         {loadDiff && preview && <DiffPopover preview={preview} host={wrapper.current} />}
 
-        <div className="legend" aria-label="Key">
-          <span className="lk">Key</span>
-          {LEGEND.map((state) => (
-            <span key={state} className={`li s-${state}`}>
-              <Glyph name={`s-${state}`} />
-              {state}
-            </span>
-          ))}
-        </div>
-        <div className="readout" data-testid="map-readout">
-          <span>
-            <b>{readout.written}</b> edited
-          </span>
-          <span>
-            <b>{readout.read}</b> read
-          </span>
-          <span>
-            <b className="add">+{readout.add}</b> <b className="del">−{readout.del}</b>
-          </span>
-          <span>
-            <b>{visible.files.size}</b> on map
-          </span>
-        </div>
-        <p className="sr-only" aria-live="polite">
-          {alert
-            ? `${alert.agent.name} ${alert.agent.state === 'waiting' ? 'is waiting for you' : 'hit an error'}`
-            : ''}
-        </p>
+        {!inspection && (
+          <p className="sr-only" aria-live="polite">
+            {alert
+              ? `${alert.agent.name} ${alert.agent.state === 'waiting' ? 'is waiting for you' : 'hit an error'}`
+              : ''}
+          </p>
+        )}
       </div>
     </MapContext.Provider>
   );

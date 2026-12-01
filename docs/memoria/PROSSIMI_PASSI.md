@@ -19,17 +19,19 @@ In ordine. Il riferimento tra parentesi è alla fase di `PIANO.md`. Le voci fatt
 - ✅ **[Codex] (5j.1, revisione)** `gpt-6.2-sol` · high e `gpt-6.2-astra` · high, commenti sulla PR #104 il 2026-12-01.
 - ✅ **[Claude] (6.0)** Unita con la [PR #105](https://github.com/boomer934/control-center/pull/105) (`007eec1`, ADR 0024). Client e servizio provati sull'Engine reale (Docker Desktop 29.7.2) il 2026-12-01.
 - ✅ **[Codex] (6.0, revisione)** Tre riesami sulla PR #105 (2026-12-01), tutti i rilievi corretti prima del merge.
-- **[Codex] (5j.5)** `gpt-6.2-sol` · medium, `fix/5j5-ui-debt`. Le otto voci di debito UI elencate in `FASE_5j.md`.
+- ✅ **[Codex] (5j.5, implementazione)** Le otto voci di debito UI e i quattro rilievi 5g.2 sono corretti e coperti da test su `fix/5j5-ui-debt`, riallineato a `main`, nella [PR #108](https://github.com/boomer934/control-center/pull/108). [Mappa dei test](FASE_5j.md#5j5--debito-ui-codex-in-parallelo-alla-5j1).
+- ✅ **[Claude] (5j.5, revisione)** Completata su `d9337b4`, inclusa la lettura IPC del blocco Git introdotta dalla 5j.5. Nessun rilievo bloccante. I tre rilievi funzionali hanno copertura E2E nel follow-up Codex.
+- ✅ **[Codex] (5j.5, audit)** Risoluzioni di `tar` fuori dall’intervallo affetto nella #108. Resta il merge della #108 dopo la CI Windows.
 
 **G3:** ✅ **[Claude] (5j.2)** unita con la [PR #107](https://github.com/boomer934/control-center/pull/107) (`8151b83`).
 
 **G4–G5, Claude in anticipo:**
 
-- **[Claude] (5i.1, a + b)** Fatta su `feat/5i1a-diff-tests` (commit `bbe7568` e `c721152`, ADR 0025). Resta: push, PR, CI verde, merge dell'utente. Su scelta dell'utente comprende anche la 5i.1b, che Codex non deve più fare.
-- **[Codex] (5i.1, revisione)** ✅ fatta sulla [PR #109](https://github.com/boomer934/control-center/pull/109): 9 rilievi, corretti da Claude sullo stesso branch. Resta il merge dell'utente a CI verde.
+- **[Claude] (5i.1, a + b)** Unita con la [PR #109](https://github.com/boomer934/control-center/pull/109) (`9282793`, ADR 0025). Su scelta dell'utente comprende anche la 5i.1b, che Codex non deve più fare.
+- **[Codex] (5i.1, revisione)** ✅ fatta sulla [PR #109](https://github.com/boomer934/control-center/pull/109): 9 rilievi, corretti da Claude sullo stesso branch.
 - **[Claude] (5j.3, revisione)** quando Codex apre la PR di `feat/5j3-ui-identity`; poi 5i.2a.
 
-**[Codex] (6.1–6.3)** da `main` `007eec1` (la 6.0 è unita): 6.1 Docker `gpt-6.2-sol` · high, 6.2 porte e 6.3 GPU/Ollama `gpt-6.2-sol` · medium, con prova del pannello su Docker Desktop reale (installato per utente, va avviato).
+**[Codex] (6.1–6.3)** da `main`: 6.1 Docker `gpt-6.2-sol` · high, 6.2 porte e 6.3 GPU/Ollama `gpt-6.2-sol` · medium, con prova del pannello su Docker Desktop reale (installato per utente, va avviato).
 
 **Dopo:** 5j.3 e 5j.4 (Codex); Fase 6 (Codex) e 5i (prima la parte "a" di Claude, poi la "b" di Codex) in parallelo; poi le Fasi 7, 8, 9 e 10, come da onde.
 
@@ -77,15 +79,6 @@ Prima di chiudere la 5g, eseguire i [criteri di accettazione](PIANO.md#criteri-d
 
 ## Quando capita
 
-- **→ 5j.5** **(F3, test)** `e2e/app/dev.spec.ts` › "navigation to another loopback port is still blocked in dev" fallisce in locale il 2026-11-27: l'URL atteso è senza `#/live`. La navigazione resta bloccata; il test va aggiornato alla vista iniziale.
-- **→ 5j.5** **(revisione frontend, visti durante il lavoro)** Il pannello Agents mostra a volte "Writing · 0s" quando la sessione è già finita e l'orchestratore dice "done"; un comando lunghissimo riempie la colonna Agents senza troncarlo; "Open workspace" compare due volte nella schermata senza workspace (Live e Session); la minimappa resta poco leggibile con l'orchestratore sopra la mappa.
-- **→ 5j.5** **(5g.2, dalla revisione a posteriori di Claude)** Quattro rilievi minori:
-  - `useAgentChat.send` con esito `closed` tiene l'`id`: la sessione chiusa risulta `live` (allarga la scala della timeline condivisa) e il suo replay dice "Live" invece di "Replay · read-only". Correzione: `live` solo se `status !== 'closed'`, e chat chiusa trattata come archiviata in `useReplay`;
-  - `timelineSelection` in `App.tsx` si azzera solo da `restoreTimelineFocus`: se l'id della sessione nel workspace di arrivo non coincide, la selezione resta e più tardi riporta la vista Live al segno vecchio;
-  - `useReplay`: Play si ferma alla fine della timeline condivisa (`range.end`), non a quella della sessione attiva;
-  - `worktreeBusy` guarda solo le chat del workspace corrente: un agente in un altro workspace dello stesso worktree Git non disabilita il pannello Git (il main rifiuta comunque con `checkpoint-busy`).
-- **→ 5j.5** **(F5b, dall'audit della 5e)** Con il dock del terminale aperto la mappa si rimpicciolisce e la legenda copre l'ultima cartella (`test`): rifare il Fit quando cambia l'altezza della mappa. Nei nodi stretti una nota d'errore lascia pochi caratteri al nome del file.
-
 - **(F4.2, dalla revisione)** ✅ L'ambiente passato al pty è filtrato (`terminal/env.ts`, PR #88). Restano: i link dei Problems si risolvono rispetto alla cartella dell'app, quindi aprono solo se il workspace è il repo stesso; i link del terminale non coprono `file.ts(12,5):` né `file.ts:12:5:`; `chooseFolder` lancia un errore per una cartella non disponibile e finisce nei Problems (meglio un risultato esplicito); un `id` duplicato è segnalato come `limit` e il tetto di 8 terminali è globale; una voce dei recenti non più risolvibile non si può togliere; Notepad apre il percorso verificato come stringa (finestra TOCTOU, impatto basso); la regex su xterm in `apps/desktop/xterm-csp.ts` e l'ordine dei passi CI (il pacchetto ricompila node-pty prima dell'E2E) sono fragili.
 - **(F4.2, test)** `workspace-terminal.spec.ts` › "opens a canonical workspace file…" è instabile nella suite completa in locale (passaggio del mouse sul link di xterm); da solo è verde.
 - **(F4+)** A ogni nuova versione di Claude Code: `CC_REAL_CLAUDE=1 npx vitest run apps/desktop/src/main/claude/real-claude.smoke.test.ts`, poi aggiungerla a `TESTED_CLAUDE_VERSIONS`.
@@ -93,7 +86,7 @@ Prima di chiudere la 5g, eseguire i [criteri di accettazione](PIANO.md#criteri-d
 - **(F4.1, minore)** Se `claude` non parte (errore di spawn), la sessione non riceve eventi: c'è solo l'errore in Console e lo stato torna `idle`. Valutare un `session.ended` sintetico.
 
 - **→ 10.1** **(F3, minore)** Includere i font (Instrument Sans, Martian Mono) nel pacchetto: file locali con `@font-face`, CSP `font-src 'self'` già a posto; decidere la licenza/fonte nell'ADR.
-- **→ 5j.5 (`aria-live`)** **(F3, minore)** `aria-live` per il contatore errori; provare il layout a finestra stretta; title bar personalizzata solo se serve (richiede lavoro nel main).
+- **(F3, minore)** Provare tutte le viste della shell a finestra stretta. Title bar personalizzata solo se serve (richiede lavoro nel main).
 - **(F4+)** Prefissi della palette (`/` file, `@` agenti, `#` sessioni, `!` locali) e scorciatoie `Ctrl+O`, `Ctrl+Shift+A`, `Ctrl+L`: arrivano con le funzioni che servono.
 - **(F10)** Provare a mano la mappatura degli stack nel pacchetto (`app.asar`); decidere se l'installer include le source map.
 

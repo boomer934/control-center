@@ -9,12 +9,14 @@ export function CheckpointDialog({
   workspaceId,
   checkpoint,
   readOnly = false,
+  busy,
   close,
   restored,
 }: {
   workspaceId: string;
   checkpoint: GitCheckpoint;
   readOnly?: boolean;
+  busy: boolean;
   close(): void;
   restored(changed: boolean): void;
 }) {
@@ -78,7 +80,7 @@ export function CheckpointDialog({
   }
 
   async function apply() {
-    if (readOnly || !preview || restoring) return;
+    if (readOnly || busy || !preview || restoring) return;
     setRestoring(true);
     setError('');
     try {
@@ -176,7 +178,7 @@ export function CheckpointDialog({
         {!readOnly && (
           <Button
             variant="danger"
-            disabled={loading || restoring || !preview?.files.length}
+            disabled={busy || loading || restoring || !preview?.files.length}
             onClick={() => void apply()}
           >
             {restoring ? 'Restoring…' : path ? 'Restore file' : 'Restore all'}

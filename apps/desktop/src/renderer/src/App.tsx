@@ -16,11 +16,13 @@ import { FaultProbe } from './errors/faults';
 import { useErrorList } from './errors/useErrorList';
 import { CheckpointDialog } from './git/CheckpointDialog';
 import { GitView } from './git/GitView';
+import { useWorktreeBusy } from './git/useWorktreeBusy';
 import { SECTIONS, shortcutFor, type SectionId } from './keys/registry';
 import { LiveMap, type DiffPreview } from './live/LiveMap';
 import { LiveInspection } from './live/LiveInspection';
 import { SessionTimeline } from './live/SessionTimeline';
 import type { Timeline, TimelineMark } from './live/replay';
+import { reconcileTimelineSelection, type TimelineSelection } from './live/timelineSelection';
 import { useSessionTimeline } from './live/useSessionTimeline';
 import { makeResolveFile } from './live/resolve';
 import { useReplay } from './live/useReplay';
@@ -122,7 +124,7 @@ function LiveView({
   );
   const replay = useReplay(
     chat.records,
-    Boolean(chat.historyId && !chat.id),
+    chat.status === 'closed' || Boolean(chat.historyId && !chat.id),
     sessionTimeline,
     initialMark,
   );
@@ -253,7 +255,7 @@ export function App() {
   const [workspaces, setWorkspaces] = useState<WorkspaceState>({ active: null, recent: [] });
   const [workspaceNotice, setWorkspaceNotice] = useState('');
   const [providers, setProviders] = useState<Record<string, ChatProvider>>({});
-  const [timelineSelection, setTimelineSelection] = useState<{ id: string; mark?: TimelineMark }>();
+  const [timelineSelection, setTimelineSelection] = useState<TimelineSelection>();
   const clearTimelineSelection = useCallback(() => setTimelineSelection(undefined), []);
   const workspaceId = workspaces.active?.id;
   const claude = useAgentChat('claude', workspaceId);
@@ -261,6 +263,13 @@ export function App() {
   const provider = (workspaceId && providers[workspaceId]) || 'claude';
   const active = provider === 'claude' ? claude : codex;
   const activeId = active.id ?? active.historyId;
+  const activeSelection = reconcileTimelineSelection(
+    timelineSelection,
+    workspaceId,
+    provider,
+    activeId,
+  );
+  if (timelineSelection !== activeSelection) setTimelineSelection(activeSelection);
   const sessionStreams = useMemo(() => {
     const workspaceNames = new Map(workspaces.recent.map(({ id, name }) => [id, name]));
     return [...claude.sessions, ...codex.sessions].map((session) => ({
@@ -322,7 +331,7 @@ export function App() {
     if (session.workspaceId !== workspaceId && !(await selectWorkspace(session.workspaceId)))
       return;
     setProviders((previous) => ({ ...previous, [session.workspaceId]: session.provider }));
-    setTimelineSelection({ id: session.id, mark });
+    setTimelineSelection({ session, mark });
   }
 
   return (
@@ -339,7 +348,7 @@ export function App() {
       setProvider={setProvider}
       sessionTimeline={sessionTimeline}
       switchSession={switchSession}
-      timelineSelection={timelineSelection}
+      activeSelection={activeSelection}
       clearTimelineSelection={clearTimelineSelection}
     />
   );
@@ -357,7 +366,7 @@ function AppShell({
   setProvider,
   sessionTimeline,
   switchSession,
-  timelineSelection,
+  activeSelection,
   clearTimelineSelection,
 }: {
   workspaces: WorkspaceState;
@@ -371,21 +380,16 @@ function AppShell({
   setProvider(provider: ChatProvider): void;
   sessionTimeline?: Timeline;
   switchSession(session: SessionIdentity, mark?: TimelineMark): Promise<void>;
-  timelineSelection?: { id: string; mark?: TimelineMark };
+  activeSelection?: { mark?: TimelineMark };
   clearTimelineSelection(): void;
 }) {
   const [info, setInfo] = useState<InfoState>({ kind: 'loading' });
   const workspaceId = workspaces.active?.id;
   const chat = provider === 'claude' ? claude : codex;
-  // Both agents can run in this worktree: Git and checkpoint actions wait for either one.
-  const worktreeBusy =
-    claude.status === 'running' || claude.pending || codex.status === 'running' || codex.pending;
   // A session out of view may be the one waiting for approval.
   const waitingElsewhere = chat.permissions.length
     ? undefined
     : [...claude.sessions, ...codex.sessions].find((session) => session.permissions > 0);
-  const activeSelection =
-    timelineSelection?.id === (chat.id ?? chat.historyId) ? timelineSelection : undefined;
   const [checkpoint, setCheckpoint] = useState<{ value: GitCheckpoint; readOnly: boolean }>();
   const [gitRevision, setGitRevision] = useState(0);
   const [restoreNotice, setRestoreNotice] = useState('');
@@ -397,6 +401,11 @@ function AppShell({
   const { bottomOpen, bottomDock, rightOpen, compactBar } = layout;
   const [route, go] = useRoute(
     workspaceId ? (activeSelection ? 'live' : (layout.route ?? 'live')) : undefined,
+  );
+  const worktreeBusy = useWorktreeBusy(
+    route === 'git' || route === 'live' || checkpoint ? workspaceId : undefined,
+    claude,
+    codex,
   );
   const restoreTimelineFocus = useCallback(() => {
     if (activeSelection && !activeSelection.mark)
@@ -722,6 +731,7 @@ function AppShell({
           workspaceId={workspaceId}
           checkpoint={checkpoint.value}
           readOnly={checkpoint.readOnly}
+          busy={worktreeBusy}
           close={() => setCheckpoint(undefined)}
           restored={(changed) => {
             setCheckpoint(undefined);
@@ -838,7 +848,6 @@ function AppShell({
                     setProvider(value);
                     setShowHistory(false);
                   }}
-                  chooseWorkspace={toggleWorkspaces}
                   permissionFocus={permissionFocus}
                   draftFocus={draftFocus}
                   consumeDraftFocus={consumeDraftFocus}

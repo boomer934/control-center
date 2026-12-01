@@ -32,6 +32,43 @@ describe('replay projection', () => {
     expect(replay.viewAt(at - 1).files.get('src/index.js')?.diff).toBeUndefined();
     expect(replay.viewAt(at).files.get('src/index.js')?.writes).toBe(1);
   });
+
+  it('ends an unfinished write in the Agents panel at the session boundary', () => {
+    const [base] = fixture('sessione-01');
+    const start = Date.parse(base!.timestamp);
+    const end = start + 100;
+    const replay = new ReplayActivity([
+      {
+        kind: 'events',
+        events: [
+          {
+            ...base!,
+            type: 'tool.called',
+            toolUseId: 'write',
+            tool: 'Edit',
+            kind: 'write',
+            target: 'src/index.js',
+          },
+          {
+            ...base!,
+            type: 'session.ended',
+            timestamp: new Date(end).toISOString(),
+            ok: false,
+          },
+        ],
+      },
+    ]);
+    const options = { exactAgentLifecycle: true };
+    expect(replay.viewAt(end - 1, options).agents[0]).toMatchObject({
+      alive: true,
+      state: 'writing',
+      action: { toolUseId: 'write' },
+    });
+    const finished = replay.viewAt(end, options);
+    expect(finished.agents[0]).toMatchObject({ alive: false, state: 'done' });
+    expect(finished.agents[0]?.action).toBeUndefined();
+    expect(finished.files.get('src/index.js')?.state).toBe('writing');
+  });
 });
 
 describe('timeline lanes', () => {

@@ -33,7 +33,7 @@ const errors = createErrorsService({
   }),
 });
 installMainCapture(errors.report, app);
-installE2eFaults(errors.report);
+installE2eFaults(errors.report, () => createMainWindow(devServer));
 errors.logger.info('main', 'app-start', { version: app.getVersion(), packaged: app.isPackaged });
 
 // Before `ready`: sandbox every renderer and declare the app:// scheme.

@@ -158,7 +158,12 @@ export function GitView({
     let current = true;
     void window.api.git.status({ workspaceId }).then(
       (result) => {
-        if (current) setStatus(result);
+        if (current) {
+          // A checkpoint can briefly block status reads. Keep the current files in view.
+          setStatus((previous) =>
+            running && !result.ok && result.error === 'busy' && previous?.ok ? previous : result,
+          );
+        }
       },
       () => {
         if (current) setStatus({ ok: false, error: 'failed' });

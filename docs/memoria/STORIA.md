@@ -1,5 +1,12 @@
 # Storia del progetto
 
+## 2026-12-01 — Audit delle dipendenze della PR #108
+
+- **Fatto.** Allineato `fix/5j5-ui-debt` a `main` dopo la #109, mantenendo i metodi IPC e i controlli dell’ispettore di entrambe le PR.
+- **Decisioni.** Override pnpm per le due dipendenze di compilazione fuori dall’intervallo affetto da `GHSA-25mm-r35j-6hgm`. `app-builder-lib` usa `tar` 8.0.4. `node-gyp` usa 7.5.21 perché scarica gli header con l’API di estrazione in streaming della v7. Rimossa l’eccezione temporanea introdotta dalla #109.
+- **Verifiche.** Installazione con lockfile congelato e cache degli header vuota riuscita con Node 24.22.3. `pnpm verify` con 903 test passati e 7 saltati. `pnpm audit --audit-level high` passa con quattro avvisi moderati.
+- **Problemi.** Il vecchio audit Windows falliva su `tar` 7.5.23. Il lockfile includeva lo stesso pacchetto sotto `app-builder-lib` e `node-gyp`. Il primo tentativo con `tar` 8 per entrambi ha fallito sul runner durante il download degli header Node a cache vuota.
+
 ## 2026-12-01 — 5i.1: diff per sessione e test nel worktree (Opus 5.5 · high)
 
 - **Fatto.** Branch `feat/5i1a-diff-tests` da `origin/main` `8151b83`, commit `bbe7568` (main, contratto, schema) e `c721152` (UI, E2E, documentazione), ADR 0025. Schema v4 con `test.started`, `test.finished`, `file.diffAvailable` e migrazione 3 → 4. Base Git a ogni turno, tracker condiviso dei file scritti, `git:session-diff`; namespace `tests` con conferma nativa e run nel worktree della sessione. Menu del nodo file → ispettore con `Show diff` e `Run tests`; esito sulla corsia.
@@ -7,6 +14,34 @@
 - **Problemi.** Sui nodi con conteggi di diff (Codex) il clic apre il pannello Git: serviva il menu del nodo. Nell'E2E lo stato "started" spariva perché la rilettura delle suite lo azzerava (corretto). npm su Windows passa gli argomenti a `cmd.exe`: il file di una run è limitato a percorsi semplici ed esistenti.
 - **Revisione di Codex (PR #109).** 9 rilievi, tutti corretti. Il più grave: npm rileggeva `package.json` dopo il controllo e aggiungeva gli script `pre`/`post`, quindi il comando approvato poteva non essere quello eseguito. Ora il comando confrontato con la conferma parte da solo con il `cmd.exe` di sistema, come lo esegue npm, e la conferma lega anche il percorso reale del runner. Corretti anche il contenimento (job terminato dopo l'uscita del principale, run ferma senza Job Object), l'ambiente (minimo, credenziali mascherate), i manifest (senza link), il worktree controllato prima dei test, il conflitto del diff (non più perso da un buffer), la UI e lo store. Prima, la CI su Windows falliva perché la cartella temporanea è un percorso breve 8.3: i test ora la risolvono con `realpath`.
 - **Verifiche.** `pnpm verify` verde (892 passati, 7 saltati); E2E `diff-tests` verde; `live-sessions`, `claude`, `codex`, `security`, `map` verdi tranne i visivi della mappa (sempre rossi in locale); ispettore controllato nei due temi. Non fatti: suite E2E completa, CLI reali, `e2e:packaged`, revisione Codex.
+
+## 2026-12-01 — Seguito della revisione della PR #108
+
+- **Fatto.** Registrata la revisione Claude di `d9337b4`, compreso il canale IPC di sola lettura. Il blocco Git vale sia dalla radice sia dalla sottocartella dello stesso worktree e si aggiorna durante i turni avviati da un’altra finestra.
+- **Decisioni.** La UI rilegge il blocco ogni secondo nelle superfici che lo mostrano. Fit riserva almeno metà altezza, con la minimappa accanto alla legenda sui canvas bassi e abbastanza larghi. A 260 px, nella finestra di prova a 960×600, lo spazio per il grafo passa da 131 a 183 px nei temi chiaro e scuro.
+- **Verifiche.** `pnpm verify` con 866 passati e 7 saltati. E2E mirati con 35 passati e una prova opzionale con le CLI reali saltata. Il benchmark della mappa usa il 33,9% del thread principale. Impeccable senza rilievi.
+- **Problemi.** L’audit di `tar` (`GHSA-25mm-r35j-6hgm`) fallisce sulla [CI della PR](https://github.com/boomer934/control-center/actions/runs/46754676692) e su [main](https://github.com/boomer934/control-center/actions/runs/46751518635). Il confronto Git conferma che i manifest e il lockfile coincidono.
+
+## 2026-12-01 — 5j.5 riallineata dopo 6.0 e 5j.2
+
+- **Fatto.** Ribasati i due commit di `fix/5j5-ui-debt` su `8151b83` e risolti i conflitti nella memoria, mantenendo le voci su 6.0 e 5j.2. Gli otto debiti UI e i quattro rilievi della 5g.2 conservano la [copertura documentata](FASE_5j.md#5j5--debito-ui-codex-in-parallelo-alla-5j1).
+- **Decisioni.** Aggiornate le 14 baseline della mappa nei due temi con le immagini della [CI Windows](https://github.com/boomer934/control-center/actions/runs/46752386360) della [PR #108](https://github.com/boomer934/control-center/pull/108).
+- **Verifiche.** `pnpm verify`: 866 passati, 7 saltati e zero errori di lint. Benchmark della mappa al 36,3% del thread principale. Impeccable senza rilievi nel codice esaminato. Controllate le immagini locali dello stato di errore nei due temi.
+- **Problemi.** Il primo giro di CI Windows ha passato 121 E2E e ne ha saltati 2. Sono falliti i soli confronti della mappa contro le baseline precedenti. Resta la revisione Claude `/code-review medium`.
+
+## 2026-12-01 — Verifica della 5j.5 dopo il riallineamento a main
+
+- **Fatto.** Riallineato `fix/5j5-ui-debt` a `85cb458`. Otto debiti UI e quattro rilievi 5g.2 hanno un test ciascuno, elencati in [FASE_5j.md](FASE_5j.md#5j5--debito-ui-codex-in-parallelo-alla-5j1).
+- **Decisioni.** Il controllo visivo nei temi chiaro e scuro ha mostrato una nota che spingeva il glifo d’errore fuori dal nodo. La nota ora si restringe e il test controlla che il glifo resti entro il bordo.
+- **Verifiche.** `pnpm verify`: 762 passati e 7 saltati. E2E funzionali sul branch riallineato: 92 passati e 2 prove opzionali con CLI reali saltate. Benchmark della mappa al 45,5% del thread principale (limite 50%). Dopo la rifinitura del nodo è passato anche il test E2E esteso. Rilevatore Impeccable senza rilievi.
+- **Problemi.** Nei due temi le immagini locali della mappa differiscono dalle baseline esistenti. Restano da acquisire quelle della CI Windows e da fare la revisione Claude prima del merge.
+
+## 2026-12-01 — Debito UI 5j.5 e rilievi della 5g.2
+
+- **Fatto.** Corretti i dodici punti su `fix/5j5-ui-debt`, con test per ciascuno in [FASE_5j.md](FASE_5j.md#5j5--debito-ui-codex-in-parallelo-alla-5j1). Agents segue i confini reali del turno, tronca i comandi e annuncia attese ed errori. La minimappa è sopra la legenda e la mappa si reinquadra se cambia altezza. Open workspace compare una volta.
+- **Decisioni.** Il replay tratta le sessioni chiuse come archiviate. Play termina alla fine della sessione attiva e un cambio di sessione invalida la selezione in sospeso. Il pannello Git legge dal main il blocco del worktree, valido anche per i turni da una sottocartella dello stesso worktree.
+- **Verifiche.** `pnpm verify` con 702 test passati e 5 saltati. E2E Electron mirati con 89 passati e 2 prove con CLI reali saltate. Mappa al 43,7% del thread principale con 500 nodi e 20 eventi/s. Impeccable nei due temi a 960×600 e 1440×900.
+- **Problemi.** Restano la revisione Claude e l'aggiornamento delle baseline visive della mappa tramite gli artifact della CI Windows.
 
 ## 2026-12-01 — 6.0 unita: correzioni dei riesami della PR #105 (Opus 5.5 · high)
 

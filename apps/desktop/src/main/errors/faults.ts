@@ -57,9 +57,13 @@ interface Faults {
   rejection(): void;
   uncaughtWithSecret(secret: string): void;
   crashChild(command: string, file: string): void;
+  openWindow(): void;
 }
 
-export function installE2eFaults(report: (input: ErrorInput) => unknown): void {
+export function installE2eFaults(
+  report: (input: ErrorInput) => unknown,
+  openWindow: () => void,
+): void {
   const faults: Faults = {
     uncaught() {
       setImmediate(() => {
@@ -77,6 +81,7 @@ export function installE2eFaults(report: (input: ErrorInput) => unknown): void {
     crashChild(command, file) {
       superviseChild({ name: 'e2e-crash', command, args: ['--no-warnings', file], report });
     },
+    openWindow,
   };
   (globalThis as Record<string, unknown>).__ccFaults = faults;
 }

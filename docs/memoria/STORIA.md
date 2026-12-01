@@ -1,5 +1,17 @@
 # Storia del progetto
 
+## 2026-12-01 — 6.0: contratto infra e Docker Engine API (Opus 5.5 · high)
+
+- **Fatto.** Branch `feat/6-infra-contract` da `main` `85cb458` (5j.1 unita con la PR #104), commit `0cc9373`, ADR 0024:
+  - contratto `infra`: lista container, `start`/`stop`/`restart`, sottoscrizioni ai log per finestra, impostazione `allowContainerActions`, eventi `changed` e `docker-logs`; `snapshot` della 5d invariato;
+  - main: client `http.request` sulla pipe `docker_engine` con endpoint fissi e zod, decoder dei log multiplexati e TTY, servizio con azioni dietro impostazione e dialogo nativo (Cancel predefinito), limiti su sottoscrizioni e righe;
+  - Settings › Infra con il pulsante "Allow container actions", spento di default;
+  - Engine simulato su named pipe per Vitest ed E2E (`CC_E2E_DOCKER_PIPE`, solo build e2e).
+- **Decisioni.** Container nominati solo dall'id completo di 64 hex; `DOCKER_HOST` e context ignorati; lista validata voce per voce; log non redatti (come il terminale) e mai in app-log; impostazione riletta dopo il dialogo; un'azione alla volta.
+- **Problemi.** Un U+2028 letterale in una regex rompeva il parse di TypeScript: ora è un escape. Il server simulato non mandava le intestazioni dei log finché non scriveva (`flushHeaders`).
+- **Verifiche.** `pnpm verify` verde (793 test, 7 saltati, 0 errori di lint), compreso il rifiuto dei mittenti non fidati su tutti i canali Docker. E2E `infra` (4), `security` (18), `updates` ed `errors` verdi. Settings controllata a 960×600 nei due temi. Docker Desktop non installato su questa macchina: provato solo il caso `unavailable` reale. Suite E2E completa ed E2E del pacchetto non eseguiti.
+- **Prossimo.** Push e PR, revisione incrociata di Codex, merge; poi 6.1–6.3 (Codex) su `main`.
+
 ## 2026-12-01 — 5j.1: livelli di accesso (Opus 5.5 · high)
 
 - **Fatto.** Branch `feat/5j1-access-levels`, non ancora committato. Manual, Accept edits e Full access per Claude e Codex dal turno successivo (ADR 0023):

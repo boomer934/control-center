@@ -28,6 +28,20 @@ export function e2eConfirmFullAccess(): boolean | undefined {
   return answer === 'accept' ? true : answer === 'cancel' ? false : undefined;
 }
 
+/** The same switch answers the native dialog before a container action (phase 6.0). */
+export function e2eConfirmContainerAction(): boolean | undefined {
+  return e2eConfirmFullAccess();
+}
+
+/**
+ * A simulated Docker Engine for the E2E tests: a named pipe whose name starts with `cc-e2e-`.
+ * Anything else keeps the real `docker_engine` pipe.
+ */
+export function e2eDockerPipe(): string | undefined {
+  const name = process.env.CC_E2E_DOCKER_PIPE;
+  return name && /^cc-e2e-[a-z0-9-]{1,64}$/.test(name) ? `\\\\.\\pipe\\${name}` : undefined;
+}
+
 export function e2eOllamaPort(): number | undefined {
   const port = Number(process.env.CC_E2E_OLLAMA_PORT);
   return Number.isInteger(port) && port > 0 && port <= 65_535 ? port : undefined;

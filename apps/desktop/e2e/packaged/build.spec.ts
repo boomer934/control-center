@@ -60,6 +60,9 @@ test('the production code has no E2E fault injectors', () => {
     expect(text, p).not.toContain('E2E_MARK');
     // the E2E answer to the Full access dialog never reaches a packaged build (phase 5j.1)
     expect(text, p).not.toContain('CC_E2E_CONFIRM');
+    // nor does the simulated Docker pipe, or the test Engine (phase 6.0)
+    expect(text, p).not.toContain('CC_E2E_DOCKER_PIPE');
+    expect(text, p).not.toContain('cc-e2e-docker');
   }
 });
 

@@ -3,7 +3,13 @@
 // events to the trusted windows only (ADR 0007).
 import { existsSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { e2eConfirmFullAccess, e2eMachineSnapshot, e2eOllamaPort } from '#e2e-faults';
+import {
+  e2eConfirmContainerAction,
+  e2eConfirmFullAccess,
+  e2eDockerPipe,
+  e2eMachineSnapshot,
+  e2eOllamaPort,
+} from '#e2e-faults';
 import { dirname, join, win32 } from 'node:path';
 import {
   app,
@@ -13,6 +19,7 @@ import {
   ipcMain,
   webContents,
   type IpcMainInvokeEvent,
+  type MessageBoxOptions,
   type WebContentsDidStartNavigationEventParams,
 } from 'electron';
 import { autoUpdater } from 'electron-updater';
@@ -37,7 +44,15 @@ import type { ErrorsService } from './errors/service';
 import { openExternalSafely } from './hardening';
 import { fail as failGit } from './git/repository';
 import { createGitService } from './git/service';
+import { createDockerEngine } from './infra/docker';
+import { createDockerService, type ContainerActionRequest } from './infra/docker-service';
 import { createErrorExplainer } from './infra/explain-error';
+import {
+  CONFIRM_BUTTON,
+  containerActionDialog,
+  enableContainerActionsDialog,
+} from './infra/dialogs';
+import { createInfraSettings, saveInfraSettings } from './infra/settings';
 import { createMachineSnapshotReader } from './infra/snapshot';
 import { coalesce, makeFailureRouter } from './ipc-events';
 import { createProjectService } from './project/service';
@@ -198,6 +213,49 @@ async function confirmFullAccess(owner: number, request: FullAccessRequest): Pro
   return response === 1;
 }
 
+/**
+ * The native dialog before every container action (phase 6.0, ADR 0024). It belongs to the main
+ * process, so a renderer cannot answer it; its buttons and defaults are in infra/dialogs.ts. The
+ * E2E build answers it from an environment switch (see errors/faults.ts); other builds have none.
+ */
+async function confirmContainerAction(
+  owner: number,
+  request: ContainerActionRequest,
+  signal: AbortSignal,
+): Promise<boolean> {
+  const scripted = e2eConfirmContainerAction();
+  if (scripted !== undefined) return scripted && !signal.aborted;
+  // the page that asked is gone (closed, reloaded, navigated): the dialog closes as a Cancel
+  return showConfirmation(owner, containerActionDialog(request), signal);
+}
+
+/**
+ * The native dialog before Settings › Infra turns container actions on (phase 6.0, ADR 0024): the
+ * renderer alone cannot turn them on.
+ */
+async function confirmEnableContainerActions(owner: number, signal: AbortSignal): Promise<boolean> {
+  const scripted = e2eConfirmContainerAction();
+  if (scripted !== undefined) return scripted && !signal.aborted;
+  return showConfirmation(owner, enableContainerActionsDialog(), signal);
+}
+
+async function showConfirmation(
+  owner: number,
+  options: Omit<MessageBoxOptions, 'signal'>,
+  signal: AbortSignal,
+): Promise<boolean> {
+  const win = trustedWindowOf(owner);
+  if (!win || signal.aborted) return false;
+  const { response } = await dialog.showMessageBox(win, { ...options, signal });
+  return response === CONFIRM_BUTTON && !signal.aborted;
+}
+
+function trustedWindowOf(owner: number): BrowserWindow | null {
+  const contents = webContents.fromId(owner);
+  const win = contents && !contents.isDestroyed() ? BrowserWindow.fromWebContents(contents) : null;
+  return win && !win.isDestroyed() && trustedWindowIds.has(win.id) ? win : null;
+}
+
 /** At most one `capabilities:changed` every this many ms: a read and its save are one reload. */
 const CAPABILITIES_CHANGED_DELAY_MS = 100;
 /** At most one `errors:changed` every this many ms: an error storm is one reload, not hundreds. */
@@ -224,6 +282,13 @@ export function registerIpc(
   const terminals = createTerminalService();
   const gitService = createGitService();
   const machineSnapshot = createMachineSnapshotReader();
+  const infraSettings = createInfraSettings(app.getPath('userData'));
+  const docker = createDockerService({
+    engine: createDockerEngine(e2eDockerPipe()),
+    settings: infraSettings,
+    confirm: confirmContainerAction,
+    changed: (revision) => emit(contract.infra.changed, { revision }),
+  });
   const explainError = createErrorExplainer(e2eOllamaPort());
   const projects = createProjectService({
     workerPath: unpacked(join(__dirname, 'project-worker.js')),
@@ -351,6 +416,7 @@ export function registerIpc(
         terminals.closeOwner(id);
         gitService.clearOwner(id);
         projects.closeOwner(id);
+        docker.closeOwner(id);
         void claudeSessions.closeOwner(id).catch(() => {
           errors.logger.error('main', 'claude-window-close-failed');
         });
@@ -414,11 +480,55 @@ export function registerIpc(
     },
   };
 
+  let enablingActions = false;
   let activeExplanation:
     | { senderId: number; requestId: string; controller: AbortController; signal: AbortSignal }
     | undefined;
   const infra: Handlers['infra'] = {
     snapshot: () => e2eMachineSnapshot() ?? machineSnapshot(),
+    dockerContainers: (_request, { senderId }) =>
+      senderId !== undefined && windowOwner(senderId)
+        ? docker.containers(senderId)
+        : Promise.resolve({ status: 'unavailable' as const }),
+    dockerAction: (request, { senderId }) => {
+      const owner = senderId === undefined ? undefined : windowOwner(senderId);
+      return senderId !== undefined && owner
+        ? docker.action(senderId, request, owner.controller.signal)
+        : Promise.resolve('unavailable' as const);
+    },
+    dockerLogsSubscribe: async ({ id }, { senderId }) => {
+      if (senderId === undefined) return 'unavailable';
+      const owner = windowOwner(senderId);
+      if (!owner) return 'unavailable';
+      const result = await docker.subscribeLogs(senderId, id, (update) =>
+        owner.emit(contract.infra.dockerLogs, update),
+      );
+      // the window closed or navigated while the stream was opening
+      if (typeof result !== 'string' && owners.get(senderId) !== owner) {
+        docker.unsubscribeLogs(senderId, result.subscription);
+        return 'unavailable';
+      }
+      return result;
+    },
+    dockerLogsUnsubscribe: ({ subscription }, { senderId }) =>
+      senderId !== undefined && docker.unsubscribeLogs(senderId, subscription),
+    getSettings: () => infraSettings.get(),
+    setSettings: async (settings, { senderId }) => {
+      if (senderId === undefined) return false;
+      const owner = windowOwner(senderId);
+      if (!owner) return false;
+      const confirmEnable = () => confirmEnableContainerActions(senderId, owner.controller.signal);
+      if (!settings.allowContainerActions)
+        return saveInfraSettings(infraSettings, settings, confirmEnable);
+      // one consent dialog at a time; a second request to turn them on meanwhile is refused
+      if (enablingActions) return false;
+      enablingActions = true;
+      try {
+        return await saveInfraSettings(infraSettings, settings, confirmEnable);
+      } finally {
+        enablingActions = false;
+      }
+    },
     explainProjectError: async ({ requestId, workspaceId, error }, { senderId }) => {
       if (senderId === undefined) return 'unavailable';
       const owner = windowOwner(senderId);
@@ -664,6 +774,7 @@ export function registerIpc(
     claudeSessions.terminateAll();
     codexSessions.terminateAll();
     projects.dispose();
+    docker.dispose();
     for (const owner of owners.values()) owner.close();
     stopErrors();
     errorsChanged.cancel();

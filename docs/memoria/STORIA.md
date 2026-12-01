@@ -1,5 +1,10 @@
 # Storia del progetto
 
+## 2026-12-01 — Piano: MCP dinamici nella Fase 8
+
+- **Fatto.** Su richiesta dell'utente, la Fase 8 comprende la selezione automatica dei server MCP per turno (obiettivo: meno contesto e meno superficie d'attacco). Aggiornati `PIANO.md` (voce di fase e goal), `CORSIE.md` (riga Claude, ADR prima del codice) e `PROSSIMI_PASSI.md`. Codice non toccato.
+- **Decisioni (proposte, da confermare nell'ADR).** Modalità `manual`/`suggest`/`auto` con `suggest` di default; selettore locale e deterministico; effetto dal turno successivo.
+
 ## 2026-11-30 — Fine sessione: Job Object chiuso
 
 - **Fatto.** Su `main`: PR #98 (Job Object, `5dfec3f`), #99 (memoria) e #100 (correzioni delle revisioni a posteriori, `d415b41`). Il dettaglio delle revisioni è nelle voci sotto. Prompt di ripresa della 5g.2 preparato per Codex.

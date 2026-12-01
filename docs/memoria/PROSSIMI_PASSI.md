@@ -38,6 +38,8 @@ Prima di chiudere la 5g, eseguire i [criteri di accettazione](PIANO.md#criteri-d
    - ✅ **[Claude] (F4.1, ADR)** Job Object unito (PR #98 e #100, ADR 0022).
 4. **[Codex o Claude] (F4.3, test)** E2E `claude.spec.ts` › "streams the chat, answers permissions…" già risultato instabile in locale. Passato nella suite della 5c. Il 2026-11-26 la causa locale era la CLI reale avviata al posto del finto `claude` (`cleanEnv`, ora corretto): 6/6 in locale. Il 2026-11-30 "shows and reloads a checkpoint warning while Claude completes the turn" è fallito una volta in locale (`toContainText`), poi verde in 5 esecuzioni: da osservare.
 
+5. **[Claude] (F8, MCP dinamici)** Selezione automatica dei server MCP per turno (catalogo con costo in token, selettore locale, modalità `manual`/`suggest`/`auto`). Dettagli in `PIANO.md`, Fase 8. Si parte con un'ADR; dipende dal registry e dal toggle della Fase 8 e dal `mcp-bridge` della Fase 7.
+
 ## Quando capita
 
 - **(F3, test)** `e2e/app/dev.spec.ts` › "navigation to another loopback port is still blocked in dev" fallisce in locale il 2026-11-27: l'URL atteso è senza `#/live`. La navigazione resta bloccata; il test va aggiornato alla vista iniziale.

@@ -209,6 +209,14 @@ Eseguire il collaudo con fixture che alternano gli eventi dei due provider e con
 - **Registry:** legge `.mcp.json` e la configurazione utente.
 - **Toggle per sessione:** genera la config della sessione e riavvia con `--mcp-config` + `--strict-mcp-config`. I file dell'utente non si modificano senza conferma e backup; i segreti sono sempre mascherati.
 - **Skill library:** `.claude/skills`, `~/.claude/skills`, `.claude/commands`, con palette ed editor CodeMirror (validazione del frontmatter, diff prima di salvare).
+- **MCP dinamici (selezione automatica, aggiunta 2026-12-01):**
+  - Obiettivo: caricare in ogni turno solo i server MCP utili al compito, per ridurre il contesto occupato dai tool e la superficie d'attacco.
+  - Il main costruisce un catalogo dei server del registry (nome, tool, descrizione, costo stimato in token) e, prima di ogni turno, propone un sottoinsieme in base al messaggio, ai file toccati e alle scelte precedenti.
+  - Il sottoinsieme diventa la `--mcp-config` del turno (con `--strict-mcp-config`): vale dal turno successivo, perché ogni messaggio è già una run `--resume`. Codex: equivalente da verificare sull'app-server.
+  - Modalità per sessione: `manual` (solo toggle), `suggest` (default: l'app propone, l'utente conferma) e `auto` (applica da sola, con riga in timeline «MCP: +x −y» e annullabile).
+  - Il selettore è deterministico e locale (regole e punteggio su nome, descrizione, uso passato); un modello Ollama può affinarlo solo come opzione (Fase 7). Nessuna chiamata esterna e nessun segreto nel catalogo.
+  - I server marcati «sempre attivo» o «mai automatico» dall'utente non cambiano. Ogni cambio è un evento (`session.configChanged` esteso o evento dedicato, con migrazione di schema).
+  - Serve un'ADR prima del codice: forma del catalogo, euristica, modalità e confini di sicurezza.
 
 ### Fase 9 — Telemetria locale
 
@@ -411,7 +419,7 @@ Per corsia, modello, effort e revisione di ogni fase o sotto-fase, consulta [COR
 
 - **Fase 8**
 
-  > Il registry MCP legge le config di progetto e utente con segreti mascherati; il toggle per sessione cambia i tool disponibili (E2E con server MCP finto); la skill library e l'editor salvano solo dopo diff di conferma e backup; memoria aggiornata.
+  > Il registry MCP legge le config di progetto e utente con segreti mascherati; il toggle per sessione cambia i tool disponibili (E2E con server MCP finto); la selezione automatica propone o applica per turno il sottoinsieme di server (modalità `manual`/`suggest`/`auto`, E2E con più server finti, cambio visibile in timeline e annullabile); la skill library e l'editor salvano solo dopo diff di conferma e backup; memoria aggiornata.
 
 - **Fase 9**
 

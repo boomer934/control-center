@@ -54,6 +54,7 @@ _Creato il 2026-11-17. Modelli aggiornati il 2026-11-18. Questa tabella assegna 
 | 7 `mcp-bridge`, allowlist e skill `delegate-local`   | Claude | Opus 5.5        | high   | `/code-review` high e `gpt-6.2-astra` high                       |
 | 8 Registry MCP, skill library ed editor              | Codex  | `gpt-6.2-sol`   | high   | Claude `/code-review` high sui file utente e impeccable sulla UI |
 | 8 Toggle per sessione e generazione config           | Claude | Opus 5.5        | high   | `/code-review` high                                              |
+| 8 MCP dinamici: catalogo, selettore e modalità       | Claude | Opus 5.5        | high   | ADR prima; `/code-review` high e `gpt-6.2-astra` high            |
 | 9 Telemetria locale e risparmio Ollama               | Codex  | `gpt-6.2-sol`   | medium | `/code-review` medium                                            |
 | 10 Packaging NSIS e auto-update                      | Codex  | `gpt-6.2-sol`   | medium | Claude `/code-review` high                                       |
 | 10 Audit e verifica termini Anthropic                | Claude | Opus 5.5        | high   | `/code-review ultra` prima di pubblicare e `gpt-6.2-astra` high  |

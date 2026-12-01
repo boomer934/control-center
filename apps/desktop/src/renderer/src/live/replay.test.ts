@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { HOLD_MS, MapActivity } from './activity';
 import { fixture } from './labFixtures';
-import { buildTimeline, ReplayActivity } from './replay';
+import { buildSessionTimeline, buildTimeline, ReplayActivity } from './replay';
 
 describe('replay projection', () => {
   it.each(['sessione-01', 'sessione-02', 'sessione-03', 'sessione-07'])(
@@ -35,6 +35,53 @@ describe('replay projection', () => {
 });
 
 describe('timeline lanes', () => {
+  it('keeps identical agent, path and tool ids in their original sessions', () => {
+    const events = fixture('sessione-01');
+    const timeline = buildSessionTimeline(
+      (['claude', 'codex'] as const).map((provider) => ({
+        identity: {
+          id: provider,
+          workspaceId: provider,
+          provider,
+          worktree: { kind: 'worktree', name: `${provider}-tree`, branch: provider },
+        },
+        records: [{ kind: 'events', events: events.map((event) => ({ ...event, provider })) }],
+        status: 'Ready',
+      })),
+    )!;
+    expect(timeline.lanes.map((lane) => lane.id)).toEqual(['claude:main', 'codex:main']);
+    for (const lane of timeline.lanes) {
+      expect(lane.session?.worktree?.branch).toBe(lane.session?.provider);
+      const read = lane.marks.find((mark) => mark.label === 'Read · src/cart.js');
+      expect(read?.event?.provider).toBe(lane.session?.provider);
+      expect(read?.end).toBeGreaterThanOrEqual(read!.at);
+    }
+  });
+
+  it('scales the shared timeline to open sessions, not to an old replay', () => {
+    const events = fixture('sessione-01');
+    const days = 3 * 24 * 60 * 60 * 1000;
+    const shifted = events.map((event) => ({
+      ...event,
+      timestamp: new Date(Date.parse(event.timestamp) - days).toISOString(),
+    }));
+    const stream = (id: string, list: typeof events, live: boolean) => ({
+      identity: { id, workspaceId: id, provider: 'claude' as const },
+      records: [{ kind: 'events' as const, events: list }],
+      status: 'Ready',
+      live,
+    });
+    const own = buildTimeline([{ kind: 'events', events }])!;
+    const old = stream('old', shifted, false);
+    const timeline = buildSessionTimeline([old, stream('live', events, true)], 'live')!;
+    expect([timeline.start, timeline.end]).toEqual([own.start, own.end]);
+    expect(timeline.lanes.find((lane) => lane.id === 'old:main')?.marks).toEqual([]);
+    // Once the replay is the active session, it sets the scale too.
+    expect(buildSessionTimeline([old, stream('live', events, true)], 'old')!.start).toBe(
+      Date.parse(shifted[0]!.timestamp),
+    );
+  });
+
   it('keeps a single mark per read, with the actual call interval', () => {
     const events = fixture('sessione-01');
     const timeline = buildTimeline([{ kind: 'events', events }])!;

@@ -1,5 +1,19 @@
 # Storia del progetto
 
+## 2026-12-01 — Disegno della timeline condivisa (5g.2, subentro Claude)
+
+- **Fatto.** Subentro per crediti Codex esauriti (regola 7). `packLane` lascia il posto a `live/timelineLayout.ts`: first fit lineare a strati (prima il segno selezionato, poi checkpoint, errori e permessi, poi il resto). Una corsia con più di 60 segni tiene 2 righe e raccoglie gli altri in un gruppo per colonna (al massimo 53 pulsanti). Il gruppo porta il replay al suo primo segno. Corsie memoizzate, callback stabili, `inRange` conserva l'array. Commit `2bf24c8`.
+- **Decisioni.** Fino a 60 segni nessun gruppo, anche oltre 3 righe: le fixture e le sessioni brevi restano identiche a prima, e il tetto di pulsanti vale comunque. Conteggio visibile di al massimo 3 cifre («249», «2k») con il «+» solo dove c'è spazio; il nome accessibile comincia con il conteggio. Il limite di 4 aggiornamenti/s resta per i nuovi eventi: senza, il benchmark era al 31%, ma la ricostruzione cresce con la sessione. Cambi di sessione e di stato invece si applicano subito.
+- **Problemi.** Con il limite introdotto in `ac62961`, dopo il caricamento dalla cronologia la corsia mostrava ancora per 250 ms la sessione precedente: un clic portava al cambio di sessione invece che al segno (E2E Claude «turn configuration» rosso anche con il vecchio `packLane`). Corretto. I due test visivi della mappa falliscono in locale come sulla head `cc913e3`, annotati in `PROBLEMI_NOTI.md`.
+- **Verifiche.** `pnpm verify` 700 passati, 5 saltati. E2E `map`, `live-sessions`, `claude`, `codex`: 25 passati (rossi solo i 2 visivi della mappa); benchmark 28,9% del thread principale (era 60,4%). Critica Impeccable con due valutazioni isolate nei due temi a 960×600 e 1440×900: corretti conteggio tagliato, focus, hover e nome accessibile dei gruppi; rilevatore pulito sulla timeline.
+
+## 2026-11-30 — Sessioni simultanee, Vista Live e replay (5g.2)
+
+- **Fatto.** Chat, approvazioni e Stop restano associati alla sessione mentre si cambia worktree. La timeline usa provider, worktree e branch del contratto 5g.1 e della cronologia. Selezionare un evento apre la mappa e l’ispettore del suo worktree. Ripresa dalla cronologia dopo il riavvio.
+- **Decisioni.** Timeline condivisa e mappa del worktree selezionato. I test usano lo stesso percorso relativo `src/index.ts` in due worktree Git. Le fixture conservano i casi Job Object e il finto Codex emette un’interruzione se l’app annulla una patch in attesa.
+- **Verifiche.** `pnpm verify` 691 passati, 5 saltati. 44 E2E mirati passati, inclusa la prova con le CLI reali su Windows. Impeccable sui due temi a 960×600 e 1440×900, controlli con movimento ridotto e zoom 125%. Benchmark a 500 nodi con 20 eventi/s su due flussi: 36,3% del thread principale e 152,9 fps sul desktop locale.
+- **Da chiudere.** Revisione incrociata Claude e CI della PR prima del merge.
+
 ## 2026-11-30 — Fine sessione: Job Object chiuso
 
 - **Fatto.** Su `main`: PR #98 (Job Object, `5dfec3f`), #99 (memoria) e #100 (correzioni delle revisioni a posteriori, `d415b41`). Il dettaglio delle revisioni è nelle voci sotto. Prompt di ripresa della 5g.2 preparato per Codex.
@@ -32,6 +46,17 @@
 - **Fatto.** La [PR #96](https://github.com/boomer934/control-center/pull/96) è unita su `main` (`a12525f`) con la CI verde. Branch locale `feat/5g1-session-isolation` cancellato; la memoria della corsia Claude la riporta come unita.
 - **Decisioni.** Mentre Codex fa la 5g.2 (`feat/5g2-live-sessions`), la corsia Claude prende il Job Object per le run delle CLI (F4.1): con due sessioni simultanee un processo orfano rimasto dopo `taskkill /T` tiene file e worktree occupati. Poi revisione della 5g.2 e prova dei criteri della 5g.
 
+## 2026-11-30 — 5g.1 unita dopo la seconda revisione
+
+- **Fatto.** Ricontrollato `76d0c97`. Il pannello Git e i turni si escludono per worktree anche per le sessioni aperte in sottocartelle. Il main verifica la chiave prima di ogni turno. Chiusi i due rilievi. `pnpm verify` con 659 test passati e 5 saltati. Tutti i check della PR, inclusi gli E2E Electron di Windows, sono verdi. [Seconda revisione](https://github.com/boomer934/control-center/pull/96#pullrequestreview-6117704911)
+- **Decisioni.** La [PR #96](https://github.com/boomer934/control-center/pull/96) è unita su `main` con squash (`a12525f`). La 5g.2 può riprendere dal rebase e dall'integrazione del contratto `worktree`.
+
+## 2026-11-30 — Revisione della PR #96 e consegna della 5g.2
+
+- **Fatto.** Revisione incrociata della [PR #96](https://github.com/boomer934/control-center/pull/96) dopo il verde della CI sul commit `3285287`. Handoff 5g.2 nel branch [`feat/5g2-live-sessions`](https://github.com/boomer934/control-center/tree/feat/5g2-live-sessions), con fixture e test al commit `18cda36`. `pnpm verify` locale con 647 test passati e 5 saltati.
+- **Decisioni.** Collegare chat, Vista Live e replay al contratto `worktree` dopo il merge della 5g.1 su `main`.
+- **Problemi.** La review richiede di correggere l'esclusione tra scritture Git e turni da sottocartelle e di verificare la chiave del worktree prima di ogni turno.
+
 ## 2026-11-30 — Isolamento delle sessioni simultanee nel main (5g.1)
 
 - **Fatto.** Su `feat/5g1-session-isolation` i turni si escludono per worktree Git (chiave canonica dalla radice del worktree), tra provider, finestre e pannello Git. `send`, `respond` e il checkpoint verificano la radice della sessione invece del workspace attivo. Il contratto ha il nuovo aggiornamento e record di cronologia `worktree` (nome della cartella e branch). Nuovi `agents/worktree.ts`, `readWorktree` in `git/repository.ts`, ADR 0021, `SICUREZZA.md` aggiornato. Il renderer salva il worktree nella chat senza mostrarlo.
@@ -39,6 +64,12 @@
 - **Decisioni.** Su scelta dell'utente niente riserva esclusiva del worktree: più sessioni sullo stesso worktree, un turno alla volta. Il criterio "Radice di lavoro" di `PIANO.md` è aggiornato. Su approvazione dell'utente, i controlli passano dal workspace attivo alla radice della sessione.
 - **Problemi.** Il fix del renderer `71a0654` era già su `main` (squash della PR #95): nessuna PR a parte.
 - **Revisione Codex (PR #96).** Due rilievi corretti. [P1] Il lock del pannello Git era sulla radice del workspace e il turno non lo guardava: ora pannello e checkpoint usano la chiave del worktree, e `send` aspetta anche una scrittura del pannello (`gitService.isLocked`). [P2] Il worktree si rilegge prima di ogni turno; se la chiave è cambiata il turno è rifiutato e la sessione va riaperta. Tre test nuovi, `pnpm verify` verde (659 test).
+
+## 2026-11-30 — Prima verifica delle fixture per sessioni simultanee (5g.2)
+
+- **Fatto.** Le CLI finte chiedono approvazione prima di scrivere `src/index.ts`. Una prova con due worktree verifica approvazioni sovrapposte, risposta tardiva dopo Stop, file distinti ed eventi attribuiti alla sessione. `pnpm verify` con 647 test passati e 5 saltati. Suite Claude e Codex in Electron con 13 E2E passati e 1 prova con la CLI reale saltata.
+- **Decisioni.** Branch `feat/5g2-live-sessions` da `bba9db7`, con modifiche a fixture, test e memoria della corsia Codex.
+- **Problemi.** Il collegamento delle chat concorrenti, della Vista Live e del replay richiede il contratto 5g.1 su `main`.
 
 ## 2026-11-30 — 5f.2 unita, si apre la 5g
 

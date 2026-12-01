@@ -1,13 +1,19 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { buildTimeline, type ReplayRecord, type TimelineMark } from './replay';
+import { buildTimeline, type ReplayRecord, type Timeline, type TimelineMark } from './replay';
 
-export function useReplay(records: readonly ReplayRecord[], archived = false) {
+export function useReplay(
+  records: readonly ReplayRecord[],
+  archived = false,
+  sessionTimeline?: Timeline,
+  initialMark?: TimelineMark,
+) {
   const timeline = useMemo(() => buildTimeline(records), [records]);
-  const [position, setPosition] = useState<number>();
-  const [selected, setSelected] = useState<TimelineMark>();
+  const range = sessionTimeline ?? timeline;
+  const [position, setPosition] = useState(initialMark?.at);
+  const [selected, setSelected] = useState(initialMark);
   const [playFrom, setPlayFrom] = useState<{ at: number; clock: number }>();
-  const at = timeline && (position ?? (archived ? timeline.end : undefined));
-  const end = timeline?.end;
+  const at = range && (position ?? (archived ? (timeline?.end ?? range.end) : undefined));
+  const end = range?.end;
 
   useEffect(() => {
     if (playFrom === undefined || end === undefined) return;
@@ -33,11 +39,12 @@ export function useReplay(records: readonly ReplayRecord[], archived = false) {
   }, []);
 
   function togglePlayback() {
-    if (!timeline) return;
+    if (!range) return;
     if (playFrom !== undefined) {
       setPlayFrom(undefined);
     } else {
-      const from = at === undefined || at === timeline.end ? timeline.start : at;
+      // Play the active session's own run, not the gap before it on the shared scale.
+      const from = at === undefined || at === range.end ? (timeline ?? range).start : at;
       seek(from);
       setPlayFrom({ at: from, clock: performance.now() });
     }

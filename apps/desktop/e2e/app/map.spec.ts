@@ -242,7 +242,7 @@ test.describe('map performance', () => {
   // it is measured with the DevTools protocol, and the map may use at most half of it while 20
   // events per second arrive, so every frame keeps room for the rest of the app. The frames are
   // still counted (fps) and logged, with the share of long frames.
-  test('keeps 60 fps with 500 nodes and 20 events per second', async () => {
+  test('keeps the map responsive with 500 nodes and 20 events/s across two sessions', async () => {
     await scene('bench');
     await expect(page.getByTestId('live-map')).toHaveAttribute('data-files', '500');
     const cdp = await page.context().newCDPSession(page);
@@ -293,6 +293,17 @@ test.describe('map performance', () => {
     };
     const idle = await measure(false, 3000);
     const busy = await measure(true, 5000);
+    await page.evaluate(() => {
+      (window as unknown as { __mapBench: (on: boolean) => void }).__mapBench(true);
+    });
+    const codex = page.getByRole('button', { name: 'Codex', exact: true });
+    await codex.click();
+    await expect(codex).toHaveAttribute('aria-current', 'true');
+    await page.getByRole('slider', { name: 'Replay position' }).press('ArrowLeft');
+    await page.getByRole('button', { name: 'Back to live' }).click();
+    await page.evaluate(() => {
+      (window as unknown as { __mapBench: (on: boolean) => void }).__mapBench(false);
+    });
     await cdp.detach();
     const describe = (r: typeof busy) =>
       `${r.fps.toFixed(1)} fps, p95 ${r.p95.toFixed(1)} ms, longest ${r.longest.toFixed(1)} ms, ` +

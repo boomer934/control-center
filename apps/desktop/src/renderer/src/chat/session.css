@@ -426,6 +426,20 @@
   margin-inline: var(--sp-6);
 }
 
+.session-context {
+  flex: none;
+}
+
+.session-worktree {
+  margin: 0;
+  padding: 0 var(--sp-5) var(--sp-2);
+  overflow: hidden;
+  color: var(--fg-2);
+  font-size: var(--fs-m);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .session-config select,
 .session-provider select {
   width: 100%;
@@ -569,7 +583,8 @@
 }
 .session-permission p {
   margin: 0;
-  font-size: var(--fs-xs);
+  color: var(--fg-1);
+  font-size: var(--fs-m);
 }
 
 /* ── Composer ─────────────────────────────────────────────────────────────── */

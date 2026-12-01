@@ -130,3 +130,82 @@ export async function resolveWorkspaceFile(
     return null;
   }
 }
+
+/** What `resolveEditablePath` reads of the file system: no write, no follow of a link. */
+export interface EditableFs {
+  lstat(path: string): Promise<{
+    isSymbolicLink(): boolean;
+    isDirectory(): boolean;
+    isFile(): boolean;
+    nlink: number;
+  }>;
+  realpath(path: string): Promise<string>;
+}
+
+const editableFs: EditableFs = { lstat, realpath };
+
+/**
+ * Names an agent never writes without asking, at any depth: what Git, a hook manager, an editor or
+ * an agent runs or reads as configuration (a Git hook, a filter, an MCP server, a task), not
+ * source. An edit there could run code outside any review, so Accept edits leaves it to the user.
+ */
+const PROTECTED_NAMES = new Set([
+  '.git',
+  '.gitmodules',
+  '.gitattributes',
+  '.husky',
+  '.vscode',
+  '.codex',
+  '.agents',
+  '.claude',
+  '.mcp.json',
+]);
+
+const isMissing = (error: unknown) =>
+  ['ENOENT', 'ENOTDIR'].includes((error as NodeJS.ErrnoException).code ?? '');
+
+/**
+ * A path an agent may write without asking (phase 5j.1, ADR 0023): inside `root`, existing or
+ * not, and reached without any link. Every existing component from the root down is read with
+ * `lstat` and must not be a symbolic link or a junction; the deepest existing one must also have
+ * a canonical path equal to its lexical one (no other reparse point, 8.3 alias or case alias), and
+ * an existing file must be a regular file with a single link (a hard link could reach outside).
+ * Null when any of this fails or cannot be read: the caller then asks the user.
+ */
+export async function resolveEditablePath(
+  root: WorkspaceRoot,
+  input: string,
+  fs: EditableFs = editableFs,
+): Promise<string | null> {
+  const parsed = parsePath(input);
+  if (!parsed) return null;
+  const candidate = path.resolve(root, parsed.value);
+  const relative = relativeChild(root, candidate);
+  // `path.relative` ignores case: on a case-sensitive folder `C:\WS` is not `C:\ws`, so the
+  // checks below would read another folder than the one written. The prefix must be exact.
+  if (!relative || candidate !== path.join(root, relative)) return null;
+  const segments = relative.split('\\');
+  if (segments.some((segment) => PROTECTED_NAMES.has(segment.toLowerCase()))) return null;
+  let current: string = root;
+  let deepest: string = root;
+  try {
+    for (const [index, segment] of segments.entries()) {
+      current = path.join(current, segment);
+      let info: Awaited<ReturnType<EditableFs['lstat']>>;
+      try {
+        info = await fs.lstat(current);
+      } catch (error) {
+        if (isMissing(error)) break; // the rest is created by the edit
+        throw error;
+      }
+      if (info.isSymbolicLink()) return null;
+      const last = index === segments.length - 1;
+      if (last ? !info.isFile() || info.nlink > 1 : !info.isDirectory()) return null;
+      deepest = current;
+    }
+    const canonical = await fs.realpath(deepest);
+    return canonical.toLowerCase() === deepest.toLowerCase() ? candidate : null;
+  } catch {
+    return null;
+  }
+}

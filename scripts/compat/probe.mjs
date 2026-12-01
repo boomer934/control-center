@@ -26,7 +26,10 @@ const requiredClaudeFlags = [
   '--settings',
   '--verbose',
   '--include-partial-messages',
+  '--permission-mode',
 ];
+/** The permission modes of the access levels (phase 5j.1, ADR 0023): all must stay choices. */
+const requiredPermissionModes = ['manual', 'acceptEdits', 'bypassPermissions'];
 const unstyle = stripVTControlCharacters;
 
 export function parseVersions(args) {
@@ -49,8 +52,10 @@ export function checkClaudeHelp(help, hiddenPermissionFlag = false) {
   const flags = new Set(hiddenPermissionFlag ? ['--permission-prompt-tool'] : []);
   let effortHelp = '';
   let inEffort = false;
+  let modeHelp = '';
+  let inMode = false;
   for (const line of unstyle(help).split(/\r?\n/)) {
-    if (line.trim() === '' || !/^\s/.test(line)) inEffort = false;
+    if (line.trim() === '' || !/^\s/.test(line)) inEffort = inMode = false;
     if (line.length > 512) continue;
     // eslint-disable-next-line security/detect-unsafe-regex
     const match = /^ {2}(-[a-zA-Z]|--[a-z][\w-]*)(?:, (--[a-z][\w-]*))?(?=[ \t]|$)/.exec(line);
@@ -58,9 +63,15 @@ export function checkClaudeHelp(help, hiddenPermissionFlag = false) {
       flags.add(match[1]);
       if (match[2]) flags.add(match[2]);
       inEffort = match[1] === '--effort';
+      inMode = match[1] === '--permission-mode';
     }
     if (inEffort && effortHelp.length < 512) effortHelp += ` ${line.trim()}`;
+    if (inMode && modeHelp.length < 512) modeHelp += ` ${line.trim()}`;
   }
+  const modes = [...modeHelp.matchAll(/"([A-Za-z]{1,32})"/g)].map((m) => m[1]);
+  const missingModes = flags.has('--permission-mode')
+    ? requiredPermissionModes.filter((mode) => !modes.includes(mode))
+    : [];
   const list = /\(([^()]+)\)/
     .exec(effortHelp)?.[1]
     ?.split(',')
@@ -74,12 +85,13 @@ export function checkClaudeHelp(help, hiddenPermissionFlag = false) {
   );
   return {
     status:
-      missingFlags.length > 0
+      missingFlags.length > 0 || missingModes.length > 0
         ? 'broken'
         : removedEfforts.length > 0 || efforts.length > 8
           ? 'changed'
           : 'compatible',
     missingFlags,
+    missingModes,
     efforts,
     removedEfforts,
   };

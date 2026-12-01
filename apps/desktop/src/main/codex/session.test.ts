@@ -1,7 +1,16 @@
 // Integration tests of the Codex session: the fake `codex app-server` speaks the real JSON-RPC
 // over stdio and plays scripted turns; the session turns its notifications into AgentEvents and
 // its approval requests into permission prompts.
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { ErrorInput } from '@control-center/app-log';
@@ -49,7 +58,8 @@ async function open(
   extra: Partial<CodexSessionOptions> & { fakeEnv?: Record<string, string> } = {},
 ): Promise<Harness> {
   const { fakeEnv, ...rest } = extra;
-  const cwd = tempDir('cc-codex-ws-');
+  // canonical, as the workspace service gives it (a runner's temp folder may be an 8.3 alias)
+  const cwd = realpathSync.native(tempDir('cc-codex-ws-'));
   const log = join(tempDir('cc-codex-log-'), 'sent.jsonl');
   const events: AgentEvent[] = [];
   const reports: ErrorInput[] = [];
@@ -458,6 +468,103 @@ describe('openCodexSession', () => {
       expect(await until(() => h.session.status === 'closed')).toBe(true);
       expect(await until(() => ended(orphan))).toBe(true);
       await h.session.close();
+    });
+  });
+
+  describe('access levels (phase 5j.1)', () => {
+    const at = (access: 'manual' | 'auto-edit' | 'full'): AgentConfig => ({
+      model: null,
+      effort: null,
+      access,
+    });
+    const answers = (h: Harness) =>
+      h.sent().flatMap((m) => {
+        const result = (m as { result?: { decision?: string } }).result;
+        return result?.decision ? [result.decision] : [];
+      });
+
+    it('runs full turns without approvals or sandbox, then restates the thread policy', async () => {
+      const h = await open();
+      h.session.send('[approve] full', at('full'));
+      await h.idle();
+      expect(h.permissions.flat()).toEqual([]);
+      const prompt = h.prompt();
+      h.session.send('[approve] manual', at('manual'));
+      h.session.respond((await prompt).requestId, 'deny');
+      await h.idle();
+      const [full, manual] = turnStarts(h);
+      expect(full?.params).toMatchObject({
+        approvalPolicy: 'never',
+        approvalsReviewer: 'user',
+        sandboxPolicy: { type: 'dangerFullAccess' },
+      });
+      // the sandbox the thread reported, not a default one: the user's writable roots stay
+      expect(manual?.params).toMatchObject({
+        approvalPolicy: 'untrusted',
+        approvalsReviewer: 'user',
+        sandboxPolicy: { type: 'workspaceWrite', networkAccess: false },
+      });
+      expect(h.events.filter((e) => e.type === 'session.configChanged')).toMatchObject([
+        { access: 'full', by: 'user' },
+        { access: 'manual', previousAccess: 'full', by: 'user' },
+      ]);
+    });
+
+    it('applies a patch inside the root by itself under Accept edits', async () => {
+      const h = await open();
+      mkdirSync(join(h.cwd, 'src'));
+      writeFileSync(join(h.cwd, 'src', 'old.ts'), 'old');
+      h.session.send('[patch-path:src/old.ts][patch-move:src/new/moved.ts] edit', at('auto-edit'));
+      await h.idle();
+      expect(h.permissions.flat()).toEqual([]);
+      expect(answers(h)).toEqual(['accept']);
+      expect(readFileSync(join(h.cwd, 'src', 'old.ts'), 'utf8')).toContain('Codex');
+      expect(h.events.find((e) => e.type === 'permission.resolved')).toMatchObject({
+        decision: 'allowed',
+        by: 'policy',
+        detail: 'Accept edits',
+      });
+    });
+
+    it.each([
+      ['a path outside the root', () => '[patch-path:../outside-5j1.ts]'],
+      ['a move outside the root', () => '[patch-path:src/a.ts][patch-move:../moved-5j1.ts]'],
+      ['an absolute path elsewhere', (other: string) => `[patch-path:${join(other, 'x.ts')}]`],
+      ['a path through a junction', () => '[patch-path:linked/x.ts]'],
+      ['a Git hook', () => '[patch-path:.git/hooks/pre-commit]'],
+      ['a change kind it does not know', () => '[patch-path:src/a.ts][patch-kind:replace]'],
+      ['a change without a kind', () => '[patch-path:src/a.ts][patch-kind:none]'],
+      [
+        'a move of an added file',
+        () => '[patch-path:src/a.ts][patch-kind:add][patch-move:src/b.ts]',
+      ],
+      ['a command', () => '[approve]'],
+    ])('asks the user for %s under Accept edits', async (_name, marker) => {
+      const h = await open();
+      const other = realpathSync.native(tempDir('cc-codex-other-'));
+      mkdirSync(join(h.cwd, 'src'));
+      symlinkSync(other, join(h.cwd, 'linked'), 'junction');
+      const prompt = h.prompt();
+      h.session.send(`${marker(other)} edit`, at('auto-edit'));
+      const request = await prompt;
+      expect(h.session.respond(request.requestId, 'deny')).toBe(true);
+      await h.idle();
+      expect(answers(h)).toEqual(['decline']);
+      expect(h.events.some((e) => e.type === 'permission.resolved' && e.by === 'policy')).toBe(
+        false,
+      );
+      expect(existsSync(join(other, 'x.ts'))).toBe(false);
+    });
+
+    it('shows where a rename goes when it asks', async () => {
+      const h = await open();
+      mkdirSync(join(h.cwd, 'src'));
+      const prompt = h.prompt();
+      h.session.send('[patch-path:src/a.ts][patch-move:../moved-5j1.ts] edit', at('auto-edit'));
+      const request = await prompt;
+      expect(request.details).toMatch(/src\/a\.ts → .*moved-5j1\.ts/);
+      expect(h.session.respond(request.requestId, 'deny')).toBe(true);
+      await h.idle();
     });
   });
 });

@@ -21,6 +21,10 @@ export interface CodexServiceDeps {
   prepareTurn?: AgentServiceDeps<Program>['prepareTurn'];
   worktree?: AgentServiceDeps<Program>['worktree'];
   verifyRoot?: AgentServiceDeps<Program>['verifyRoot'];
+  /** The access level new sessions start with (phase 5j.1). */
+  preferences?: AgentServiceDeps<Program>['preferences'];
+  /** The native dialog before `full` (phase 5j.1); absent, `full` is never applied. */
+  confirmFullAccess?: AgentServiceDeps<Program>['confirmFullAccess'];
 }
 
 export function createCodexService(deps: CodexServiceDeps) {
@@ -34,6 +38,8 @@ export function createCodexService(deps: CodexServiceDeps) {
     prepareTurn: deps.prepareTurn,
     worktree: deps.worktree,
     verifyRoot: deps.verifyRoot,
+    preferences: deps.preferences,
+    confirmFullAccess: deps.confirmFullAccess,
     program: deps.program ?? (() => resolveCodex(deps.env)),
     // The catalog comes from the session's own server (`model/list`) once it is open.
     catalog: async () => ({

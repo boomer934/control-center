@@ -23,6 +23,7 @@ function setup(
   },
   openGate?: Promise<void>,
   prepareTurn?: Parameters<typeof createClaudeService>[0]['prepareTurn'],
+  extra: Partial<Parameters<typeof createClaudeService>[0]> = {},
 ) {
   const dataDir = mkdtempSync(join(tmpdir(), 'cc-svc-'));
   dirs.push(dataDir);
@@ -65,6 +66,7 @@ function setup(
     prepareTurn,
     worktree: async (root) => ({ key: root.toLowerCase(), name: 'ws', branch: 'main' }),
     verifyRoot: async () => root.ok,
+    ...extra,
   });
   const updates: ClaudeUpdate[] = [];
   return {
@@ -78,7 +80,7 @@ function setup(
   };
 }
 
-const NONE = { model: null, effort: null };
+const NONE = { model: null, effort: null, access: 'manual' } as const;
 /** Saved after the first prompt of each opening (5g.1). */
 const WORKTREE = { kind: 'worktree', name: 'ws', branch: 'main' } as const;
 const DEFAULTS = { model: 'opus', effort: null };
@@ -224,26 +226,38 @@ describe('Claude service', () => {
     const starting = service.start(1, { id: ID, workspaceId: WS }, 'C:\\ws', publish);
     await vi.waitFor(() => expect(opened).toHaveLength(1));
     // opening: the catalog is not final yet, a choice could be overwritten
-    expect(service.configure(1, { id: ID, model: 'sonnet', effort: null })).toBe('closed');
+    expect(await service.configure(1, { id: ID, model: 'sonnet', effort: null })).toBe('closed');
     release();
     await expect(starting).resolves.toBe('started');
-    expect(service.configure(1, { id: ID, model: 'sonnet', effort: null })).toBe('applied');
+    expect(await service.configure(1, { id: ID, model: 'sonnet', effort: null })).toBe('applied');
     // a turn in progress keeps its arguments; the choice waits for the next turn
     opened[0]!.send.mockImplementation(() => 'started');
     expect(await service.send(1, ID, 'one')).toBe('started');
-    expect(service.configure(1, { id: ID, model: 'haiku', effort: 'low' })).toBe('applied');
-    expect(opened[0]?.send).toHaveBeenLastCalledWith('one', { model: 'sonnet', effort: null });
+    expect(await service.configure(1, { id: ID, model: 'haiku', effort: 'low' })).toBe('applied');
+    expect(opened[0]?.send).toHaveBeenLastCalledWith('one', {
+      model: 'sonnet',
+      effort: null,
+      access: 'manual',
+    });
     expect(await service.send(1, ID, 'two')).toBe('started');
-    expect(opened[0]?.send).toHaveBeenLastCalledWith('two', { model: 'haiku', effort: 'low' });
+    expect(opened[0]?.send).toHaveBeenLastCalledWith('two', {
+      model: 'haiku',
+      effort: 'low',
+      access: 'manual',
+    });
     await service.close(1, ID);
-    expect(service.configure(1, { id: ID, model: 'opus', effort: null })).toBe('closed');
+    expect(await service.configure(1, { id: ID, model: 'opus', effort: null })).toBe('closed');
   });
 
   it.each([
     ['a model outside the catalog', { model: 'gpt-6.2-sol', effort: 'high' }, NONE],
     ['an effort the model does not take', { model: 'sonnet', effort: 'ultra' }, NONE],
     ['a credential-like model', { model: `sk-ant-${'a'.repeat(30)}`, effort: null }, NONE],
-    ['a valid choice', { model: 'sonnet', effort: 'high' }, { model: 'sonnet', effort: 'high' }],
+    [
+      'a valid choice',
+      { model: 'sonnet', effort: 'high' },
+      { model: 'sonnet', effort: 'high', access: 'manual' },
+    ],
   ])('resumes a saved session with %s (phase 5f)', async (_name, saved, expected) => {
     const { dataDir, service, opened, updates, publish } = setup();
     await service.start(1, { id: ID, workspaceId: WS }, 'C:\\ws', publish);
@@ -279,7 +293,8 @@ describe('Claude service', () => {
     const ids = config?.kind === 'config' ? config.catalog.models.map((m) => m.id) : [];
     expect(ids).not.toContain(saved.model === 'sonnet' ? 'none' : saved.model);
     const resumed = opened.at(-1);
-    expect(resumed?.resumeConfig).toEqual(expected === NONE ? undefined : expected);
+    // the saved access always comes back as the last runs' level, even without a valid model
+    expect(resumed?.resumeConfig).toEqual(expected);
     expect(await service.send(1, OTHER, 'after')).toBe('started');
     expect(resumed?.send).toHaveBeenLastCalledWith('after', expected);
     await service.closeAll();
@@ -293,19 +308,23 @@ describe('Claude service', () => {
     const ids = config?.kind === 'config' ? config.catalog.models.map((m) => m.id) : [];
     expect(ids).toEqual(['fable', 'opus', 'sonnet', 'haiku']);
 
-    expect(service.configure(2, { id: ID, model: 'sonnet', effort: 'high' })).toBe('closed');
-    expect(service.configure(1, { id: ID, model: 'gpt-6.2-sol', effort: null })).toBe('invalid');
-    expect(service.configure(1, { id: ID, model: 'sonnet', effort: 'ultra' })).toBe('invalid');
-    expect(service.configure(1, { id: ID, model: 'sonnet', effort: 'high' })).toBe('applied');
-    const choice = { model: 'sonnet', effort: 'high' };
+    expect(await service.configure(2, { id: ID, model: 'sonnet', effort: 'high' })).toBe('closed');
+    expect(await service.configure(1, { id: ID, model: 'gpt-6.2-sol', effort: null })).toBe(
+      'invalid',
+    );
+    expect(await service.configure(1, { id: ID, model: 'sonnet', effort: 'ultra' })).toBe(
+      'invalid',
+    );
+    expect(await service.configure(1, { id: ID, model: 'sonnet', effort: 'high' })).toBe('applied');
+    const choice = { model: 'sonnet', effort: 'high', access: 'manual' } as const;
     expect(updates.at(-1)).toMatchObject({ kind: 'config', catalog: { current: choice } });
     const published = updates.length;
-    expect(service.configure(1, { id: ID, ...choice })).toBe('applied');
+    expect(await service.configure(1, { id: ID, ...choice })).toBe('applied');
     expect(updates).toHaveLength(published); // unchanged: no new update
 
     expect(await service.send(1, ID, 'hi')).toBe('started');
     expect(opened[0]?.send).toHaveBeenLastCalledWith('hi', choice);
-    expect(service.configure(1, { id: ID, model: null, effort: null })).toBe('applied');
+    expect(await service.configure(1, { id: ID, model: null, effort: null })).toBe('applied');
     expect(await service.send(1, ID, 'again')).toBe('started');
     expect(opened[0]?.send).toHaveBeenLastCalledWith('again', NONE);
     await service.closeAll();
@@ -332,12 +351,12 @@ describe('Claude service', () => {
         { kind: 'events', events: [changed('opus', 'user')] },
         { kind: 'events', events: [changed('haiku', 'provider')] },
       ]),
-    ).toEqual({ model: 'opus', effort: 'max' });
+    ).toEqual({ model: 'opus', effort: 'max', access: 'manual' });
     expect(
       lastChosenConfig([
         { kind: 'events', events: [changed('opus', 'user'), changed(undefined, 'user')] },
       ]),
-    ).toEqual({ model: null, effort: 'max' });
+    ).toEqual({ model: null, effort: 'max', access: 'manual' });
   });
 
   it('splits event bursts into bounded updates', async () => {
@@ -526,5 +545,196 @@ describe('Claude service', () => {
       }),
     ]);
     expect(service).toBeDefined();
+  });
+
+  describe('access levels (phase 5j.1)', () => {
+    const FULL_ASKED = {
+      provider: 'claude',
+      worktree: { kind: 'worktree', name: 'ws', branch: 'main' },
+    };
+    const configs = (updates: ClaudeUpdate[]) => updates.filter((u) => u.kind === 'config');
+    const full = { id: ID, model: null, effort: null, access: 'full' } as const;
+
+    it('starts new sessions at the default level, never at full', async () => {
+      for (const [defaultAccess, expected] of [
+        ['auto-edit', 'auto-edit'],
+        ['full', 'manual'],
+      ] as const) {
+        const { service, opened, updates, publish } = setup(undefined, undefined, undefined, {
+          preferences: async () => ({ defaultAccess }) as never,
+        });
+        await service.start(1, { id: ID, workspaceId: WS }, 'C:\\ws', publish);
+        expect(configs(updates)[0]).toMatchObject({
+          catalog: { current: { access: expected } },
+        });
+        await service.send(1, ID, 'hi');
+        expect(opened[0]?.send).toHaveBeenLastCalledWith('hi', { ...NONE, access: expected });
+        await service.closeAll();
+      }
+    });
+
+    it('moves to full only after the native confirmation, every time', async () => {
+      const confirm = vi.fn(async () => false);
+      const { service, opened, updates, publish } = setup(undefined, undefined, undefined, {
+        confirmFullAccess: confirm,
+      });
+      await service.start(1, { id: ID, workspaceId: WS }, 'C:\\ws', publish);
+      expect(await service.configure(1, full)).toBe('cancelled');
+      expect(confirm).toHaveBeenLastCalledWith(1, FULL_ASKED);
+      expect(configs(updates).at(-1)).toMatchObject({ catalog: { current: { access: 'manual' } } });
+      confirm.mockResolvedValueOnce(true);
+      expect(await service.configure(1, full)).toBe('applied');
+      expect(configs(updates).at(-1)).toMatchObject({ catalog: { current: { access: 'full' } } });
+      await service.send(1, ID, 'go');
+      expect(opened[0]?.send).toHaveBeenLastCalledWith('go', { ...NONE, access: 'full' });
+      // staying at full asks nothing; leaving it and coming back asks again
+      expect(await service.configure(1, full)).toBe('applied');
+      expect(confirm).toHaveBeenCalledTimes(2);
+      expect(await service.configure(1, { ...full, access: 'auto-edit' })).toBe('applied');
+      expect(await service.configure(1, full)).toBe('cancelled');
+      expect(confirm).toHaveBeenCalledTimes(3);
+      // a model change alone keeps the level
+      expect(await service.configure(1, { id: ID, model: 'sonnet', effort: null })).toBe('applied');
+      expect(configs(updates).at(-1)).toMatchObject({
+        catalog: { current: { model: 'sonnet', access: 'auto-edit' } },
+      });
+      // only the window that owns the session can ask
+      expect(await service.configure(2, full)).toBe('closed');
+      expect(confirm).toHaveBeenCalledTimes(3);
+      await service.closeAll();
+    });
+
+    it('never applies full without a confirmation, nor one answered too late', async () => {
+      const bare = setup();
+      await bare.service.start(1, { id: ID, workspaceId: WS }, 'C:\\ws', bare.publish);
+      expect(await bare.service.configure(1, full)).toBe('invalid');
+      await bare.service.closeAll();
+
+      let answer!: (yes: boolean) => void;
+      const confirm = vi.fn(() => new Promise<boolean>((r) => (answer = r)));
+      const { service, updates, publish } = setup(undefined, undefined, undefined, {
+        confirmFullAccess: confirm,
+      });
+      await service.start(1, { id: ID, workspaceId: WS }, 'C:\\ws', publish);
+      const asking = service.configure(1, full);
+      // while the dialog is open nothing else changes the level, and no second dialog opens
+      expect(await service.configure(1, full)).toBe('cancelled');
+      expect(await service.configure(1, { ...full, access: 'auto-edit' })).toBe('cancelled');
+      expect(confirm).toHaveBeenCalledTimes(1);
+      answer(true);
+      expect(await asking).toBe('applied');
+
+      // a session closed while the dialog is open stays closed
+      expect(await service.configure(1, { ...full, access: 'manual' })).toBe('applied');
+      const late = service.configure(1, full);
+      await service.close(1, ID);
+      answer(true);
+      expect(await late).toBe('closed');
+      expect(configs(updates).at(-1)).toMatchObject({ catalog: { current: { access: 'manual' } } });
+    });
+
+    it('resumes a saved session at its level, except full, which comes back as manual', async () => {
+      for (const [saved, expected, notice] of [
+        ['auto-edit', 'auto-edit', undefined],
+        ['full', 'manual', 'full-not-restored'],
+      ] as const) {
+        const { dataDir, service, opened, updates, publish } = setup();
+        await service.start(1, { id: ID, workspaceId: WS }, 'C:\\ws', publish);
+        await service.send(1, ID, 'before');
+        await service.closeAll();
+        const [summary] = await service.listHistory(WS);
+        const changed = {
+          schemaVersion: SCHEMA_VERSION,
+          type: 'session.configChanged',
+          id: `${ID}:0`,
+          sessionId: ID,
+          seq: 0,
+          timestamp: '2026-12-01T10:00:00.000Z',
+          source: 'app',
+          provider: 'claude',
+          agentId: 'main',
+          access: saved,
+          by: 'user',
+        };
+        writeFileSync(
+          join(dataDir, 'claude-history', WS, `${summary!.id}.jsonl`),
+          `${JSON.stringify({ kind: 'events', events: [changed] })}\n{"kind":"resume","id":"abc-123"}\n`,
+          { flag: 'a' },
+        );
+        updates.length = 0;
+        await service.start(
+          1,
+          { id: OTHER, workspaceId: WS, historyId: summary!.id },
+          'C:\\ws',
+          publish,
+        );
+        const config = configs(updates)[0];
+        expect(config).toMatchObject({ catalog: { current: { access: expected } } });
+        expect(config?.kind === 'config' ? config.notice : 'none').toBe(notice);
+        // the runs before used the saved level: the first run reports the change from it
+        expect(opened.at(-1)?.resumeConfig).toMatchObject({ access: saved });
+        await service.send(1, OTHER, 'after');
+        expect(opened.at(-1)?.send).toHaveBeenLastCalledWith('after', {
+          ...NONE,
+          access: expected,
+        });
+        await service.closeAll();
+      }
+    });
+
+    it('resumes a session without a recorded level at manual, whatever the default', async () => {
+      const { dataDir, service, opened, updates, publish } = setup(
+        undefined,
+        undefined,
+        undefined,
+        { preferences: async () => ({ defaultAccess: 'auto-edit' }) },
+      );
+      await service.start(1, { id: ID, workspaceId: WS }, 'C:\\ws', publish);
+      await service.send(1, ID, 'before');
+      await service.closeAll();
+      const [summary] = await service.listHistory(WS);
+      writeFileSync(
+        join(dataDir, 'claude-history', WS, `${summary!.id}.jsonl`),
+        '{"kind":"resume","id":"abc-123"}\n',
+        { flag: 'a' },
+      );
+      updates.length = 0;
+      await service.start(
+        1,
+        { id: OTHER, workspaceId: WS, historyId: summary!.id },
+        'C:\\ws',
+        publish,
+      );
+      expect(configs(updates)[0]).toMatchObject({ catalog: { current: { access: 'manual' } } });
+      await service.send(1, OTHER, 'after');
+      expect(opened.at(-1)?.send).toHaveBeenLastCalledWith('after', { ...NONE, access: 'manual' });
+      await service.closeAll();
+    });
+
+    it('drops to manual with a notice when the CLI refuses the level', async () => {
+      const { service, opened, updates, publish } = setup(undefined, undefined, undefined, {
+        confirmFullAccess: async () => true,
+      });
+      await service.start(1, { id: ID, workspaceId: WS }, 'C:\\ws', publish);
+      await service.configure(1, full);
+      opened[0]?.onAccessRefused?.('full-disabled');
+      expect(configs(updates).at(-1)).toMatchObject({
+        catalog: { current: { access: 'manual' } },
+        notice: 'full-disabled',
+      });
+      await service.send(1, ID, 'next');
+      expect(opened[0]?.send).toHaveBeenLastCalledWith('next', { ...NONE, access: 'manual' });
+      await service.closeAll();
+    });
+
+    it('lists the worktree of each saved session', async () => {
+      const { service, publish } = setup();
+      await service.start(1, { id: ID, workspaceId: WS }, 'C:\\ws', publish);
+      await service.send(1, ID, `long ${'x'.repeat(90_000)}`);
+      await service.closeAll();
+      expect(await service.listHistory(WS)).toMatchObject([
+        { title: expect.stringMatching(/^long x+$/), worktree: { name: 'ws', branch: 'main' } },
+      ]);
+    });
   });
 });

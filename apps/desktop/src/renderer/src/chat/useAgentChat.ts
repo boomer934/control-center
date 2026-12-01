@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { CodexStartResult } from '@control-center/ipc-contract/codex';
-import type { AgentCatalog, AgentConfig } from '@control-center/ipc-contract';
+import type { AgentAccessNotice, AgentCatalog, AgentConfig } from '@control-center/ipc-contract';
 import type {
   ClaudeHistoryRecord,
   ClaudeHistorySummary,
@@ -24,6 +24,8 @@ interface Chat {
   permissions: ClaudePermission[];
   draft: string;
   catalog?: AgentCatalog | undefined;
+  /** Why the access level is not the user's last choice (phase 5j.1), until it changes. */
+  accessNotice?: AgentAccessNotice | undefined;
   worktree?: ClaudeWorktree;
   dismissedModelWarning?: boolean;
   muteModelWarnings?: boolean;
@@ -57,6 +59,11 @@ function applyUpdate(chat: Chat, update: ClaudeUpdate): Chat {
       return {
         ...chat,
         catalog: update.catalog,
+        accessNotice:
+          update.notice ??
+          (chat.catalog?.current.access === update.catalog.current.access
+            ? chat.accessNotice
+            : undefined),
         dismissedModelWarning:
           chat.catalog?.current.model === update.catalog.current.model &&
           Boolean(chat.dismissedModelWarning),
@@ -230,12 +237,13 @@ export function useAgentChat(provider: ChatProvider, workspaceId?: string) {
       perform(async (workspace) => {
         if (!chat.id || chat.status !== 'idle') return;
         const result = await api.configure({ id: chat.id, ...config });
-        if (result === 'applied') return;
+        // `cancelled`: the user said no in the main's Full access dialog; nothing changed
+        if (result === 'applied' || result === 'cancelled') return;
         update(workspace, (value) => ({
           ...value,
           error:
             result === 'invalid'
-              ? `${name} does not offer this model and effort combination.`
+              ? `${name} does not offer this model, effort and access combination.`
               : `This ${name} session is closed. Start a new chat to change its settings.`,
         }));
       }),

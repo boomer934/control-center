@@ -18,6 +18,26 @@ import './session.css';
 
 const tokenCount = new Intl.NumberFormat('en-US');
 
+/** The access levels (phase 5j.1); the picker with icons and descriptions comes with 5j.2. */
+const ACCESS_LEVELS = [
+  { value: 'manual', label: 'Manual' },
+  { value: 'auto-edit', label: 'Accept edits' },
+  { value: 'full', label: 'Full access' },
+] as const;
+
+function accessNoticeText(notice: AgentChat['accessNotice'], name: string): string {
+  switch (notice) {
+    case 'full-not-restored':
+      return 'Full access is not restored. Choose it again.';
+    case 'full-disabled':
+      return 'Full access is disabled by your Claude settings. Back to Manual.';
+    case 'access-not-applied':
+      return `${name} did not apply the access level. Back to Manual.`;
+    default:
+      return '';
+  }
+}
+
 function AgentConfiguration({ chat }: { chat: AgentChat }) {
   const turn = useMemo(
     () => latestTurn(chat.records, chat.provider),
@@ -110,6 +130,31 @@ function AgentConfiguration({ chat }: { chat: AgentChat }) {
             ))}
           </select>
         </label>
+        <label>
+          Access
+          <select
+            value={current.access ?? 'manual'}
+            disabled={disabled}
+            aria-disabled={chat.pending || undefined}
+            onChange={(event) => {
+              if (!chat.pending)
+                void chat.configure({
+                  model: current.model,
+                  effort: current.effort,
+                  access: event.target.value as (typeof ACCESS_LEVELS)[number]['value'],
+                });
+            }}
+          >
+            {ACCESS_LEVELS.map(({ value, label }) => (
+              <option key={value} value={value}>
+                {label}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
+      <div className={chat.accessNotice ? 'session-model-warning' : 'sr-only'}>
+        <p role="status">{accessNoticeText(chat.accessNotice, chat.name)}</p>
       </div>
       <div className={warning ? 'session-model-warning' : 'sr-only'}>
         <p role="status">

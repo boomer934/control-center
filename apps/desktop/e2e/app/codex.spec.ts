@@ -44,7 +44,12 @@ test.beforeEach(async ({ realCli }) => {
     userDataDir: join(fixture, 'user-data'),
     env: realCli
       ? undefined
-      : { Path: `${bin};${process.env.Path ?? process.env.PATH ?? ''}`, FAKE_CODEX_LOG: log },
+      : {
+          Path: `${bin};${process.env.Path ?? process.env.PATH ?? ''}`,
+          FAKE_CODEX_LOG: log,
+          // the E2E build answers the main's Full access dialog (phase 5j.1)
+          CC_E2E_CONFIRM: 'accept',
+        },
   }));
   await app.evaluate(({ dialog }, folder) => {
     dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [folder] });
@@ -85,6 +90,55 @@ test('writes the fixture file only after approving the Codex patch', async () =>
   await expect(timeline.getByRole('button', { name: 'apply_patch · src/index.ts' })).toBeVisible();
   await expect(timeline).toContainText('Turn completed');
   expect(await readFile(file, 'utf8')).toBe('export const writer = "Codex";\n');
+});
+
+test('applies Accept edits and Full access from the next turn', async () => {
+  const source = join(fixture, 'Project', 'src');
+  const file = join(source, 'index.ts');
+  await mkdir(source);
+  await writeFile(file, 'export const writer = "initial";\n');
+  const dock = page.getByRole('complementary', { name: 'Session' });
+  const access = dock.getByRole('combobox', { name: 'Access' });
+  const completed = page
+    .getByRole('region', { name: 'Session timeline' })
+    .getByRole('button', { name: 'Turn completed', exact: true });
+  const send = async (text: string, count: number) => {
+    await dock.getByRole('textbox', { name: 'Message Codex' }).fill(text);
+    await dock.getByRole('button', { name: 'Send', exact: true }).click();
+    await expect(completed).toHaveCount(count);
+  };
+
+  await dock.getByRole('combobox', { name: 'Agent' }).selectOption('codex');
+  await dock.getByRole('button', { name: 'Configure Codex' }).click();
+  await expect(access).toHaveValue('manual');
+  await access.selectOption('auto-edit');
+  // a patch inside the workspace applies without a prompt
+  await send('[worktree-write] Accept edits', 1);
+  await expect(dock.getByRole('region', { name: 'Allow Patch?' })).toHaveCount(0);
+  expect(await readFile(file, 'utf8')).toBe('export const writer = "Codex";\n');
+  // a command still asks under Accept edits
+  await dock.getByRole('textbox', { name: 'Message Codex' }).fill('[approve] command');
+  await dock.getByRole('button', { name: 'Send', exact: true }).click();
+  const command = dock.getByRole('region', { name: 'Allow Shell?' });
+  await command.getByRole('button', { name: 'Deny', exact: true }).click();
+  await expect(completed).toHaveCount(2);
+
+  await access.selectOption('full');
+  await expect(access).toHaveValue('full');
+  await send('[approve] Full access', 3);
+  await expect(dock.getByRole('region', { name: 'Allow Shell?' })).toHaveCount(0);
+
+  const turns = (await sentRequests()).filter((m) => m.method === 'turn/start');
+  expect(
+    turns.map((t) => [
+      t.params?.approvalPolicy,
+      (t.params?.sandboxPolicy as { type?: string })?.type,
+    ]),
+  ).toEqual([
+    ['untrusted', 'workspaceWrite'],
+    ['untrusted', 'workspaceWrite'],
+    ['never', 'dangerFullAccess'],
+  ]);
 });
 
 test('uses the Codex chat, approval, live configuration and saved replay', async () => {
@@ -297,7 +351,11 @@ test('runs, approves, interrupts and resumes a Codex session from the renderer',
     'interrupted',
   ]);
   // the resumed session keeps the choice saved in the history and does not report it again
-  expect(result.second.catalogs[0]?.current).toEqual({ model: 'gpt-6-luna', effort: 'low' });
+  expect(result.second.catalogs[0]?.current).toEqual({
+    model: 'gpt-6-luna',
+    effort: 'low',
+    access: 'manual',
+  });
   expect(result.second.events.map((e) => e.type)).not.toContain('session.configChanged');
 
   const sent = await sentRequests();

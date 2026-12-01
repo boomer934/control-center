@@ -8,10 +8,16 @@ import { open, type FileHandle } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { agentCompat } from '@control-center/agent-compat';
-import { effortSchema, modelIdSchema, redactSecrets } from '@control-center/event-schema';
+import {
+  agentAccessSchema,
+  effortSchema,
+  modelIdSchema,
+  redactSecrets,
+} from '@control-center/event-schema';
 import {
   isConfigInCatalog,
   MAX_AGENT_MODELS,
+  type AgentAccess,
   type AgentCatalog,
   type AgentConfig,
   type AgentModel,
@@ -115,6 +121,47 @@ export function claudeCatalog(
 }
 
 /**
+ * Claude Code's permission mode for each access level (phase 5j.1, ADR 0023). The mode is always
+ * passed, `manual` included: a `defaultMode` in the user's settings never decides the level.
+ * `manual` is the name `--help` lists; the `init` line reports it as `default`.
+ */
+export const CLAUDE_PERMISSION_MODES = {
+  manual: 'manual',
+  'auto-edit': 'acceptEdits',
+  full: 'bypassPermissions',
+} as const satisfies Record<AgentAccess, string>;
+export type ClaudePermissionMode = (typeof CLAUDE_PERMISSION_MODES)[AgentAccess];
+
+/**
+ * How much a permission mode lets Claude do without asking: `plan` least, then `default`,
+ * `acceptEdits` and `bypassPermissions`. A mode the app does not know ranks with the widest.
+ */
+export function permissionModeRank(mode: string): number {
+  switch (mode) {
+    case 'plan':
+      return 0;
+    case 'manual':
+    case 'default':
+      return 1;
+    case 'acceptEdits':
+      return 2;
+    default:
+      return 3;
+  }
+}
+
+/** The modes Claude Code 2.1.326 reports; any other is treated as wider than every level. */
+export function isKnownPermissionMode(mode: string): boolean {
+  return ['plan', 'default', 'manual', 'acceptEdits', 'bypassPermissions'].includes(mode);
+}
+
+/** Whether the mode an `init` line reports is the one asked for (`default` is `manual`). */
+export function samePermissionMode(reported: string, asked: string): boolean {
+  const name = (mode: string) => (mode === 'default' ? 'manual' : mode);
+  return name(reported) === name(asked);
+}
+
+/**
  * Command line switches for a run; nothing for the values left to the CLI. The values are
  * checked again here, the last step before the command line: never an argument that starts
  * with `-` or carries a space.
@@ -123,5 +170,7 @@ export function claudeConfigArgs(config: AgentConfig): string[] {
   return [
     ...(config.model === null ? [] : ['--model', modelIdSchema.parse(config.model)]),
     ...(config.effort === null ? [] : ['--effort', effortSchema.parse(config.effort)]),
+    '--permission-mode',
+    CLAUDE_PERMISSION_MODES[agentAccessSchema.parse(config.access ?? 'manual')],
   ];
 }

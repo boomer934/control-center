@@ -33,6 +33,13 @@ export type ModelId = z.infer<typeof modelIdSchema>;
  */
 export const effortSchema = z.string().regex(/^[a-z][a-z0-9-]{0,23}$/, 'invalid effort level');
 export type Effort = z.infer<typeof effortSchema>;
+/**
+ * How much an agent session may do without asking (phase 5j.1, ADR 0023): `manual` asks before
+ * edits and commands, `auto-edit` applies edits inside the session's folder and asks for the rest,
+ * `full` asks for nothing and runs without the provider's sandbox.
+ */
+export const agentAccessSchema = z.enum(['manual', 'auto-edit', 'full']);
+export type AgentAccess = z.infer<typeof agentAccessSchema>;
 
 /**
  * The agent an event belongs to: `main` for the session's own agent, `sub:<toolUseId>` for a
@@ -97,13 +104,16 @@ export const sessionStartedSchema = event('session.started', {
  * The model or the effort changes from this point of the session on (phase 5f). `by: user`: the
  * person chose it in the chat, the event comes right before the turn that applies it; `by:
  * provider`: the provider switched by itself (Codex `model/rerouted`). The fields are the
- * configuration in effect afterwards; `previous*` the one before, when known.
+ * configuration in effect afterwards; `previous*` the one before, when known. `access` (phase
+ * 5j.1) is an additive field: events without it come from sessions that ran at `manual`.
  */
 export const sessionConfigChangedSchema = event('session.configChanged', {
   model: modelIdSchema.optional(),
   effort: effortSchema.optional(),
+  access: agentAccessSchema.optional(),
   previousModel: modelIdSchema.optional(),
   previousEffort: effortSchema.optional(),
+  previousAccess: agentAccessSchema.optional(),
   by: z.enum(['user', 'provider']),
 });
 export const sessionEndedSchema = event('session.ended', {

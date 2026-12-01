@@ -6,6 +6,8 @@ import type { FileHandle } from 'node:fs/promises';
 import {
   claudeCatalog,
   claudeConfigArgs,
+  permissionModeRank,
+  samePermissionMode,
   MAX_SETTINGS_BYTES,
   readClaudeDefaults,
   readLimited,
@@ -62,12 +64,18 @@ describe('Claude models and effort (phase 5f)', () => {
   });
 
   it('turns a choice into switches, and only a valid one', () => {
-    expect(claudeConfigArgs({ model: null, effort: null })).toEqual([]);
+    // the permission mode is always passed: the user's `defaultMode` never decides it (5j.1)
+    expect(claudeConfigArgs({ model: null, effort: null })).toEqual([
+      '--permission-mode',
+      'manual',
+    ]);
     expect(claudeConfigArgs({ model: 'sonnet', effort: 'xhigh' })).toEqual([
       '--model',
       'sonnet',
       '--effort',
       'xhigh',
+      '--permission-mode',
+      'manual',
     ]);
     expect(() => claudeConfigArgs({ model: '--evil', effort: null })).toThrow();
   });
@@ -151,5 +159,28 @@ describe('Claude models and effort (phase 5f)', () => {
     expect(configured.at(-1)?.id).toBe('claude-custom');
     // an empty list is no list: the aliases
     expect(claudeCatalog(none, none, []).models.map((m) => m.id)).toContain('sonnet');
+  });
+});
+
+describe('Claude permission modes (phase 5j.1)', () => {
+  it('maps each access level to a permission mode, always on the command line', () => {
+    const mode = (access: 'manual' | 'auto-edit' | 'full') =>
+      claudeConfigArgs({ model: null, effort: null, access }).slice(-2);
+    expect(mode('manual')).toEqual(['--permission-mode', 'manual']);
+    expect(mode('auto-edit')).toEqual(['--permission-mode', 'acceptEdits']);
+    expect(mode('full')).toEqual(['--permission-mode', 'bypassPermissions']);
+    expect(() =>
+      claudeConfigArgs({ model: null, effort: null, access: 'root' as never }),
+    ).toThrow();
+  });
+
+  it('ranks the modes by what they allow without asking; unknown ones as the widest', () => {
+    expect(permissionModeRank('plan')).toBeLessThan(permissionModeRank('default'));
+    expect(permissionModeRank('default')).toBeLessThan(permissionModeRank('acceptEdits'));
+    expect(permissionModeRank('acceptEdits')).toBeLessThan(permissionModeRank('bypassPermissions'));
+    expect(permissionModeRank('manual')).toBe(permissionModeRank('default'));
+    expect(samePermissionMode('default', 'manual')).toBe(true);
+    expect(samePermissionMode('acceptEdits', 'manual')).toBe(false);
+    expect(permissionModeRank('dontAsk')).toBe(permissionModeRank('bypassPermissions'));
   });
 });

@@ -6,7 +6,10 @@
 // server's notifications go through LiveCodexSession and leave as AgentEvents; its approval
 // requests become the same permission prompts as Claude's. Login, sandbox and the thread's files
 // belong to the CLI: the app passes the workspace root, `untrusted` approvals and the
-// `workspace-write` sandbox, and never writes Codex's configuration.
+// `workspace-write` sandbox, and never writes Codex's configuration. The access level of each turn
+// (phase 5j.1, ADR 0023) is restated in its `turn/start`: `full` turns run with `never` and no
+// sandbox, the others with the thread's own policy; under `auto-edit` the app accepts by itself a
+// patch whose every path stays inside the session's root without passing through a link.
 import { randomUUID } from 'node:crypto';
 import type { ChildProcess } from 'node:child_process';
 import type { ErrorInput } from '@control-center/app-log';
@@ -16,7 +19,7 @@ import {
   toFileRef,
   type AgentEvent,
 } from '@control-center/event-schema';
-import type { AgentConfig, AgentModel } from '@control-center/ipc-contract';
+import type { AgentAccess, AgentConfig, AgentModel } from '@control-center/ipc-contract';
 import {
   MAX_CLAUDE_PARTIAL_CHARS,
   MAX_CLAUDE_PERMISSION_DETAILS,
@@ -32,6 +35,7 @@ import { killTree, type KillTreeOptions, type Teardown } from '../claude/kill-tr
 import { closePipesAfterExit } from '../agents/child-pipes';
 import { createProcessGroup, DRAIN_MS } from '../agents/process-group';
 import { superviseChild } from '../errors/children';
+import { resolveEditablePath, type EditableFs, type WorkspaceRoot } from '../workspace/paths';
 import { codexVersion, TESTED_CODEX_VERSIONS } from './cli';
 import { CODEX_SESSION_METHODS } from './methods';
 import {
@@ -57,6 +61,7 @@ export interface CodexSessionOptions extends AgentOpenOptions {
   now?: () => Date;
   /** Test seams. */
   timeouts?: { open?: number; turn?: number; interrupt?: number; close?: number };
+  editableFs?: EditableFs;
 }
 
 export interface CodexSession extends AgentSession {
@@ -74,11 +79,28 @@ export const CODEX_THREAD_POLICY = {
   approvalsReviewer: 'user',
   sandbox: 'workspace-write',
 } as const;
-/** The same policy restated on every turn: a turn override lasts for the following turns too. */
-const CODEX_TURN_POLICY = {
-  approvalPolicy: CODEX_THREAD_POLICY.approvalPolicy,
-  approvalsReviewer: CODEX_THREAD_POLICY.approvalsReviewer,
+/** What `full` turns run with: no approval, no sandbox (phase 5j.1). */
+export const CODEX_FULL_ACCESS_POLICY = {
+  approvalPolicy: 'never',
+  approvalsReviewer: 'user',
+  sandboxPolicy: { type: 'dangerFullAccess' },
 } as const;
+/**
+ * The policy of a turn at `access`, restated on every turn: a turn override lasts for the
+ * following turns too, so a turn after a `full` one must put the thread's own policy back.
+ * `threadSandbox`: the sandbox the server reported when the thread opened (`workspaceWrite`).
+ */
+export function codexTurnPolicy(access: AgentAccess | undefined, threadSandbox: unknown) {
+  return access === 'full'
+    ? CODEX_FULL_ACCESS_POLICY
+    : {
+        approvalPolicy: CODEX_THREAD_POLICY.approvalPolicy,
+        approvalsReviewer: CODEX_THREAD_POLICY.approvalsReviewer,
+        sandboxPolicy: threadSandbox,
+      };
+}
+/** How an automatic decision under `auto-edit` is named in the timeline. */
+export const AUTO_EDIT_DETAIL = 'Accept edits';
 export const MAX_MESSAGE_CHARS = 100_000;
 const MAX_MODEL_PAGES = 4;
 
@@ -147,9 +169,29 @@ const fileItem = z.looseObject({
   item: z.looseObject({
     type: z.literal('fileChange'),
     id: z.string(),
-    changes: z.array(z.looseObject({ path: z.string() })).max(1000),
+    changes: z
+      .array(
+        z.looseObject({
+          path: z.string(),
+          kind: z
+            .looseObject({
+              type: z.string().max(32).optional(),
+              move_path: z.string().nullable().optional(),
+            })
+            .optional(),
+        }),
+      )
+      .max(1000),
   }),
 });
+
+type PatchChange = z.infer<typeof fileItem>['item']['changes'][number];
+/** `add`, `delete` or `update`; only an `update` moves a file. */
+const knownChange = (change: PatchChange) => {
+  const type = change.kind?.type;
+  if (type === 'update') return true;
+  return (type === 'add' || type === 'delete') && !change.kind?.move_path;
+};
 
 const APPROVALS = {
   'item/commandExecution/requestApproval': 'shell',
@@ -174,6 +216,7 @@ function childEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
 const runConfig = (config: AgentConfig) => ({
   model: config.model ?? undefined,
   effort: config.effort ?? undefined,
+  access: config.access,
 });
 
 export async function openCodexSession(options: CodexSessionOptions): Promise<CodexSession> {
@@ -201,8 +244,17 @@ export async function openCodexSession(options: CodexSessionOptions): Promise<Co
   const models: AgentModel[] = [];
   let defaults: AgentConfig = { model: null, effort: null };
   let reportedThread = false;
+  /** The sandbox the server reported for the thread: what non-`full` turns restate. */
+  let threadSandbox: unknown;
   let turn:
-    { id?: string; interruptRequested: boolean; interruptTimer?: NodeJS.Timeout } | undefined;
+    | {
+        id?: string;
+        /** The access level the turn started with: a later choice applies from the next turn. */
+        access: AgentAccess;
+        interruptRequested: boolean;
+        interruptTimer?: NodeJS.Timeout;
+      }
+    | undefined;
 
   const setStatus = (next: AgentSessionStatus) => {
     if (status === next) return;
@@ -246,7 +298,11 @@ export async function openCodexSession(options: CodexSessionOptions): Promise<Co
     }
   >();
   /** Files of the patches announced by `item/started`: an approval of a patch names none. */
-  const patchFiles = new Map<string, string[]>();
+  const patchFiles = new Map<string, { path: string; to?: string }[]>();
+  /** Every path a patch touches (targets and moves), for the `auto-edit` decision. */
+  const patchTargets = new Map<string, string[]>();
+  /** Approvals being checked for an automatic answer, counted with the pending ones. */
+  let checking = 0;
   const publishPermissions = () => options.onPermissions([...pending.values()].map((p) => p.view));
   const clearPermissions = (answer?: 'cancel') => {
     if (pending.size === 0) return;
@@ -269,12 +325,61 @@ export async function openCodexSession(options: CodexSessionOptions): Promise<Co
       // only the turn the server confirmed (turn/start answer or turn/started) can ask
       turn?.id === undefined ||
       params.data.turnId !== turn.id ||
-      pending.size >= MAX_CLAUDE_PERMISSION_REQUESTS
+      pending.size + checking >= MAX_CLAUDE_PERMISSION_REQUESTS
     ) {
       rpc.respond(rpcId, { decision: 'decline' });
       return;
     }
     const p = params.data;
+    // Accept edits: a patch inside the session's root applies without asking; anything the app
+    // cannot prove inside (no file list, an extra root, a path outside or through a link) asks.
+    if (tool === 'apply_patch' && turn.access === 'auto-edit' && !p.grantRoot) {
+      const current = turn;
+      checking++;
+      void editsInsideRoot(patchTargets.get(p.itemId))
+        .catch(() => false)
+        .then((inside) => {
+          checking--;
+          // an interrupt or the turn's end in the meantime: nothing more is approved
+          if (turn !== current || current.interruptRequested || stopping || status === 'closed') {
+            rpc.respond(rpcId, { decision: 'decline' });
+            return;
+          }
+          if (!inside) return askUser(rpcId, tool, p);
+          rpc.respond(rpcId, { decision: 'accept' });
+          emit(
+            live.approvalResolved(
+              {
+                toolUseId: p.itemId,
+                tool,
+                decision: 'allowed',
+                by: 'policy',
+                detail: AUTO_EDIT_DETAIL,
+              },
+              now(),
+            ),
+          );
+        });
+      return;
+    }
+    askUser(rpcId, tool, p);
+  };
+  const editsInsideRoot = async (targets: readonly string[] | undefined) => {
+    if (!targets?.length) return false;
+    const root = options.cwd as WorkspaceRoot;
+    for (const target of targets)
+      if ((await resolveEditablePath(root, target, options.editableFs)) === null) return false;
+    return true;
+  };
+  const askUser = (
+    rpcId: number | string,
+    tool: 'shell' | 'apply_patch',
+    p: z.infer<typeof approvalParams>,
+  ) => {
+    if (pending.size >= MAX_CLAUDE_PERMISSION_REQUESTS) {
+      rpc.respond(rpcId, { decision: 'decline' });
+      return;
+    }
     const kind = p.kind ?? 'command';
     // a kind this client does not know could approve something it cannot describe
     if (tool === 'shell' && !Object.hasOwn(APPROVAL_KINDS, kind)) {
@@ -283,7 +388,10 @@ export async function openCodexSession(options: CodexSessionOptions): Promise<Co
     }
     const offered = p.availableDecisions;
     const canRemember = offered ? offered.includes('acceptForSession') : tool === 'apply_patch';
-    const files = (patchFiles.get(p.itemId) ?? []).map((f) => toFileRef(options.cwd, f).path);
+    const shown = (file: string) => toFileRef(options.cwd, file).path;
+    const files = (patchFiles.get(p.itemId) ?? []).map((f) =>
+      f.to ? `${shown(f.path)} → ${shown(f.to)}` : shown(f.path),
+    );
     const net = p.networkApprovalContext;
     const requestId = randomUUID();
     // What an approval actually allows, so the prompt shows its whole scope: what runs (or the
@@ -344,8 +452,21 @@ export async function openCodexSession(options: CodexSessionOptions): Promise<Co
     }
     if (method === 'item/started') {
       const patch = fileItem.safeParse(params);
-      if (patch.success)
-        patchFiles.set(patch.data.item.id, patch.data.item.changes.map((c) => c.path).slice(0, 20));
+      if (patch.success) {
+        const { id: itemId, changes } = patch.data.item;
+        // a rename shows where the file goes: that is what the approval allows
+        patchFiles.set(
+          itemId,
+          changes.slice(0, 20).map((c) => ({ path: c.path, to: c.kind?.move_path ?? undefined })),
+        );
+        // Accept edits answers only the variants Codex 0.172.0 defines, each with what it needs:
+        // a change the app cannot fully read (a new variant, a missing kind) is left to the user.
+        if (changes.every(knownChange))
+          patchTargets.set(
+            itemId,
+            changes.flatMap((c) => (c.kind?.move_path ? [c.path, c.kind.move_path] : [c.path])),
+          );
+      }
     }
     if (method === 'turn/started' && turn && turn.id === undefined) {
       const started = turnParams.safeParse(params);
@@ -479,6 +600,7 @@ export async function openCodexSession(options: CodexSessionOptions): Promise<Co
     clearPreview();
     clearPermissions();
     patchFiles.clear();
+    patchTargets.clear();
     if (status === 'running') setStatus('idle');
   }
   function requestInterrupt(current: NonNullable<typeof turn>) {
@@ -503,7 +625,8 @@ export async function openCodexSession(options: CodexSessionOptions): Promise<Co
   const start = (text: string, config: AgentConfig) => {
     const effective = resolveCodexConfig(config, { models, defaults });
     emit(live.startTurn(now(), runConfig(config), effective, cliVersion));
-    const current: NonNullable<typeof turn> = { interruptRequested: false };
+    const access = config.access ?? 'manual';
+    const current: NonNullable<typeof turn> = { access, interruptRequested: false };
     turn = current;
     setStatus('running');
     rpc
@@ -512,7 +635,7 @@ export async function openCodexSession(options: CodexSessionOptions): Promise<Co
         {
           threadId,
           input: [{ type: 'text', text, text_elements: [] }],
-          ...CODEX_TURN_POLICY,
+          ...codexTurnPolicy(access, threadSandbox),
           ...(effective.model ? { model: effective.model } : {}),
           ...(effective.effort ? { effort: effective.effort } : {}),
         },
@@ -608,6 +731,7 @@ export async function openCodexSession(options: CodexSessionOptions): Promise<Co
       ),
     );
     checkThreadPolicy(opened);
+    threadSandbox = opened.sandbox;
     threadId = opened.thread.id;
     reportedThread = resume !== undefined && resume === threadId;
     defaults = config.success
@@ -634,7 +758,7 @@ export async function openCodexSession(options: CodexSessionOptions): Promise<Co
       return status;
     },
     hooks: false,
-    send(text, config = { model: null, effort: null }) {
+    send(text, config = { model: null, effort: null, access: 'manual' }) {
       if (status === 'closed') return 'closed';
       if (turn) return 'busy';
       start(text.length > MAX_MESSAGE_CHARS ? text.slice(0, MAX_MESSAGE_CHARS) : text, config);

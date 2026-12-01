@@ -27,6 +27,10 @@ export interface ClaudeServiceDeps {
   prepareTurn?: AgentServiceDeps<Program>['prepareTurn'];
   worktree?: AgentServiceDeps<Program>['worktree'];
   verifyRoot?: AgentServiceDeps<Program>['verifyRoot'];
+  /** The access level new sessions start with (phase 5j.1). */
+  preferences?: AgentServiceDeps<Program>['preferences'];
+  /** The native dialog before `full` (phase 5j.1); absent, `full` is never applied. */
+  confirmFullAccess?: AgentServiceDeps<Program>['confirmFullAccess'];
 }
 
 const NO_CONFIG: AgentConfig = { model: null, effort: null };
@@ -60,6 +64,8 @@ export function createClaudeService(deps: ClaudeServiceDeps) {
     prepareTurn: deps.prepareTurn,
     worktree: deps.worktree,
     verifyRoot: deps.verifyRoot,
+    preferences: deps.preferences,
+    confirmFullAccess: deps.confirmFullAccess,
     beforeFirstStart: cleaned,
     program: async () => {
       const found = await deps.programs();

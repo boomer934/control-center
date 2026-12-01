@@ -106,6 +106,10 @@ function makeHandlers(overrides: Partial<{ getInfo: unknown; openExternal: unkno
       interrupt: () => false,
       close: () => false,
     },
+    agents: {
+      getPreferences: () => ({ defaultAccess: 'manual' }),
+      setPreferences: () => false,
+    },
     capabilities: {
       list: () => ({ revision: 0, agents: [], entries: [] }),
       markSeen: () => 'stale',
@@ -180,6 +184,8 @@ describe('contract', () => {
       'codex:interrupt',
       'codex:close',
       'codex:updated',
+      'agents:get-preferences',
+      'agents:set-preferences',
       'capabilities:list',
       'capabilities:mark-seen',
       'capabilities:changed',
@@ -423,6 +429,7 @@ describe('createApi (preload)', () => {
       'terminal',
       'claude',
       'codex',
+      'agents',
       'capabilities',
       'git',
       'project',

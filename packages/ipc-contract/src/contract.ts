@@ -26,7 +26,7 @@ import {
   GitStatusSchema,
   GitWorkspaceSchema,
 } from './git';
-import { AgentConfigureResultSchema } from './agent-config';
+import { AgentConfigureResultSchema, AgentPreferencesSchema } from './agent-config';
 import { AppUpdateStatusSchema } from './app-update';
 import {
   CapabilitiesChangedSchema,
@@ -321,6 +321,14 @@ export const contract = {
     interrupt: invoke('codex:interrupt', CodexTargetSchema, z.boolean()),
     close: invoke('codex:close', CodexTargetSchema, z.boolean()),
     updated: event('codex:updated', CodexUpdateSchema),
+  },
+  /**
+   * What every agent session shares (phase 5j.1): the access level new sessions start with. The
+   * main stores it; `full` is never a default.
+   */
+  agents: {
+    getPreferences: invoke('agents:get-preferences', NoRequest, AgentPreferencesSchema),
+    setPreferences: invoke('agents:set-preferences', AgentPreferencesSchema, z.boolean()),
   },
   capabilities: {
     list: invoke('capabilities:list', NoRequest, CapabilityListSchema),

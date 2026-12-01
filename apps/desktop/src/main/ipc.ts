@@ -3,7 +3,7 @@
 // events to the trusted windows only (ADR 0007).
 import { existsSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { e2eMachineSnapshot, e2eOllamaPort } from '#e2e-faults';
+import { e2eConfirmFullAccess, e2eMachineSnapshot, e2eOllamaPort } from '#e2e-faults';
 import { dirname, join, win32 } from 'node:path';
 import {
   app,
@@ -23,6 +23,8 @@ import {
   type Emit,
   type EventReceiver,
 } from '@control-center/ipc-contract/main';
+import { createAgentPreferences } from './agents/preferences';
+import type { FullAccessRequest } from './agents/service';
 import { worktreeKey } from './agents/worktree';
 import { createCapabilityService } from './capabilities/service';
 import { resolveClaude, resolveHookNode } from './claude/cli';
@@ -78,6 +80,7 @@ function makeHandlers(
   terminal: Handlers['terminal'],
   claude: Handlers['claude'],
   codex: Handlers['codex'],
+  agents: Handlers['agents'],
   capabilities: Handlers['capabilities'],
   git: Handlers['git'],
   project: Handlers['project'],
@@ -117,6 +120,7 @@ function makeHandlers(
     terminal,
     claude,
     codex,
+    agents,
     capabilities,
     git,
     project,
@@ -158,6 +162,40 @@ export function trustedReceivers(devServer: URL | null, owner?: number): EventRe
     out.push({ send: (channel, payload) => contents.send(channel, payload) });
   }
   return out;
+}
+
+const PROVIDER_LABEL = { claude: 'Claude', codex: 'Codex' } as const;
+const FULL_ACCESS_DETAIL = {
+  claude:
+    "From the next turn, Claude runs every tool without asking (permission mode bypassPermissions): edits, commands and network access, inside and outside this folder, with your account's rights.",
+  codex:
+    "From the next turn, Codex runs without approvals and without its sandbox (approval policy never, danger-full-access): edits, commands and network access, inside and outside this folder, with your account's rights.",
+} as const;
+
+/**
+ * The native dialog before a session runs at Full access (phase 5j.1, ADR 0023). It belongs to
+ * the main process, so a renderer cannot answer it; Cancel is the default and the answer to Esc.
+ * The E2E build answers it from an environment switch (see errors/faults.ts); other builds have none.
+ */
+async function confirmFullAccess(owner: number, request: FullAccessRequest): Promise<boolean> {
+  const scripted = e2eConfirmFullAccess();
+  if (scripted !== undefined) return scripted;
+  const contents = webContents.fromId(owner);
+  const win = contents && !contents.isDestroyed() ? BrowserWindow.fromWebContents(contents) : null;
+  if (!win || win.isDestroyed() || !trustedWindowIds.has(win.id)) return false;
+  const label = PROVIDER_LABEL[request.provider];
+  const { name, branch } = request.worktree;
+  const { response } = await dialog.showMessageBox(win, {
+    type: 'warning',
+    title: 'Full access',
+    message: `Give ${label} full access in ${name}${branch ? ` (${branch})` : ''}?`,
+    detail: `${FULL_ACCESS_DETAIL[request.provider]}\n\nIt applies to this session only, until you choose another level. A session reopened from the history comes back at Manual.`,
+    buttons: ['Cancel', 'Enable full access'],
+    defaultId: 0,
+    cancelId: 0,
+    noLink: true,
+  });
+  return response === 1;
 }
 
 /** At most one `capabilities:changed` every this many ms: a read and its save are one reload. */
@@ -233,8 +271,11 @@ export function registerIpc(
     if (root !== current) failGit('workspace-unavailable');
     return gitService.checkpoint(root, workspaceId, active, create, key);
   };
+  const agentPreferences = createAgentPreferences(app.getPath('userData'));
   const claudeSessions = createClaudeService({
     dataDir: app.getPath('userData'),
+    preferences: agentPreferences.get,
+    confirmFullAccess,
     report: errors.report,
     models: () => claudeDiscovery.models(),
     onCapabilities: (read) => void capabilityService.record('claude', { ...read, additive: true }),
@@ -261,6 +302,8 @@ export function registerIpc(
   });
   const codexSessions = createCodexService({
     dataDir: app.getPath('userData'),
+    preferences: agentPreferences.get,
+    confirmFullAccess,
     report: errors.report,
     clientVersion: app.getVersion(),
     program: () => {
@@ -494,6 +537,14 @@ export function registerIpc(
     close: ({ id }, { senderId }) => codexSessions.close(senderId, id),
   };
 
+  const agents: Handlers['agents'] = {
+    getPreferences: () => agentPreferences.get(),
+    setPreferences: (preferences, { senderId }) =>
+      senderId !== undefined && windowOwner(senderId)
+        ? agentPreferences.set(preferences)
+        : Promise.resolve(false),
+  };
+
   async function gitContext(workspaceId: string, senderId?: number) {
     if (senderId === undefined) return null;
     const owner = windowOwner(senderId);
@@ -577,6 +628,7 @@ export function registerIpc(
       terminal,
       claude,
       codex,
+      agents,
       capabilities,
       git,
       project,

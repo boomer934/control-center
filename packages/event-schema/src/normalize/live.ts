@@ -9,7 +9,7 @@
 // A session is a series of runs (one `claude -p` process per turn, resumed with `--resume`): each
 // run opens with `session.started` and closes with `session.ended`, and `seq` keeps counting
 // across runs.
-import { SCHEMA_VERSION, type AgentEvent, type EventOf } from '../schema';
+import { SCHEMA_VERSION, type AgentAccess, type AgentEvent, type EventOf } from '../schema';
 import type { ErrorDraft } from '../stack';
 import { ClaudeHooksNormalizer } from './claude-hooks';
 import { ClaudeStreamNormalizer } from './claude-stream';
@@ -38,10 +38,29 @@ interface Run {
   config: RunConfig;
 }
 
-/** Model and effort the app passes to a run (phase 5f); absent: the CLI's own configuration. */
+/**
+ * Model and effort the app passes to a run (phase 5f); absent: the CLI's own configuration.
+ * `access` (phase 5j.1): the access level of the run; absent counts as `manual`.
+ */
 export interface RunConfig {
   model?: string;
   effort?: string;
+  access?: AgentAccess;
+}
+
+/** Whether two run configurations differ; a missing access is `manual`. */
+export function runConfigChanged(before: RunConfig | undefined, next: RunConfig): boolean {
+  if (before === undefined)
+    return (
+      next.model !== undefined ||
+      next.effort !== undefined ||
+      (next.access ?? 'manual') !== 'manual'
+    );
+  return (
+    before.model !== next.model ||
+    before.effort !== next.effort ||
+    (before.access ?? 'manual') !== (next.access ?? 'manual')
+  );
 }
 
 /** Key under which two copies of the same fact are recognized; undefined: always kept. */
@@ -93,7 +112,9 @@ export class LiveClaudeSession {
    */
   startRun(at?: string, config?: RunConfig): AgentEvent[] {
     const out = this.run ? this.endRun(at) : [];
-    const next = config ? { model: config.model, effort: config.effort } : { ...this.config };
+    const next = config
+      ? { model: config.model, effort: config.effort, access: config.access }
+      : { ...this.config };
     const norm = { sessionId: this.ctx.sessionId, cwd: this.ctx.cwd };
     const startAt = at ?? (this.last === EPOCH ? undefined : this.last);
     this.run = {
@@ -114,7 +135,11 @@ export class LiveClaudeSession {
    * run then reports a change only if it differs.
    */
   restoreConfig(config: RunConfig): void {
-    this.config = { model: config.model, effort: config.effort };
+    this.config = {
+      model: config.model,
+      effort: config.effort,
+      access: config.access ?? this.config?.access,
+    };
   }
 
   /** One stream-json line of the current run. `at`: when it arrived (few lines carry a time). */
@@ -276,10 +301,7 @@ export class LiveClaudeSession {
   private applyConfig(run: Run, timestamp: string, out: AgentEvent[]): void {
     const next = run.config;
     const before = this.config;
-    const changed =
-      before === undefined
-        ? next.model !== undefined || next.effort !== undefined
-        : before.model !== next.model || before.effort !== next.effort;
+    const changed = runConfigChanged(before, next);
     this.config = next;
     if (!changed) return;
     this.emit(
@@ -288,8 +310,10 @@ export class LiveClaudeSession {
         type: 'session.configChanged',
         ...(next.model === undefined ? {} : { model: next.model }),
         ...(next.effort === undefined ? {} : { effort: next.effort }),
+        ...(next.access === undefined ? {} : { access: next.access }),
         ...(before?.model === undefined ? {} : { previousModel: before.model }),
         ...(before?.effort === undefined ? {} : { previousEffort: before.effort }),
+        ...(before?.access === undefined ? {} : { previousAccess: before.access }),
         by: 'user',
       },
       out,

@@ -2,6 +2,7 @@ import { lstat, mkdir, open, readdir } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import {
   ClaudeHistoryRecordSchema,
+  ClaudeWorktreeSchema,
   type ClaudeHistoryRecord,
   type ClaudeHistorySummary,
 } from '@control-center/ipc-contract/claude';
@@ -17,6 +18,55 @@ type Record = ClaudeHistoryRecord | z.infer<typeof sessionIdRecord>;
 
 const MAX_HISTORY_BYTES = 12 * 1024 * 1024;
 const MAX_HISTORY_SESSIONS = 25;
+/**
+ * How far into a file the list looks for the session's worktree (phase 5j.1): the record follows
+ * the first prompt, which is at most 100 000 characters.
+ */
+const MAX_HEAD_BYTES = 512 * 1024;
+const HEAD_CHUNK_BYTES = 16 * 1024;
+const MAX_HEADER_BYTES = 1024;
+
+/**
+ * The title and the first worktree record of a history file, read a chunk at a time until the
+ * worktree is found or `MAX_HEAD_BYTES` were read: most files stop after the first chunk.
+ * Undefined when the header is missing or invalid.
+ */
+async function readHead(path: string) {
+  const handle = await open(path, 'r');
+  try {
+    let pending = Buffer.alloc(0);
+    let offset = 0;
+    let title: string | undefined;
+    for (;;) {
+      const chunk = Buffer.alloc(HEAD_CHUNK_BYTES);
+      const { bytesRead } = await handle.read(chunk, 0, chunk.length, offset);
+      offset += bytesRead;
+      pending = Buffer.concat([pending, chunk.subarray(0, bytesRead)]);
+      const end = bytesRead === 0 ? pending.length : pending.lastIndexOf(10) + 1;
+      // whole lines only: a UTF-8 character is never cut in the middle
+      const lines = pending.toString('utf8', 0, end).split('\n');
+      pending = pending.subarray(end);
+      for (const line of lines) {
+        if (!line) continue;
+        if (title === undefined) {
+          const metadata = header.safeParse(parse(line));
+          if (!metadata.success) return undefined;
+          title = metadata.data.title;
+          continue;
+        }
+        if (!line.startsWith('{"kind":"worktree"')) continue;
+        const record = ClaudeWorktreeSchema.safeParse(parse(line));
+        if (record.success)
+          return { title, worktree: { name: record.data.name, branch: record.data.branch } };
+      }
+      if (title === undefined && (end > 0 || offset >= MAX_HEADER_BYTES)) return undefined;
+      if (bytesRead === 0 || offset >= MAX_HEAD_BYTES)
+        return title === undefined ? undefined : { title };
+    }
+  } finally {
+    await handle.close();
+  }
+}
 
 function missing(error: unknown) {
   return (error as NodeJS.ErrnoException).code === 'ENOENT';
@@ -154,17 +204,8 @@ export function createClaudeHistory(
       summaries.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
       const result = [];
       for (const summary of summaries.slice(0, MAX_HISTORY_SESSIONS)) {
-        const handle = await open(file(workspaceId, summary.id), 'r');
-        try {
-          const buffer = Buffer.alloc(1024);
-          const { bytesRead } = await handle.read(buffer);
-          const metadata = header.safeParse(
-            parse(buffer.toString('utf8', 0, bytesRead).split('\n')[0] ?? ''),
-          );
-          if (metadata.success) result.push({ ...summary, title: metadata.data.title });
-        } finally {
-          await handle.close();
-        }
+        const head = await readHead(file(workspaceId, summary.id));
+        if (head) result.push({ ...summary, ...head });
       }
       return result;
     },

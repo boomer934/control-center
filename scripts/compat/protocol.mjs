@@ -8,7 +8,7 @@ const methods = {
     'thread/start': 'cwd approvalPolicy approvalsReviewer sandbox',
     'thread/resume': 'threadId cwd excludeTurns approvalPolicy approvalsReviewer sandbox',
     'turn/start':
-      'threadId input.*.@text.text input.*.@text.text_elements model effort approvalPolicy approvalsReviewer',
+      'threadId input.*.@text.text input.*.@text.text_elements model effort approvalPolicy approvalsReviewer sandboxPolicy sandboxPolicy.@dangerFullAccess sandboxPolicy.@workspaceWrite',
     'turn/interrupt': 'threadId turnId',
     'model/list': 'cursor',
     'experimentalFeature/list': 'cursor',
@@ -31,7 +31,7 @@ const methods = {
     'item/started': [
       'threadId turnId',
       'item.@commandExecution.id item.@commandExecution.command',
-      'item.@fileChange.id item.@fileChange.changes.*.path',
+      'item.@fileChange.id item.@fileChange.changes.*.path item.@fileChange.changes.*.kind.@update.move_path',
       'item.@mcpToolCall.id item.@mcpToolCall.server item.@mcpToolCall.tool',
       'item.@dynamicToolCall.id item.@dynamicToolCall.tool item.@webSearch.id item.@webSearch.query',
     ].join(' '),

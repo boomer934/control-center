@@ -18,6 +18,9 @@
 //   [early]      also asks approval for another turn before answering `turn/start`
 //   [reroute]    the provider reroutes the turn to another model
 //   [fail]       the turn fails with an error
+//   [patch-path:p]  the patch edits `p` (relative to the workspace, or absolute) instead
+//   [patch-move:p]  the patch also moves its file to `p`
+//   [patch-kind:k]  the change has kind type `k` (default `update`); `none` leaves out the kind
 //   [orphan]     starts a detached process that outlives this one, then like [hang]
 //   [orphan-exit] starts a detached process, then the server exits
 //   [orphan-pipe] like [orphan-exit], but the process inherits stdout and stderr: the server's
@@ -29,11 +32,14 @@
 //   FAKE_CODEX_ACCOUNT_REPLY  empty: `account/read` answers without an `account` field
 //   FAKE_CODEX_REVIEWER    approvals reviewer reported for the thread, whatever the app asked
 //   FAKE_CODEX_LOG         file to which every request the app sent is appended, one JSON per line
+//
+// Like the real server, a turn's `approvalPolicy` and `sandboxPolicy` last for the following turns
+// (phase 5j.1): under `never` no approval is asked and everything runs.
 //   FAKE_CODEX_ORPHAN      file to which the [orphan…] directives write the detached process's PID
 import { spawn } from 'node:child_process';
 import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
-import { join } from 'node:path';
+import { isAbsolute, join } from 'node:path';
 import { createInterface } from 'node:readline';
 
 const argv = process.argv.slice(2);
@@ -103,6 +109,8 @@ let threadId;
 let nextServerRequest = 0;
 const waitingAnswers = new Map();
 let current; // { id, interrupted, resolveInterrupt }
+let approvalPolicy = 'on-request';
+let sandboxPolicy;
 
 /** Sends a server request and waits for the app's answer. */
 function ask(method, params) {
@@ -231,7 +239,8 @@ async function playTurn(turnId, text) {
   };
   item('item/started', turnId, command);
   let commandStatus = 'completed';
-  if (text.includes('[approve]')) {
+  const asks = approvalPolicy !== 'never';
+  if (asks && text.includes('[approve]')) {
     const answer = await ask('item/commandExecution/requestApproval', {
       kind: /\[kind:(\w+)\]/.exec(text)?.[1] ?? 'command',
       ...(text.includes('[network]')
@@ -261,7 +270,14 @@ async function playTurn(turnId, text) {
 
   if (commandStatus === 'completed') {
     const worktreeWrite = text.includes('[worktree-write]');
-    const path = join(cwd, 'src', worktreeWrite ? 'index.ts' : 'app.ts');
+    const chosen = /\[patch-path:([^\]]+)\]/.exec(text)?.[1];
+    const moved = /\[patch-move:([^\]]+)\]/.exec(text)?.[1];
+    const kindType = /\[patch-kind:(\w+)\]/.exec(text)?.[1] ?? 'update';
+    const path = chosen
+      ? isAbsolute(chosen)
+        ? chosen
+        : join(cwd, chosen)
+      : join(cwd, 'src', worktreeWrite ? 'index.ts' : 'app.ts');
     const content = 'export const writer = "Codex";\n';
     const patch = {
       type: 'fileChange',
@@ -270,7 +286,14 @@ async function playTurn(turnId, text) {
       changes: [
         {
           path,
-          kind: { type: 'update', move_path: null },
+          ...(kindType === 'none'
+            ? {}
+            : {
+                kind: {
+                  type: kindType,
+                  move_path: moved ? (isAbsolute(moved) ? moved : join(cwd, moved)) : null,
+                },
+              }),
           diff: worktreeWrite
             ? `@@ -1 +1 @@\n-export const writer = "initial";\n+${content}`
             : '@@ -1 +1,2 @@\n-old\n+new\n+line\n',
@@ -279,7 +302,7 @@ async function playTurn(turnId, text) {
     };
     item('item/started', turnId, patch);
     let patchStatus = 'completed';
-    if (worktreeWrite || text.includes('[patch]')) {
+    if (asks && (worktreeWrite || text.includes('[patch]') || chosen)) {
       const answer = await ask('item/fileChange/requestApproval', {
         threadId,
         turnId,
@@ -292,7 +315,7 @@ async function playTurn(turnId, text) {
       if (decision === 'cancel') return finish(turnId, 'interrupted', null);
       if (decision !== 'accept' && decision !== 'acceptForSession') patchStatus = 'declined';
     }
-    if (worktreeWrite && patchStatus === 'completed') writeFileSync(path, content);
+    if ((worktreeWrite || chosen) && patchStatus === 'completed') writeFileSync(path, content);
     item('item/completed', turnId, { ...patch, status: patchStatus });
   }
   if (!ok()) return;
@@ -365,6 +388,11 @@ function answer(id, method, params) {
     case 'thread/start':
     case 'thread/resume': {
       threadId = method === 'thread/resume' ? params.threadId : randomUUID();
+      approvalPolicy = params.approvalPolicy ?? 'on-request';
+      sandboxPolicy = {
+        type: params.sandbox === 'workspace-write' ? 'workspaceWrite' : 'readOnly',
+        networkAccess: false,
+      };
       return {
         thread: { id: threadId, sessionId: threadId, cwd, status: { type: 'idle' }, turns: [] },
         model: 'gpt-6.2-sol',
@@ -374,10 +402,7 @@ function answer(id, method, params) {
         // like the real CLI, a missing reviewer falls back to the user's config
         approvalsReviewer:
           process.env.FAKE_CODEX_REVIEWER ?? params.approvalsReviewer ?? 'auto_review',
-        sandbox: {
-          type: params.sandbox === 'workspace-write' ? 'workspaceWrite' : 'readOnly',
-          networkAccess: false,
-        },
+        sandbox: sandboxPolicy,
         reasoningEffort: 'high',
       };
     }
@@ -386,6 +411,9 @@ function answer(id, method, params) {
       const turnId = randomUUID();
       const text = params.input?.[0]?.text ?? '';
       current = { id: turnId, interrupted: false, deaf: text.includes('[deaf]') };
+      // turn overrides last for the following turns, as on the real server
+      if (params.approvalPolicy) approvalPolicy = params.approvalPolicy;
+      if (params.sandboxPolicy) sandboxPolicy = params.sandboxPolicy;
       // an approval for another turn, sent before the app knows this turn's id
       if (text.includes('[early]'))
         void ask('item/commandExecution/requestApproval', {

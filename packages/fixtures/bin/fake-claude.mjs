@@ -17,11 +17,16 @@
 //   FAKE_CLAUDE_ARGV_LOG  file to which the received arguments are appended, one JSON per run
 //   FAKE_CLAUDE_INIT      answer to an `initialize` control request: a recording in ../sanitized
 //                         (default `claude-initialize.control`) or `silent` (no answer)
+//   FAKE_CLAUDE_NO_BYPASS  1: like a Claude whose settings forbid bypassPermissions, the run falls
+//                         back to `default` and says so in its init line
+//   FAKE_CLAUDE_REPORTED_MODE  the permission mode `initialize` and the init line report, whatever
+//                         was asked; `none` leaves it out of the `initialize` answer
 //   FAKE_CLAUDE_ORPHAN_PIPE  file: the run first starts a detached process that inherits stdout
 //                         and stderr and outlives it (the run's pipes stay open), and writes its PID
 //
-// A run whose first input line is the `initialize` control request (the app's catalog probe)
-// answers it and waits for the end of the input, without a fixture and without a turn.
+// An `initialize` control request is answered with the recording and the run's permission mode
+// (`current_permission_mode`). The catalog probe then ends its input: no fixture, no turn. A run
+// of the app sends its user message after the answer.
 // In permissions mode, [worktree-write] requests a real write to the test file src/index.ts.
 import { spawn } from 'node:child_process';
 import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
@@ -98,6 +103,20 @@ function runHook(command, payload) {
   });
 }
 
+/**
+ * The permission mode of this run, as Claude Code applies it (phase 5j.1): `--permission-mode`,
+ * except `bypassPermissions` when FAKE_CLAUDE_NO_BYPASS is set (Claude falls back to `default`).
+ */
+function permissionMode() {
+  if (process.env.FAKE_CLAUDE_REPORTED_MODE) return process.env.FAKE_CLAUDE_REPORTED_MODE;
+  const asked = flag('--permission-mode') ?? 'default';
+  // like Claude Code 2.1.326: `manual` (the name --help lists) is reported as `default`
+  if (asked === 'manual') return 'default';
+  return asked === 'bypassPermissions' && process.env.FAKE_CLAUDE_NO_BYPASS === '1'
+    ? 'default'
+    : asked;
+}
+
 const iso = (v) => (typeof v === 'string' && !Number.isNaN(Date.parse(v)) ? v : undefined);
 
 const emit = (message) => process.stdout.write(JSON.stringify(message) + '\n');
@@ -110,7 +129,14 @@ function configurationTurn(resume) {
     ['opus', 'claude-opus-5-5'],
   ]);
   const model = aliases.get(requested) ?? requested;
-  emit({ type: 'system', subtype: 'init', session_id, model, claude_code_version: '2.1.326' });
+  emit({
+    type: 'system',
+    subtype: 'init',
+    session_id,
+    model,
+    permissionMode: permissionMode(),
+    claude_code_version: '2.1.326',
+  });
   emit({
     type: 'assistant',
     session_id,
@@ -141,7 +167,14 @@ async function permissionTurn(lines, message, resume) {
   const prompt = message.message.content[0]?.text;
   const session_id = resume ?? 'fake-chat-session';
   const assistant = (content) => emit({ type: 'assistant', message: { content }, session_id });
-  emit({ type: 'system', subtype: 'init', session_id, claude_code_version: '2.1.322' });
+  const mode = permissionMode();
+  emit({
+    type: 'system',
+    subtype: 'init',
+    session_id,
+    permissionMode: mode,
+    claude_code_version: '2.1.322',
+  });
   emit({
     type: 'stream_event',
     parent_tool_use_id: null,
@@ -159,6 +192,20 @@ async function permissionTurn(lines, message, resume) {
     const id = 'worktree-write';
     const request_id = 'request-0';
     assistant([{ type: 'tool_use', name: 'Write', id, input }]);
+    // like Claude Code: acceptEdits applies an edit inside the folder, bypassPermissions anything
+    if (mode === 'acceptEdits' || mode === 'bypassPermissions') {
+      writeFileSync(input.file_path, input.content);
+      emit({
+        type: 'user',
+        session_id,
+        message: {
+          content: [{ type: 'tool_result', tool_use_id: id, content: 'ok', is_error: false }],
+        },
+      });
+      assistant([{ type: 'text', text: 'Claude wrote src/index.ts.' }]);
+      emit({ type: 'result', subtype: 'success', is_error: false, session_id });
+      return;
+    }
     emit({
       type: 'control_request',
       request_id,
@@ -211,6 +258,16 @@ async function permissionTurn(lines, message, resume) {
     const request_id = `request-${i}`;
     const input = { file_path: `${process.cwd()}\\example.txt`, command };
     assistant([{ type: 'tool_use', name: 'Bash', id, input }]);
+    // bypassPermissions runs commands without asking; acceptEdits still asks for them
+    if (mode === 'bypassPermissions') {
+      emit({
+        type: 'user',
+        message: {
+          content: [{ type: 'tool_result', tool_use_id: id, content: 'ran', is_error: false }],
+        },
+      });
+      continue;
+    }
     emit({
       type: 'control_request',
       request_id,
@@ -253,18 +310,20 @@ async function permissionTurn(lines, message, resume) {
   emit({ type: 'result', subtype: 'success', is_error: false, session_id });
 }
 
-async function initialize(request, closed) {
+/** Answers `initialize` with the run's permission mode, as Claude Code 2.1.326 does. */
+function initialize(request) {
   const init = process.env.FAKE_CLAUDE_INIT ?? 'claude-initialize.control';
-  if (init !== 'silent') {
-    if (!/^[a-z0-9][a-z0-9.-]{0,63}$/i.test(init)) throw new Error('FAKE_CLAUDE_INIT is invalid');
-    const [answer] = readJsonl(`${init}.jsonl`);
-    if (!answer) throw new Error(`no recording ${init}`);
-    answer.response.request_id = request.request_id;
-    if (process.env.FAKE_CLAUDE_VERSION)
-      answer.response.response.claude_code_version = process.env.FAKE_CLAUDE_VERSION;
-    emit(answer);
-  }
-  await closed;
+  if (init === 'silent') return;
+  if (!/^[a-z0-9][a-z0-9.-]{0,63}$/i.test(init)) throw new Error('FAKE_CLAUDE_INIT is invalid');
+  const [answer] = readJsonl(`${init}.jsonl`);
+  if (!answer) throw new Error(`no recording ${init}`);
+  answer.response.request_id = request.request_id;
+  if (process.env.FAKE_CLAUDE_VERSION)
+    answer.response.response.claude_code_version = process.env.FAKE_CLAUDE_VERSION;
+  const mode = permissionMode();
+  if (mode === 'none') delete answer.response.response.current_permission_mode;
+  else answer.response.response.current_permission_mode = mode;
+  emit(answer);
 }
 
 async function main() {
@@ -286,10 +345,13 @@ async function main() {
     });
   });
   const first = await lines.next();
-  const message = first.done ? undefined : JSON.parse(first.value);
+  let message = first.done ? undefined : JSON.parse(first.value);
   if (message?.type === 'control_request' && message.request?.subtype === 'initialize') {
-    await initialize(message, closed);
-    return;
+    initialize(message);
+    // the catalog probe ends its input here; a run sends its user message once the mode is known
+    const next = await lines.next();
+    if (next.done) return;
+    message = JSON.parse(next.value);
   }
   const name = process.env.FAKE_CLAUDE_FIXTURE ?? '';
   if (!NAME.test(name)) {
@@ -326,8 +388,12 @@ async function main() {
   const timeline = [];
   for (const line of stream) {
     at = iso(line.timestamp) ?? at;
-    if (line.type === 'system' && line.subtype === 'init' && process.env.FAKE_CLAUDE_VERSION)
-      line.claude_code_version = process.env.FAKE_CLAUDE_VERSION;
+    if (line.type === 'system' && line.subtype === 'init') {
+      if (process.env.FAKE_CLAUDE_VERSION)
+        line.claude_code_version = process.env.FAKE_CLAUDE_VERSION;
+      // the recording ran at `default`: the replay reports the mode this run was given
+      if (argv.includes('--permission-mode')) line.permissionMode = permissionMode();
+    }
     timeline.push({ kind: 'stream', at, value: line });
   }
   for (const h of hooks) timeline.push({ kind: 'hook', at: iso(h.capturedAt) ?? at, value: h });

@@ -9,6 +9,7 @@
 //   (none)       a command that reads `notes.txt`, a patch that edits `src/app.ts`, an answer
 //   [approve]    the command asks for approval first (decline → the command is declined)
 //   [patch]      the patch asks for approval first
+//   [worktree-write] requests approval and writes to the test file src/index.ts on acceptance
 //   [activity]   includes the plan, summary, subagent and search notifications from a fixture
 //   [hang]       starts answering, then waits for `turn/interrupt`
 //   [deaf]       like [hang], but never honours `turn/interrupt`
@@ -259,21 +260,26 @@ async function playTurn(turnId, text) {
   });
 
   if (commandStatus === 'completed') {
+    const worktreeWrite = text.includes('[worktree-write]');
+    const path = join(cwd, 'src', worktreeWrite ? 'index.ts' : 'app.ts');
+    const content = 'export const writer = "Codex";\n';
     const patch = {
       type: 'fileChange',
       id: `patch-${randomUUID()}`,
       status: 'inProgress',
       changes: [
         {
-          path: join(cwd, 'src', 'app.ts'),
+          path,
           kind: { type: 'update', move_path: null },
-          diff: '@@ -1 +1,2 @@\n-old\n+new\n+line\n',
+          diff: worktreeWrite
+            ? `@@ -1 +1 @@\n-export const writer = "initial";\n+${content}`
+            : '@@ -1 +1,2 @@\n-old\n+new\n+line\n',
         },
       ],
     };
     item('item/started', turnId, patch);
     let patchStatus = 'completed';
-    if (text.includes('[patch]')) {
+    if (worktreeWrite || text.includes('[patch]')) {
       const answer = await ask('item/fileChange/requestApproval', {
         threadId,
         turnId,
@@ -283,8 +289,10 @@ async function playTurn(turnId, text) {
       });
       if (!ok()) return;
       const decision = answer?.result?.decision;
+      if (decision === 'cancel') return finish(turnId, 'interrupted', null);
       if (decision !== 'accept' && decision !== 'acceptForSession') patchStatus = 'declined';
     }
+    if (worktreeWrite && patchStatus === 'completed') writeFileSync(path, content);
     item('item/completed', turnId, { ...patch, status: patchStatus });
   }
   if (!ok()) return;

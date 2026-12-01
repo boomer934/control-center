@@ -4,7 +4,12 @@ import type { AppInfo, AppUpdateStatus, GitCheckpoint } from '@control-center/ip
 import type { TerminalError } from '@control-center/ipc-contract/terminal';
 import type { WorkspaceState } from '@control-center/ipc-contract/workspace';
 import { SessionDock } from './chat/SessionDock';
-import { useAgentChat, type AgentChat, type ChatProvider } from './chat/useAgentChat';
+import {
+  useAgentChat,
+  type AgentChat,
+  type ChatProvider,
+  type SessionIdentity,
+} from './chat/useAgentChat';
 import { ErrorBoundary } from './errors/ErrorBoundary';
 import { ErrorConsole } from './errors/ErrorConsole';
 import { FaultProbe } from './errors/faults';
@@ -15,6 +20,8 @@ import { SECTIONS, shortcutFor, type SectionId } from './keys/registry';
 import { LiveMap, type DiffPreview } from './live/LiveMap';
 import { LiveInspection } from './live/LiveInspection';
 import { SessionTimeline } from './live/SessionTimeline';
+import type { Timeline, TimelineMark } from './live/replay';
+import { useSessionTimeline } from './live/useSessionTimeline';
 import { makeResolveFile } from './live/resolve';
 import { useReplay } from './live/useReplay';
 import { indexSnapshot } from './live/visible';
@@ -77,6 +84,10 @@ function LiveView({
   state,
   workspaceId,
   chat,
+  sessionTimeline,
+  onSwitchSession,
+  initialMark,
+  restoreFocus,
   terminalErrors,
   onCheckpoint,
   onHistory,
@@ -88,6 +99,10 @@ function LiveView({
   state: InfoState;
   workspaceId?: string;
   chat: AgentChat;
+  sessionTimeline?: Timeline;
+  onSwitchSession(session: SessionIdentity, mark?: TimelineMark): void;
+  initialMark?: TimelineMark;
+  restoreFocus?(): void;
   /** Errors the workspace's terminals found (phase 5e). */
   terminalErrors: readonly TerminalError[];
   onCheckpoint(checkpoint: GitCheckpoint, readOnly: boolean): void;
@@ -105,7 +120,12 @@ function LiveView({
     () => (mapIndex ? makeResolveFile(mapIndex.byPath) : undefined),
     [mapIndex],
   );
-  const replay = useReplay(chat.records, Boolean(chat.historyId && !chat.id));
+  const replay = useReplay(
+    chat.records,
+    Boolean(chat.historyId && !chat.id),
+    sessionTimeline,
+    initialMark,
+  );
   const historical = replay.at !== undefined;
   const reviewCheckpoint = useCallback(
     (checkpoint: GitCheckpoint) => onCheckpoint(checkpoint, historical || replay.archived),
@@ -204,6 +224,10 @@ function LiveView({
       <div className="live-timeline">
         <SessionTimeline
           replay={replay}
+          sessionTimeline={sessionTimeline}
+          activeSession={chat.id ?? chat.historyId}
+          onSwitchSession={onSwitchSession}
+          restoreFocus={restoreFocus}
           onHistory={onHistory}
           onCheckpoint={reviewCheckpoint}
           reviewDisabled={reviewDisabled}
@@ -227,6 +251,26 @@ function Placeholder({ route }: { route: Exclude<RouteId, 'live' | 'components' 
 export function App() {
   const [workspaces, setWorkspaces] = useState<WorkspaceState>({ active: null, recent: [] });
   const [workspaceNotice, setWorkspaceNotice] = useState('');
+  const [providers, setProviders] = useState<Record<string, ChatProvider>>({});
+  const [timelineSelection, setTimelineSelection] = useState<{ id: string; mark?: TimelineMark }>();
+  const clearTimelineSelection = useCallback(() => setTimelineSelection(undefined), []);
+  const workspaceId = workspaces.active?.id;
+  const claude = useAgentChat('claude', workspaceId);
+  const codex = useAgentChat('codex', workspaceId);
+  const provider = (workspaceId && providers[workspaceId]) || 'claude';
+  const active = provider === 'claude' ? claude : codex;
+  const activeId = active.id ?? active.historyId;
+  const sessionStreams = useMemo(() => {
+    const workspaceNames = new Map(workspaces.recent.map(({ id, name }) => [id, name]));
+    return [...claude.sessions, ...codex.sessions].map((session) => ({
+      ...session,
+      identity: {
+        ...session.identity,
+        workspaceName: workspaceNames.get(session.identity.workspaceId),
+      },
+    }));
+  }, [claude.sessions, codex.sessions, workspaces.recent]);
+  const sessionTimeline = useSessionTimeline(sessionStreams, activeId);
   const terminals = useTerminals();
   useEffect(() => {
     let alive = true;
@@ -253,15 +297,31 @@ export function App() {
     );
   }
 
-  function selectWorkspace(id: string): void {
+  async function selectWorkspace(id: string): Promise<boolean> {
     setWorkspaceNotice('');
-    void window.api.workspace.selectRecent({ id }).then(
-      (state) => {
-        if (state) setWorkspaces(state);
-        else setWorkspaceNotice('This folder is unavailable. Use Open folder to select it again.');
-      },
-      () => setWorkspaceNotice('Could not switch workspaces.'),
-    );
+    try {
+      const state = await window.api.workspace.selectRecent({ id });
+      if (state) {
+        setWorkspaces(state);
+        return true;
+      }
+      setWorkspaceNotice('This folder is unavailable. Use Open folder to select it again.');
+    } catch {
+      setWorkspaceNotice('Could not switch workspaces.');
+    }
+    return false;
+  }
+
+  function setProvider(value: ChatProvider) {
+    if (workspaceId) setProviders((previous) => ({ ...previous, [workspaceId]: value }));
+  }
+
+  async function switchSession(session: SessionIdentity, mark?: TimelineMark) {
+    if (session.workspaceId === workspaceId && session.provider === provider) return;
+    if (session.workspaceId !== workspaceId && !(await selectWorkspace(session.workspaceId)))
+      return;
+    setProviders((previous) => ({ ...previous, [session.workspaceId]: session.provider }));
+    setTimelineSelection({ id: session.id, mark });
   }
 
   return (
@@ -272,6 +332,14 @@ export function App() {
       chooseFolder={chooseFolder}
       selectWorkspace={selectWorkspace}
       terminals={terminals}
+      claude={claude}
+      codex={codex}
+      provider={provider}
+      setProvider={setProvider}
+      sessionTimeline={sessionTimeline}
+      switchSession={switchSession}
+      timelineSelection={timelineSelection}
+      clearTimelineSelection={clearTimelineSelection}
     />
   );
 }
@@ -282,19 +350,41 @@ function AppShell({
   chooseFolder,
   selectWorkspace,
   terminals,
+  claude,
+  codex,
+  provider,
+  setProvider,
+  sessionTimeline,
+  switchSession,
+  timelineSelection,
+  clearTimelineSelection,
 }: {
   workspaces: WorkspaceState;
   workspaceNotice: string;
   chooseFolder(): void;
-  selectWorkspace(id: string): void;
+  selectWorkspace(id: string): Promise<boolean>;
   terminals: Terminals;
+  claude: AgentChat;
+  codex: AgentChat;
+  provider: ChatProvider;
+  setProvider(provider: ChatProvider): void;
+  sessionTimeline?: Timeline;
+  switchSession(session: SessionIdentity, mark?: TimelineMark): Promise<void>;
+  timelineSelection?: { id: string; mark?: TimelineMark };
+  clearTimelineSelection(): void;
 }) {
   const [info, setInfo] = useState<InfoState>({ kind: 'loading' });
   const workspaceId = workspaces.active?.id;
-  const [provider, setProvider] = useState<ChatProvider>('claude');
-  const claude = useAgentChat('claude', workspaceId);
-  const codex = useAgentChat('codex', workspaceId);
   const chat = provider === 'claude' ? claude : codex;
+  // Both agents can run in this worktree: Git and checkpoint actions wait for either one.
+  const worktreeBusy =
+    claude.status === 'running' || claude.pending || codex.status === 'running' || codex.pending;
+  // A session out of view may be the one waiting for approval.
+  const waitingElsewhere = chat.permissions.length
+    ? undefined
+    : [...claude.sessions, ...codex.sessions].find((session) => session.permissions > 0);
+  const activeSelection =
+    timelineSelection?.id === (chat.id ?? chat.historyId) ? timelineSelection : undefined;
   const [checkpoint, setCheckpoint] = useState<{ value: GitCheckpoint; readOnly: boolean }>();
   const [gitRevision, setGitRevision] = useState(0);
   const [restoreNotice, setRestoreNotice] = useState('');
@@ -304,7 +394,14 @@ function AppShell({
   const [showHistory, setShowHistory] = useState(false);
   const { layout, setLayout } = useWorkspaceLayout(workspaceId);
   const { bottomOpen, bottomDock, rightOpen, compactBar } = layout;
-  const [route, go] = useRoute(workspaceId ? (layout.route ?? 'live') : undefined);
+  const [route, go] = useRoute(
+    workspaceId ? (activeSelection ? 'live' : (layout.route ?? 'live')) : undefined,
+  );
+  const restoreTimelineFocus = useCallback(() => {
+    if (activeSelection && !activeSelection.mark)
+      setLayout((value) => ({ ...value, rightOpen: true }));
+    clearTimelineSelection();
+  }, [activeSelection, clearTimelineSelection, setLayout]);
   const [palette, setPalette] = useState<'commands' | 'workspace' | null>(null);
   const [helpOpen, setHelpOpen] = useState(false);
   const errors = useErrorList();
@@ -540,6 +637,15 @@ function AppShell({
           state={info}
           workspaceId={workspaceId}
           chat={chat}
+          sessionTimeline={sessionTimeline}
+          onSwitchSession={(session, mark) => {
+            setShowHistory(false);
+            if (!mark && session.workspaceId === workspaceId)
+              setLayout((value) => ({ ...value, rightOpen: true }));
+            void switchSession(session, mark);
+          }}
+          initialMark={activeSelection?.mark}
+          restoreFocus={activeSelection ? restoreTimelineFocus : undefined}
           terminalErrors={terminals.errorsFor(workspaceId)}
           onCheckpoint={reviewCheckpoint}
           onHistory={workspaceId ? openHistory : undefined}
@@ -554,7 +660,7 @@ function AppShell({
                   setDraftFocus(true);
                 }
           }
-          reviewDisabled={chat.status === 'running' || chat.pending}
+          reviewDisabled={worktreeBusy}
           openGit={() => go('git')}
           chooseWorkspace={toggleWorkspaces}
         />
@@ -578,7 +684,7 @@ function AppShell({
       <GitView
         key={workspaceId}
         workspaceId={workspaceId}
-        running={chat.status === 'running' || chat.pending}
+        running={worktreeBusy}
         revision={gitRevision}
         onCheckpoint={reviewCheckpoint}
         onDraft={
@@ -751,8 +857,16 @@ function AppShell({
         onToggleProblems={toggleProblems}
         workspace={workspaces.active}
         sessionName={chat.id ? chat.name : undefined}
-        waiting={chat.permissions.length > 0}
+        waiting={chat.permissions.length > 0 || Boolean(waitingElsewhere)}
         onShowSession={() => {
+          setShowHistory(false);
+          const waiting = waitingElsewhere?.identity;
+          if (waiting && waiting.workspaceId !== workspaceId) {
+            // The new workspace opens on the Live view with its session dock (restoreTimelineFocus).
+            void switchSession(waiting);
+            return;
+          }
+          if (waiting) setProvider(waiting.provider);
           setLayout((value) => ({ ...value, rightOpen: true }));
           setPermissionFocus((value) => value + 1);
         }}

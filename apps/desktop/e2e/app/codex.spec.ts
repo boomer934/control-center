@@ -65,6 +65,28 @@ const sentRequests = async () =>
     .filter(Boolean)
     .map((l) => JSON.parse(l) as { method?: string; params?: Record<string, unknown> });
 
+test('writes the fixture file only after approving the Codex patch', async () => {
+  const source = join(fixture, 'Project', 'src');
+  const file = join(source, 'index.ts');
+  const initial = 'export const writer = "initial";\n';
+  await mkdir(source);
+  await writeFile(file, initial);
+
+  const dock = page.getByRole('complementary', { name: 'Session' });
+  await dock.getByRole('combobox', { name: 'Agent' }).selectOption('codex');
+  await dock.getByRole('textbox', { name: 'Message Codex' }).fill('[worktree-write] Test Codex');
+  await dock.getByRole('button', { name: 'Send', exact: true }).click();
+  const request = dock.getByRole('region', { name: 'Allow Patch?' });
+  await expect(request.getByLabel('Tool arguments')).toContainText('index.ts');
+  expect(await readFile(file, 'utf8')).toBe(initial);
+
+  await request.getByRole('button', { name: 'Approve', exact: true }).click();
+  const timeline = page.getByRole('region', { name: 'Session timeline' });
+  await expect(timeline.getByRole('button', { name: 'apply_patch · src/index.ts' })).toBeVisible();
+  await expect(timeline).toContainText('Turn completed');
+  expect(await readFile(file, 'utf8')).toBe('export const writer = "Codex";\n');
+});
+
 test('uses the Codex chat, approval, live configuration and saved replay', async () => {
   const dock = page.getByRole('complementary', { name: 'Session' });
   const provider = dock.getByRole('combobox', { name: 'Agent' });
@@ -89,7 +111,7 @@ test('uses the Codex chat, approval, live configuration and saved replay', async
   await send('[approve] Read the project notes');
   const approval = dock.getByRole('region', { name: /^Allow / });
   await expect(approval.getByLabel('Tool arguments')).toContainText('notes.txt');
-  await expect(provider).toBeDisabled();
+  await expect(provider).toBeEnabled();
   await approval.getByRole('button', { name: 'Approve', exact: true }).click();
   await expect(completed).toHaveCount(1);
   await expect(agents).toContainText('gpt-6.2-sol · low');

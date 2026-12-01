@@ -10,11 +10,14 @@ import {
   type ProjectSnapshot,
 } from '@control-center/project-model/schema';
 import { routeParam } from '../shell/route';
+import type { ChatProvider } from '../chat/identity';
 import { FIXTURE_PROJECT, fixture, projectFile as file } from './labFixtures';
 import { makeResolveFile } from './resolve';
 import { indexSnapshot } from './visible';
 import { LiveMap, type DiffPreview } from './LiveMap';
 import { LiveInspection } from './LiveInspection';
+import type { SessionStream } from './replay';
+import { useSessionTimeline } from './useSessionTimeline';
 import { SessionTimeline } from './SessionTimeline';
 import type { EventRecord } from './useMapActivity';
 import { useReplay } from './useReplay';
@@ -57,7 +60,7 @@ const FAKE_DIFF: DiffPreview = {
 const BENCH_DIRS = 10;
 const BENCH_PER_DIR = 52;
 const BENCH_TOUCHED = 500;
-const EVENTS_PER_SECOND = 20;
+const EVENTS_PER_STREAM_SECOND = 10;
 
 function benchProject(): ProjectSnapshot {
   const files: ProjectFile[] = [];
@@ -76,6 +79,7 @@ function benchProject(): ProjectSnapshot {
 
 let seq = 0;
 function event<T extends AgentEvent['type']>(
+  provider: ChatProvider,
   type: T,
   agentId: 'main' | 'sub:bench',
   at: number,
@@ -96,18 +100,22 @@ function event<T extends AgentEvent['type']>(
   return {
     schemaVersion: SCHEMA_VERSION,
     id: `b${n}`,
-    sessionId: 'bench',
+    sessionId: provider,
     seq: n,
     timestamp: new Date(at).toISOString(),
     source: 'hooks',
-    provider: 'claude',
+    provider,
     agentId,
     type,
     ...fields,
   } as AgentEvent;
 }
 
-function useBench(snapshot: ProjectSnapshot, running: boolean): EventRecord[] {
+function useBench(
+  snapshot: ProjectSnapshot,
+  running: boolean,
+  provider: ChatProvider,
+): EventRecord[] {
   const paths = useMemo(
     () => snapshot.files.slice(0, BENCH_TOUCHED).map((f) => f.path),
     [snapshot],
@@ -116,18 +124,26 @@ function useBench(snapshot: ProjectSnapshot, running: boolean): EventRecord[] {
     // Every file read once a minute ago: all 500 are on the map, idle.
     const t = Date.now() - 60_000;
     const events: AgentEvent[] = [
-      event('session.started', 'main', t, {}),
-      event('agent.spawned', 'sub:bench', t, { parentAgentId: 'main', name: 'Explore' }),
+      event(provider, 'session.started', 'main', t, {}),
+      event(provider, 'agent.spawned', 'sub:bench', t, { parentAgentId: 'main', name: 'Explore' }),
     ];
     paths.forEach((path, i) => {
       const agent = i % 2 ? 'main' : 'sub:bench';
       const id = `seed${i}`;
       events.push(
-        event('tool.called', agent, t, { toolUseId: id, tool: 'Read', kind: 'read', target: path }),
+        event(provider, 'tool.called', agent, t, {
+          toolUseId: id,
+          tool: 'Read',
+          kind: 'read',
+          target: path,
+        }),
       );
-      events.push(event('tool.completed', agent, t + 5, { toolUseId: id }));
+      events.push(event(provider, 'tool.completed', agent, t + 5, { toolUseId: id }));
       events.push(
-        event('file.read', agent, t + 5, { toolUseId: id, file: { path, external: false } }),
+        event(provider, 'file.read', agent, t + 5, {
+          toolUseId: id,
+          file: { path, external: false },
+        }),
       );
     });
     return [{ kind: 'events', events }];
@@ -148,26 +164,29 @@ function useBench(snapshot: ProjectSnapshot, running: boolean): EventRecord[] {
       const step = i % 3;
       const e =
         step === 0
-          ? event('tool.called', agent, now, {
+          ? event(provider, 'tool.called', agent, now, {
               toolUseId: id,
               tool: write ? 'Edit' : 'Read',
               kind: write ? 'write' : 'read',
               target: path,
             })
           : step === 1
-            ? event('tool.completed', agent, now, { toolUseId: id })
+            ? event(provider, 'tool.completed', agent, now, { toolUseId: id })
             : write
-              ? event('file.written', agent, now, {
+              ? event(provider, 'file.written', agent, now, {
                   toolUseId: id,
                   file: { path, external: false },
                   op: 'edit',
                   diff: { add: 2, del: 1 },
                 })
-              : event('file.read', agent, now, { toolUseId: id, file: { path, external: false } });
+              : event(provider, 'file.read', agent, now, {
+                  toolUseId: id,
+                  file: { path, external: false },
+                });
       setRecords((previous) => [...previous, { kind: 'events', events: [e] }]);
-    }, 1000 / EVENTS_PER_SECOND);
+    }, 1000 / EVENTS_PER_STREAM_SECOND);
     return () => clearInterval(timer);
-  }, [running, paths]);
+  }, [running, paths, provider]);
 
   return records;
 }
@@ -180,11 +199,48 @@ function Bench() {
   const index = useMemo(() => indexSnapshot(snapshot), [snapshot]);
   const resolveFile = useMemo(() => makeResolveFile(index.byPath), [index]);
   const [running, setRunning] = useState(false);
-  const records = useBench(snapshot, running);
+  const [provider, setProvider] = useState<ChatProvider>('claude');
+  const claude = useBench(snapshot, running, 'claude');
+  const codex = useBench(snapshot, running, 'codex');
+  const records = provider === 'claude' ? claude : codex;
+  const streams = useMemo(
+    (): SessionStream[] => [
+      {
+        identity: { id: 'claude', provider: 'claude', workspaceId: 'claude' },
+        records: claude,
+        status: 'Working',
+        live: true,
+      },
+      {
+        identity: { id: 'codex', provider: 'codex', workspaceId: 'codex' },
+        records: codex,
+        status: 'Working',
+        live: true,
+      },
+    ],
+    [claude, codex],
+  );
+  const timeline = useSessionTimeline(streams);
+  const replay = useReplay([], false, timeline);
   useEffect(() => {
     (window as unknown as { __mapBench?: (on: boolean) => void }).__mapBench = setRunning;
   }, []);
-  return <LiveMap index={index} resolveFile={resolveFile} records={records} />;
+  return (
+    <div className="live-view">
+      <LiveMap index={index} resolveFile={resolveFile} records={records} at={replay.at} />
+      <div className="live-timeline">
+        <SessionTimeline
+          replay={replay}
+          sessionTimeline={timeline}
+          activeSession={provider}
+          onSwitchSession={(session, mark) => {
+            setProvider(session.provider);
+            replay.seek(mark?.at, mark);
+          }}
+        />
+      </div>
+    </div>
+  );
 }
 
 function FixtureReplay({ records }: { records: EventRecord[] }) {

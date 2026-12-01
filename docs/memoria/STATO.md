@@ -41,7 +41,7 @@ _Ultimo aggiornamento 2026-12-01 (sera): **6.0 contratto infra unita su `main`**
 
 Claude: `docs/6-0-chiusura` nella cartella principale, da `main` `007eec1` (solo memoria); `feat/6-infra-contract` è unito (PR #105) e cancellato in locale; `feat/5j1-access-levels` è unito (PR #104) e si può cancellare; `docs/fine-sessione-job-object`; `feat/job-object-kill` (PR #98), `docs/job-object-merged` (PR #99) e `fix/job-object-review` (PR #100) sono uniti e cancellati in locale; `feat/5g1-session-isolation` è unito (PR #96) e cancellato. `docs/chiusura-5f2` e `docs/collaudo-5h6` sono uniti. `fix/pty-env-filter` (PR #88, `b64ad39`) e `fix/compat-probe-install` (PR #89, `54d1e3e`) sono uniti; anche `feat/compat-watch`, `feat/revisione-frontend`, `feat/codex-capabilities` e `feat/capabilities-contract` sono uniti e si possono cancellare; resta da rimuovere `fix/hooks-bridge-hardening` (PR #76 unita). La chiusura della Fase 5 è sul branch della sessione cloud `claude/funny-archimedes-8ecsji`.
 
-**Codex:** `fix/5j5-ui-debt` nel worktree `control-center-codex`, riallineato a `origin/main` (`85cb458`). Le fasi 5g.2 e 5f.2 e le sotto-fasi Codex della 5h sono su `main`.
+**Codex:** `fix/5j5-ui-debt` nel worktree `control-center-codex`, riallineato a `origin/main` (`8151b83`). Le fasi 5g.2 e 5f.2 e le sotto-fasi Codex della 5h sono su `main`.
 
 ## Punto di ripresa
 

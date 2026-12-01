@@ -1,5 +1,12 @@
 # Storia del progetto
 
+## 2026-12-01 — 5j.5 riallineata dopo 6.0 e 5j.2
+
+- **Fatto.** Ribasati i due commit di `fix/5j5-ui-debt` su `8151b83` e risolti i conflitti nella memoria, mantenendo le voci su 6.0 e 5j.2. Gli otto debiti UI e i quattro rilievi della 5g.2 conservano la [copertura documentata](FASE_5j.md#5j5--debito-ui-codex-in-parallelo-alla-5j1).
+- **Decisioni.** Conservata la baseline precedente fino alla raccolta delle immagini dal runner Windows.
+- **Verifiche.** `pnpm verify`: 866 passati, 7 saltati e zero errori di lint. Benchmark della mappa al 36,3% del thread principale. Impeccable senza rilievi nel codice esaminato. Controllate le immagini locali dello stato di errore nei due temi.
+- **Problemi.** I confronti visivi della mappa nei due temi divergono dalle baseline precedenti. Restano le immagini dalla CI Windows e la revisione Claude `/code-review medium`.
+
 ## 2026-12-01 — Verifica della 5j.5 dopo il riallineamento a main
 
 - **Fatto.** Riallineato `fix/5j5-ui-debt` a `85cb458`. Otto debiti UI e quattro rilievi 5g.2 hanno un test ciascuno, elencati in [FASE_5j.md](FASE_5j.md#5j5--debito-ui-codex-in-parallelo-alla-5j1).

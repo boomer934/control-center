@@ -152,7 +152,8 @@ export function createDockerService(options: DockerServiceOptions) {
       // started before an action changed the list: it answers with the revision it started from,
       // lower than the one `changed` announced, so the renderer can tell it is stale and drop it
       if (startedAt !== generation) return { status: 'ok', revision: base, containers: list };
-      const shape = JSON.stringify(list.map((c) => [c.id, c.state, c.status]));
+      // the whole payload: a rename, a new port or label is a change the renderer must see
+      const shape = JSON.stringify(list);
       if (shape !== lastList) {
         lastList = shape;
         revision += 1;
@@ -186,8 +187,23 @@ export function createDockerService(options: DockerServiceOptions) {
       if (!yes || signal.aborted) return 'cancelled';
       // the setting may have been turned off while the dialog was open
       if (!(await settings.get()).allowContainerActions) return 'disabled';
-      // the page that asked may have gone while the setting was read
+      // read again right before the POST: the container may have been started, stopped or
+      // restarted by someone else while the dialog was open, and the effect of this action is
+      // judged against what it was when the action was sent, not when it was asked
+      let before: DockerInspect;
+      try {
+        before = await engine.inspect(request.id, signal);
+      } catch (error) {
+        return signal.aborted ? 'cancelled' : code(error);
+      }
+      // the page that asked may have gone meanwhile
       if (signal.aborted) return 'cancelled';
+      // whether `infra:changed` went out for this action
+      let notified = false;
+      const notify = () => {
+        notified = true;
+        containersChanged();
+      };
       const sentAt = Date.now();
       let markLost: () => void = () => undefined;
       const lost = new Promise<'pending'>((resolve) => {
@@ -195,17 +211,22 @@ export function createDockerService(options: DockerServiceOptions) {
       });
       const settled = engine.act(request.id, request.action).then(
         (): DockerActionResult => {
-          containersChanged();
+          notify();
           return 'done';
         },
         async (error: unknown): Promise<DockerActionResult> => {
-          // refused before it reached the Engine: nothing happened
-          if (!(error instanceof DockerError && error.sent)) return code(error);
+          if (!(error instanceof DockerError && error.sent)) {
+            // the Engine answered with an error: a restart may have stopped the container and
+            // then failed to start it, so the list is read again; only a request that never
+            // reached the Engine (no pipe) changed nothing
+            if (code(error) !== 'unavailable') notify();
+            return code(error);
+          }
           // sent, then the answer was lost: the Engine may still be doing it (a slow restart
           // goes on after the client disconnects), so the container is watched until it settles
           markLost();
-          await reconcile(request.id, request.action, target, sentAt);
-          containersChanged();
+          await reconcile(request.id, request.action, before, sentAt);
+          notify();
           return 'pending';
         },
       );
@@ -216,9 +237,11 @@ export function createDockerService(options: DockerServiceOptions) {
       const outcome = await Promise.race([settled, late, lost]);
       clearTimeout(timer);
       if (outcome === 'pending') {
-        // no other action starts until the Engine answers or the container has settled
+        // no other action starts until the Engine answers or the container has settled; the
+        // renderer was told `pending`, so whatever the end it hears `infra:changed`
         release = false;
         void settled.finally(() => {
+          if (!notified) notify();
           acting = false;
         });
       }

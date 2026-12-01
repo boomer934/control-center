@@ -99,6 +99,14 @@ describe('container list', () => {
     expect(again).toMatchObject({ status: 'ok', revision: 1 });
     docker?.setContainers(FAKE_CONTAINERS.slice(0, 1));
     await expect(service.containers(OWNER)).resolves.toMatchObject({ revision: 2 });
+    // same ids, states and statuses: only the name changed
+    docker?.setContainers(
+      FAKE_CONTAINERS.slice(0, 1).map((c) => ({ ...c, Names: ['/shop-web-renamed'] })),
+    );
+    await expect(service.containers(OWNER)).resolves.toMatchObject({
+      revision: 3,
+      containers: [{ name: 'shop-web-renamed' }],
+    });
   });
 });
 
@@ -253,17 +261,20 @@ describe('container actions', () => {
 
 const T0 = '2026-12-01T10:00:00.000000001Z';
 const T1 = '2026-12-01T10:00:12.000000001Z';
+const T2 = '2026-12-01T10:00:30.000000001Z';
 
 /** A stub Engine whose answers the test releases one by one. */
 function stubEngine() {
   const lists: Array<(value: DockerContainer[]) => void> = [];
-  // what each inspect reads, in order; then running since T0
+  // what each inspect reads, in order; then the last one again (at first, running since T0)
   const states: Array<[DockerInspect['state'], string]> = [];
+  let last: [DockerInspect['state'], string] = ['running', T0];
   let act: () => Promise<void> = async () => undefined;
   const engine: DockerEngine = {
     list: () => new Promise((resolve) => lists.push(resolve)),
     inspect: async (id) => {
-      const [state, startedAt] = states.shift() ?? ['running', T0];
+      last = states.shift() ?? last;
+      const [state, startedAt] = last;
       return { id, name: 'web', image: 'img', state, startedAt, tty: false };
     },
     act: () => act(),
@@ -378,6 +389,56 @@ describe('container actions without an answer', () => {
     await expect(service.action(OWNER, { id: FAKE_WEB_ID, action: 'start' }, live)).resolves.toBe(
       'done',
     );
+  });
+
+  it('judge the effect against the container as it was when the action was sent, not asked', async () => {
+    const { service, changed, states, setAct } = stubEngine();
+    // stopped when asked; started by someone else while the dialog was open
+    states.push(['exited', T0], ['running', T1]);
+    setAct(() => Promise.reject(new DockerError('unavailable', 'pipe closed', true)));
+    await expect(service.action(OWNER, { id: FAKE_WEB_ID, action: 'restart' }, live)).resolves.toBe(
+      'pending',
+    );
+    setAct(async () => undefined);
+    // running since T1 is how it was before the restart, not its effect
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    await expect(service.action(OWNER, { id: FAKE_WEB_ID, action: 'start' }, live)).resolves.toBe(
+      'busy',
+    );
+    expect(changed).not.toHaveBeenCalled();
+    states.push(['running', T2]);
+    await until(() => changed.mock.calls.length === 1);
+  });
+
+  it('announce a change when an error answer arrives after pending, and release the lock', async () => {
+    const { service, changed, setAct } = stubEngine();
+    let fail: (() => void) | undefined;
+    setAct(
+      () =>
+        new Promise<void>((_, reject) => {
+          fail = () => reject(new DockerError('failed', 'Docker action failed'));
+        }),
+    );
+    // answerMs is 1000 in the stub
+    await expect(service.action(OWNER, { id: FAKE_WEB_ID, action: 'restart' }, live)).resolves.toBe(
+      'pending',
+    );
+    expect(changed).not.toHaveBeenCalled();
+    fail?.();
+    await until(() => changed.mock.calls.length === 1);
+    setAct(async () => undefined);
+    await expect(service.action(OWNER, { id: FAKE_WEB_ID, action: 'start' }, live)).resolves.toBe(
+      'done',
+    );
+  });
+
+  it('announce a change when the Engine answers an action with an error', async () => {
+    const { service, changed, setAct } = stubEngine();
+    setAct(() => Promise.reject(new DockerError('failed', 'Docker action failed')));
+    await expect(service.action(OWNER, { id: FAKE_WEB_ID, action: 'restart' }, live)).resolves.toBe(
+      'failed',
+    );
+    expect(changed).toHaveBeenCalledOnce();
   });
 
   it('release the lock after the longest wait when the action never shows its effect', async () => {

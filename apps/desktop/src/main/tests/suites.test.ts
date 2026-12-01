@@ -1,4 +1,4 @@
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -9,7 +9,8 @@ import { detectSuites, npmSuites, pytestSuite, suiteSignature } from './suites';
 
 const dirs: string[] = [];
 const temp = async () => {
-  const dir = await mkdtemp(join(tmpdir(), 'cc-tests-'));
+  // a workspace root is canonical: CI's temp folder is a short 8.3 path
+  const dir = await realpath(await mkdtemp(join(tmpdir(), 'cc-tests-')));
   dirs.push(dir);
   return dir;
 };

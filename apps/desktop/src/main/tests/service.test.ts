@@ -1,6 +1,6 @@
 import type { ChildProcess } from 'node:child_process';
 import { EventEmitter } from 'node:events';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
@@ -40,7 +40,8 @@ afterEach(async () => {
 });
 
 async function setup(options: { confirmed?: boolean; answer?: boolean } = {}) {
-  const root = await mkdtemp(join(tmpdir(), 'cc-test-runs-'));
+  // a workspace root is canonical: CI's temp folder is a short 8.3 path
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'cc-test-runs-')));
   dirs.push(root);
   await writeFile(join(root, 'a.test.ts'), '');
   const emitted = new Map<string, AppEventDraft[]>([

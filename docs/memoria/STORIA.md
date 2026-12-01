@@ -1,5 +1,11 @@
 # Storia del progetto
 
+## 2026-12-01 — Revisione a posteriori della 5g.2
+
+- **Fatto.** L'utente ha unito la PR #102 (5g.2, `9ce1126`) prima della revisione di Claude. `/code-review high` sul diff: 4 rilievi minori, nessuno bloccante, assegnati alla 5j.5. Su `main`: `pnpm verify` verde (700 test) ed E2E `live-sessions`, `claude`, `codex`, `security` verdi (32). Riallineata la PR #103 del piano a `main` (conflitto in `STORIA.md`).
+- **Problemi.** La prova con le due CLI reali non è passata: la sessione OAuth di Claude Code 2.1.326 è scaduta. L'errore è rimasto nella sessione di `ClaudeTree`, mentre Codex in `CodexTree` restava in attesa di approvazione. `codex/session.test.ts` è caduto una volta sotto carico (`PROBLEMI_NOTI.md`).
+- **Prossimo.** Login di Claude Code da parte dell'utente, poi prova reale della 5g e chiusura.
+
 ## 2026-12-01 — Piano esecutivo definitivo fino alla v1.0
 
 - **Perché.** Nella prova d'uso, l'utente ha trovato Claude e Codex indistinguibili (stessa scintilla, stesso colore). Ha chiesto anche:

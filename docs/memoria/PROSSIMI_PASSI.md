@@ -10,8 +10,8 @@ In ordine. Il riferimento tra parentesi è alla fase di `PIANO.md`. Le voci fatt
 
 **G1, adesso:**
 
-- **[Claude] (5g.2, revisione)** Opus 5.5 · high. Alla PR #102 rebasata: `/code-review high` e criteri della 5g con le due CLI reali su Windows (sotto).
-- **[Codex] (5g.2)** `gpt-6.2-sol` · high. Rebase della PR #102 su `main` (oggi in conflitto), poi correzioni della revisione. Al merge, l'utente unisce anche la PR #60 (release 1.4.0).
+- **[Claude] (5g, prova reale)** Opus 5.5 · high. Revisione a posteriori della PR #102 fatta (4 rilievi minori → 5j.5). Resta la prova con le due CLI reali: l'utente rifà `claude /login` (sessione OAuth scaduta), poi `CC_REAL_LIVE_SESSIONS=1 npx playwright test --project=app e2e/app/live-sessions.spec.ts -g "signed-in CLIs"` da `apps/desktop`.
+- ✅ **[Codex] (5g.2)** Unita con la [PR #102](https://github.com/boomer934/control-center/pull/102) (`9ce1126`, 2026-12-01). L'utente unisce anche la PR #60 (release 1.4.0).
 
 **G2, dopo il merge della 5g.2:**
 
@@ -37,7 +37,7 @@ I filoni avanzano in worktree distinti secondo [CORSIE.md](CORSIE.md#priorità-c
 - ✅ **[Codex] (5f.2)** Unita con la [PR #78](https://github.com/boomer934/control-center/pull/78) (`43d5e72`): chat Codex, scelta di modello ed effort per entrambi i provider, avviso al cambio modello, eventi in Vista Live e replay.
 - ✅ **[Claude] (5g.1)** Unita su `main` con la [PR #96](https://github.com/boomer934/control-center/pull/96) (`a12525f`, ADR 0021) dopo la revisione incrociata di Codex (due rilievi corretti).
 - ✅ **[Claude] (F4.1, ADR 0022)** Job Object per le run di `claude` e l'app-server `codex` unito con le PR [#98](https://github.com/boomer934/control-center/pull/98) e [#100](https://github.com/boomer934/control-center/pull/100) (`d415b41`).
-- **[Claude] (5g.2, revisione)** Alla PR della 5g.2: `/code-review high` e prova dei criteri della 5g con le due CLI reali su Windows.
+- ✅ **[Claude] (5g.2, revisione)** Fatta a posteriori su `main` il 2026-12-01; resta la prova reale (sopra).
 - ✅ **[Codex] (5g.2, disegno della timeline — subentro Claude, Opus 5.5 high)** Fatto il 2026-12-01 (`2bf24c8`): benchmark al 28,9%, E2E mirati verdi, Impeccable nei due temi. Scostamenti dal piano: fino a 60 segni la corsia resta com'era (anche oltre 3 righe), altrimenti 2 righe di segni più la riga dei gruppi; il limite di 4 aggiornamenti/s resta solo per i nuovi eventi. Piano originale:
   1. Spostare `packLane` da `SessionTimeline.tsx` a `live/timelineLayout.ts` (puro, testabile). Algoritmo lineare: segni già ordinati per tempo, si tiene solo la fine di ogni riga, massimo 3 righe per corsia.
   2. Raggruppamento: colonne larghe quanto un segno (`MARK_WIDTH`, ~20 colonne). I segni che non trovano posto diventano un gruppo, un solo pulsante con il conteggio («+42»). Al massimo ~60 pulsanti per corsia.
@@ -67,6 +67,11 @@ Prima di chiudere la 5g, eseguire i [criteri di accettazione](PIANO.md#criteri-d
 
 - **→ 5j.5** **(F3, test)** `e2e/app/dev.spec.ts` › "navigation to another loopback port is still blocked in dev" fallisce in locale il 2026-11-27: l'URL atteso è senza `#/live`. La navigazione resta bloccata; il test va aggiornato alla vista iniziale.
 - **→ 5j.5** **(revisione frontend, visti durante il lavoro)** Il pannello Agents mostra a volte "Writing · 0s" quando la sessione è già finita e l'orchestratore dice "done"; un comando lunghissimo riempie la colonna Agents senza troncarlo; "Open workspace" compare due volte nella schermata senza workspace (Live e Session); la minimappa resta poco leggibile con l'orchestratore sopra la mappa.
+- **→ 5j.5** **(5g.2, dalla revisione a posteriori di Claude)** Quattro rilievi minori:
+  - `useAgentChat.send` con esito `closed` tiene l'`id`: la sessione chiusa risulta `live` (allarga la scala della timeline condivisa) e il suo replay dice "Live" invece di "Replay · read-only". Correzione: `live` solo se `status !== 'closed'`, e chat chiusa trattata come archiviata in `useReplay`;
+  - `timelineSelection` in `App.tsx` si azzera solo da `restoreTimelineFocus`: se l'id della sessione nel workspace di arrivo non coincide, la selezione resta e più tardi riporta la vista Live al segno vecchio;
+  - `useReplay`: Play si ferma alla fine della timeline condivisa (`range.end`), non a quella della sessione attiva;
+  - `worktreeBusy` guarda solo le chat del workspace corrente: un agente in un altro workspace dello stesso worktree Git non disabilita il pannello Git (il main rifiuta comunque con `checkpoint-busy`).
 - **→ 5j.5** **(F5b, dall'audit della 5e)** Con il dock del terminale aperto la mappa si rimpicciolisce e la legenda copre l'ultima cartella (`test`): rifare il Fit quando cambia l'altezza della mappa. Nei nodi stretti una nota d'errore lascia pochi caratteri al nome del file.
 
 - **(F4.2, dalla revisione)** ✅ L'ambiente passato al pty è filtrato (`terminal/env.ts`, PR #88). Restano: i link dei Problems si risolvono rispetto alla cartella dell'app, quindi aprono solo se il workspace è il repo stesso; i link del terminale non coprono `file.ts(12,5):` né `file.ts:12:5:`; `chooseFolder` lancia un errore per una cartella non disponibile e finisce nei Problems (meglio un risultato esplicito); un `id` duplicato è segnalato come `limit` e il tetto di 8 terminali è globale; una voce dei recenti non più risolvibile non si può togliere; Notepad apre il percorso verificato come stringa (finestra TOCTOU, impatto basso); la regex su xterm in `apps/desktop/xterm-csp.ts` e l'ordine dei passi CI (il pacchetto ricompila node-pty prima dell'E2E) sono fragili.

@@ -12,6 +12,9 @@ const STEPS: Readonly<Record<number, Step>> = {
   // 2 → 3 (phase 5f): the `codex` provider and source, `session.started.effort` and
   // `session.configChanged` join. Every v2 event is a valid v3 event.
   2: (event) => ({ ...event, schemaVersion: 3 }),
+  // 3 → 4 (phase 5i.1, ADR 0025): `test.started`, `test.finished` and `file.diffAvailable` join.
+  // Every v3 event is a valid v4 event.
+  3: (event) => ({ ...event, schemaVersion: 4 }),
 };
 
 const isRecord = (v: unknown): v is Record<string, unknown> =>

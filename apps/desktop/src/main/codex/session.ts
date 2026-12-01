@@ -787,6 +787,9 @@ export async function openCodexSession(options: CodexSessionOptions): Promise<Co
     reportErrors(errors, at) {
       if (errors.length) emit(live.appErrors(errors, at.toISOString()));
     },
+    reportAppEvents(drafts, at) {
+      if (drafts.length) emit(live.appEvents(drafts, at.toISOString()));
+    },
     interrupt() {
       const current = turn;
       if (!current || status === 'closed') return false;

@@ -6,6 +6,7 @@ import { createRequire } from 'node:module';
 import {
   e2eConfirmContainerAction,
   e2eConfirmFullAccess,
+  e2eConfirmTestSuite,
   e2eDockerPipe,
   e2eMachineSnapshot,
   e2eOllamaPort,
@@ -30,6 +31,7 @@ import {
   type Emit,
   type EventReceiver,
 } from '@control-center/ipc-contract/main';
+import { createDiffTracker } from './agents/diff-tracker';
 import { createAgentPreferences } from './agents/preferences';
 import type { FullAccessRequest } from './agents/service';
 import { worktreeKey } from './agents/worktree';
@@ -42,7 +44,7 @@ import { createCodexDiscovery } from './codex/discovery';
 import { createCodexService } from './codex/service';
 import type { ErrorsService } from './errors/service';
 import { openExternalSafely } from './hardening';
-import { fail as failGit } from './git/repository';
+import { fail as failGit, GitFailure } from './git/repository';
 import { createGitService } from './git/service';
 import { createDockerEngine } from './infra/docker';
 import { createDockerService, type ContainerActionRequest } from './infra/docker-service';
@@ -58,6 +60,9 @@ import { coalesce, makeFailureRouter } from './ipc-events';
 import { createProjectService } from './project/service';
 import { isAppUrl } from './security/urls';
 import { createTerminalService } from './terminal/service';
+import { CONFIRM_BUTTON as TESTS_CONFIRM_BUTTON, testSuiteDialog } from './tests/dialogs';
+import { createTestService, type TestConfirmRequest } from './tests/service';
+import { createTestSuiteStore } from './tests/store';
 import { resolveShell } from './terminal/shells';
 import { createUpdateService } from './updates/service';
 import { openInEditor } from './workspace/editor';
@@ -98,6 +103,7 @@ function makeHandlers(
   agents: Handlers['agents'],
   capabilities: Handlers['capabilities'],
   git: Handlers['git'],
+  tests: Handlers['tests'],
   project: Handlers['project'],
   infra: Handlers['infra'],
 ): Handlers {
@@ -138,6 +144,7 @@ function makeHandlers(
     agents,
     capabilities,
     git,
+    tests,
     project,
     infra,
   };
@@ -256,6 +263,19 @@ function trustedWindowOf(owner: number): BrowserWindow | null {
   return win && !win.isDestroyed() && trustedWindowIds.has(win.id) ? win : null;
 }
 
+/**
+ * The native dialog before a test suite runs for the first time in a workspace, or after its
+ * command changed (phase 5i.1, ADR 0025): a renderer cannot allow a suite by itself.
+ */
+async function confirmTestSuite(owner: number, request: TestConfirmRequest): Promise<boolean> {
+  const scripted = e2eConfirmTestSuite();
+  if (scripted !== undefined) return scripted;
+  const win = trustedWindowOf(owner);
+  if (!win) return false;
+  const { response } = await dialog.showMessageBox(win, testSuiteDialog(request));
+  return response === TESTS_CONFIRM_BUTTON;
+}
+
 /** At most one `capabilities:changed` every this many ms: a read and its save are one reload. */
 const CAPABILITIES_CHANGED_DELAY_MS = 100;
 /** At most one `errors:changed` every this many ms: an error storm is one reload, not hundreds. */
@@ -337,6 +357,8 @@ export function registerIpc(
     return gitService.checkpoint(root, workspaceId, active, create, key);
   };
   const agentPreferences = createAgentPreferences(app.getPath('userData'));
+  /** Which session changed which file, across both providers (phase 5i.1). */
+  const diffs = createDiffTracker();
   const claudeSessions = createClaudeService({
     dataDir: app.getPath('userData'),
     preferences: agentPreferences.get,
@@ -345,6 +367,7 @@ export function registerIpc(
     models: () => claudeDiscovery.models(),
     onCapabilities: (read) => void capabilityService.record('claude', { ...read, additive: true }),
     prepareTurn: checkpointTurn,
+    diffs,
     programs: async () => {
       const claude = resolveClaude();
       const node = await resolveHookNode();
@@ -378,6 +401,16 @@ export function registerIpc(
     },
     onCapabilitiesChanged: () => codexDiscovery.invalidate(),
     prepareTurn: checkpointTurn,
+    diffs,
+  });
+  /** The open session `id` of window `owner`, whichever provider runs it (phase 5i.1). */
+  const sessionTarget = (owner: number | undefined, id: string) =>
+    claudeSessions.target(owner, id) ?? codexSessions.target(owner, id);
+  const testRuns = createTestService({
+    store: createTestSuiteStore(app.getPath('userData')),
+    find: sessionTarget,
+    confirm: confirmTestSuite,
+    report: errors.report,
   });
   /** A turn of either provider, or a checkpoint being taken, keeps the worktree busy (5g.1). */
   const agentsBusy = (key: string) =>
@@ -417,6 +450,7 @@ export function registerIpc(
         gitService.clearOwner(id);
         projects.closeOwner(id);
         docker.closeOwner(id);
+        testRuns.closeOwner(id);
         void claudeSessions.closeOwner(id).catch(() => {
           errors.logger.error('main', 'claude-window-close-failed');
         });
@@ -699,6 +733,43 @@ export function registerIpc(
       const ctx = await gitContext(workspaceId, senderId);
       return ctx ? gitService.restore(ctx, token) : unavailable;
     },
+    /**
+     * A file of an agent session (phase 5i.1): from the baseline of its turn that wrote it, in the
+     * session's own worktree, with whether the change is that session's alone.
+     */
+    sessionDiff: async ({ id, path }, { senderId }) => {
+      const target = sessionTarget(senderId, id);
+      if (!target) return { ok: false, error: 'closed' };
+      const found = diffs.lookup(target.key, path);
+      if (!found) return { ok: false, error: 'closed' };
+      if (!found.ok) return found;
+      if (!(await target.verify())) return { ok: false, error: 'workspace-unavailable' };
+      const stillOpen = () => sessionTarget(senderId, id)?.key === target.key;
+      try {
+        const patch = await gitService.turnDiff(
+          found.root,
+          found.workspaceId,
+          found.baseline,
+          path,
+          stillOpen,
+        );
+        return { ok: true, value: { patch, attributable: found.attributable } };
+      } catch (error) {
+        return { ok: false, error: error instanceof GitFailure ? error.reason : 'failed' };
+      }
+    },
+  };
+
+  const tests: Handlers['tests'] = {
+    list: ({ id }, { senderId }) =>
+      senderId === undefined ? { ok: false, error: 'closed' } : testRuns.list(senderId, id),
+    confirm: ({ id, suite }, { senderId }) =>
+      senderId === undefined ? 'closed' : testRuns.confirm(senderId, id, suite),
+    start: ({ id, suite, file }, { senderId }) =>
+      senderId === undefined
+        ? { ok: false, error: 'closed' }
+        : testRuns.start(senderId, id, suite, file),
+    cancel: ({ id }, { senderId }) => senderId !== undefined && testRuns.cancel(senderId, id),
   };
 
   const project: Handlers['project'] = {
@@ -741,6 +812,7 @@ export function registerIpc(
       agents,
       capabilities,
       git,
+      tests,
       project,
       infra,
     ),
@@ -771,6 +843,7 @@ export function registerIpc(
 
   return () => {
     updates.dispose();
+    testRuns.closeAll();
     claudeSessions.terminateAll();
     codexSessions.terminateAll();
     projects.dispose();

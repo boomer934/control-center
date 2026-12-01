@@ -1,6 +1,7 @@
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { SCHEMA_VERSION } from '@control-center/event-schema';
 import type { AgentConfig } from '@control-center/ipc-contract';
 import type { ClaudeUpdate } from '@control-center/ipc-contract/claude';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -153,7 +154,7 @@ describe('createCodexService', () => {
     options.onSessionId('01a21e97-6223-7a62-857e-ebdd926bb3d2');
     options.onEvents([
       {
-        schemaVersion: 3,
+        schemaVersion: SCHEMA_VERSION,
         id: `${ID}:0`,
         sessionId: ID,
         seq: 0,

@@ -10,6 +10,7 @@ import {
   effortSchema,
   SCHEMA_VERSION,
   type AgentEvent,
+  type AppEventDraft,
 } from '../schema';
 import type { ErrorDraft } from '../stack';
 import { EPOCH, failingCount, isObj, makeTools, num, short, str, type Obj } from './common';
@@ -270,9 +271,16 @@ export class LiveCodexSession {
 
   /** Errors the app found in the workspace's output (phase 5e). */
   appErrors(drafts: readonly ErrorDraft[], at: string): AgentEvent[] {
+    return this.appEvents(
+      drafts.map((draft) => ({ ...draft, type: 'error.detected' as const })),
+      at,
+    );
+  }
+
+  /** Events the app adds to this session itself (source `app`, phases 5e and 5i.1). */
+  appEvents(drafts: readonly AppEventDraft[], at: string): AgentEvent[] {
     const out: AgentEvent[] = [];
-    for (const draft of drafts)
-      this.emit({ ...draft, type: 'error.detected', timestamp: at }, out, 'app');
+    for (const draft of drafts) this.emit({ ...draft, timestamp: at } as Draft, out, 'app');
     return out;
   }
 

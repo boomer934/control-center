@@ -12,6 +12,7 @@ import {
   LiveClaudeSession,
   makeTextCleaner,
   type AgentEvent,
+  type AppEventDraft,
   type ErrorDraft,
 } from '@control-center/event-schema';
 import type { AgentAccessNotice, AgentConfig } from '@control-center/ipc-contract';
@@ -107,6 +108,8 @@ export interface ClaudeSession {
   respond(requestId: string, choice: ClaudePermissionChoice): boolean;
   /** Adds errors the app found in the workspace's output (phase 5e) to the session's events. */
   reportErrors(errors: readonly ErrorDraft[], at: Date): void;
+  /** Adds events the app produced itself (test runs, diffs: phase 5i.1) to the session's events. */
+  reportAppEvents(drafts: readonly AppEventDraft[], at: Date): void;
   /** Stops the running run. */
   interrupt(): boolean;
   /** Synchronous end of the running run, for app quit: no event is emitted after it. */
@@ -566,6 +569,9 @@ export async function openClaudeSession(options: ClaudeSessionOptions): Promise<
     respond: permissions.respond,
     reportErrors(errors, at) {
       if (errors.length) emit(live.appErrors(errors, at.toISOString()));
+    },
+    reportAppEvents(drafts, at) {
+      if (drafts.length) emit(live.appEvents(drafts, at.toISOString()));
     },
     interrupt() {
       if (!run) return false;

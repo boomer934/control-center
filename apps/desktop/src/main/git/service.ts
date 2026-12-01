@@ -1,5 +1,14 @@
 import { randomUUID } from 'node:crypto';
-import { GitPathSchema, type GitDiffTarget, type GitError } from '@control-center/ipc-contract';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import {
+  GitPathSchema,
+  type GitCheckpoint,
+  type GitDiffTarget,
+  type GitError,
+  type GitPatch,
+} from '@control-center/ipc-contract';
 import {
   applyRestore,
   branch,
@@ -41,6 +50,21 @@ interface Context {
 }
 
 const PREVIEW_TTL = 5 * 60_000;
+
+/**
+ * The snapshot a turn started from (phase 5i.1, ADR 0025): the session's first turn uses its
+ * checkpoint, the next ones a turn baseline (`refs/control-center/turns/…`).
+ */
+export interface TurnBaseline {
+  kind: 'checkpoint' | 'turn';
+  id: string;
+}
+
+/** What is saved before a turn: the checkpoint (first turn only) and the turn's baseline. */
+export interface TurnStart {
+  checkpoint: GitCheckpoint | null;
+  baseline: TurnBaseline | null;
+}
 
 interface Preview {
   token: string;
@@ -146,27 +170,81 @@ export function createGitService() {
     },
     /** Whether a panel write or a checkpoint holds the worktree `key`. */
     isLocked: (key: string) => locks.has(key),
+    /**
+     * Before a turn: the checkpoint of the session's first turn (`create`), or the baseline of a
+     * later one (phase 5i.1). A baseline that cannot be saved only leaves that turn without diffs.
+     */
     async checkpoint(
       root: string,
       workspaceId: string,
       active: () => boolean,
       create: boolean,
       key = worktreeKey(root),
-    ) {
+    ): Promise<TurnStart> {
+      const none: TurnStart = { checkpoint: null, baseline: null };
       if (locks.has(key)) fail('busy');
       locks.add(key);
       try {
         if (!active()) fail('workspace-unavailable');
-        if (!create) return null;
-        const git = await openRepository(root);
-        if (!git) return null;
-        await checkWritable(git);
-        return await withSnapshot(git, (state) => {
+        if (create) {
+          const git = await openRepository(root);
+          if (!git) return none;
+          await checkWritable(git);
+          const checkpoint = await withSnapshot(git, (state) => {
+            if (!active()) fail('workspace-unavailable');
+            return saveCheckpoint(git, workspaceId, state);
+          });
+          return { checkpoint, baseline: { kind: 'checkpoint', id: checkpoint.id } };
+        }
+        try {
+          const git = await openRepository(root);
+          if (!git) return none;
+          await checkWritable(git);
+          const turn = await withSnapshot(git, (state) => {
+            if (!active()) fail('workspace-unavailable');
+            return saveCheckpoint(git, workspaceId, state, 'turn');
+          });
+          return { checkpoint: null, baseline: { kind: 'turn', id: turn.id } };
+        } catch {
           if (!active()) fail('workspace-unavailable');
-          return saveCheckpoint(git, workspaceId, state);
-        });
+          return none;
+        }
       } finally {
         locks.delete(key);
+      }
+    },
+    /**
+     * The diff of one file of a session (phase 5i.1): from the baseline of the turn that wrote it to
+     * the file on disk now, in the session's worktree (`root`, the worktree's own root). Read-only:
+     * the current contents go through a private index built from the baseline.
+     */
+    async turnDiff(
+      root: string,
+      workspaceId: string,
+      baseline: TurnBaseline,
+      name: string,
+      active: () => boolean,
+    ): Promise<GitPatch> {
+      if (!active()) fail('workspace-unavailable');
+      const git = await openRepository(root);
+      if (!git) fail('not-repository');
+      const exists = await checkPath(root, name);
+      const trees = await readCheckpoint(git, workspaceId, baseline.id, [baseline.kind]);
+      const directory = await mkdtemp(join(tmpdir(), 'vernier-git-'));
+      const index = join(directory, 'index');
+      try {
+        await git(['read-tree', trees.worktree], { index });
+        if (exists) {
+          await checkFilters(git, pathInput([name]));
+          await git(['add', '--all', '--', name], { index });
+        } else {
+          await git(['rm', '--cached', '--quiet', '--ignore-unmatch', '--', name], { index });
+        }
+        const now = oid(await git(['write-tree'], { index }));
+        if (!active()) fail('workspace-unavailable');
+        return await compareTrees(git, trees.worktree, now, name);
+      } finally {
+        await rm(directory, { recursive: true, force: true, maxRetries: 3, retryDelay: 50 });
       }
     },
     status: (ctx: Context) =>
@@ -301,7 +379,7 @@ export function createGitService() {
           // Ignored files and attributes can change without changing either snapshot tree.
           await validateRestorePaths(git, ctx.root, preview.target, plan);
           checkActive(ctx);
-          const recovery = await saveCheckpoint(git, ctx.workspaceId, current, true);
+          const recovery = await saveCheckpoint(git, ctx.workspaceId, current, 'recovery');
           checkActive(ctx);
           try {
             await applyRestore(git, preview.target, plan, scratch);

@@ -9,7 +9,13 @@
 // A session is a series of runs (one `claude -p` process per turn, resumed with `--resume`): each
 // run opens with `session.started` and closes with `session.ended`, and `seq` keeps counting
 // across runs.
-import { SCHEMA_VERSION, type AgentAccess, type AgentEvent, type EventOf } from '../schema';
+import {
+  SCHEMA_VERSION,
+  type AgentAccess,
+  type AgentEvent,
+  type AppEventDraft,
+  type EventOf,
+} from '../schema';
 import type { ErrorDraft } from '../stack';
 import { ClaudeHooksNormalizer } from './claude-hooks';
 import { ClaudeStreamNormalizer } from './claude-stream';
@@ -196,9 +202,19 @@ export class LiveClaudeSession {
    * to this session so the timeline shows them next to what the agent did before.
    */
   appErrors(drafts: readonly ErrorDraft[], at: string): AgentEvent[] {
+    return this.appEvents(
+      drafts.map((draft) => ({ ...draft, type: 'error.detected' as const })),
+      at,
+    );
+  }
+
+  /**
+   * Events the app adds to this session itself (source `app`): errors of the project's output,
+   * the test runs and the diffs of phase 5i.1.
+   */
+  appEvents(drafts: readonly AppEventDraft[], at: string): AgentEvent[] {
     const out: AgentEvent[] = [];
-    for (const draft of drafts)
-      this.emit({ ...this.envelope(at), ...draft, type: 'error.detected' }, out);
+    for (const draft of drafts) this.emit({ ...this.envelope(at), ...draft } as AgentEvent, out);
     return out;
   }
 

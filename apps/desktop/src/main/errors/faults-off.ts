@@ -19,6 +19,10 @@ export function e2eConfirmContainerAction(): undefined {
   return undefined;
 }
 
+export function e2eConfirmTestSuite(): undefined {
+  return undefined;
+}
+
 export function e2eDockerPipe(): undefined {
   return undefined;
 }

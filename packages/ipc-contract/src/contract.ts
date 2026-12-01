@@ -35,6 +35,16 @@ import {
   GitStatusSchema,
   GitWorkspaceSchema,
 } from './git';
+import {
+  SessionDiffRequestSchema,
+  SessionDiffSchema,
+  TestsConfirmResultSchema,
+  TestsConfirmSchema,
+  TestsListSchema,
+  TestsRunResultSchema,
+  TestsRunSchema,
+  TestsTargetSchema,
+} from './tests';
 import { AgentConfigureResultSchema, AgentPreferencesSchema } from './agent-config';
 import { AppUpdateStatusSchema } from './app-update';
 import {
@@ -355,6 +365,19 @@ export const contract = {
     commit: invoke('git:commit', GitCommitSchema, GitMutationSchema),
     preview: invoke('git:preview', GitCheckpointTargetSchema, GitPreviewSchema),
     restore: invoke('git:restore', GitRestoreRequestSchema, GitRestoreSchema),
+    /** A file of an agent session, from the baseline of its turn that wrote it (phase 5i.1). */
+    sessionDiff: invoke('git:session-diff', SessionDiffRequestSchema, SessionDiffSchema),
+  },
+  /**
+   * Test suites of an agent session's worktree (phase 5i.1, ADR 0025). A suite runs only once the
+   * user confirmed its exact command in a native dialog of the main; its start and end become
+   * events of the session.
+   */
+  tests: {
+    list: invoke('tests:list', TestsTargetSchema, TestsListSchema),
+    confirm: invoke('tests:confirm', TestsConfirmSchema, TestsConfirmResultSchema),
+    start: invoke('tests:start', TestsRunSchema, TestsRunResultSchema),
+    cancel: invoke('tests:cancel', TestsTargetSchema, z.boolean()),
   },
   project: {
     open: invoke('project:open', ProjectWorkspaceSchema, ProjectOpenResultSchema),

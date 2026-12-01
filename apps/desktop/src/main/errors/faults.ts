@@ -33,6 +33,11 @@ export function e2eConfirmContainerAction(): boolean | undefined {
   return e2eConfirmFullAccess();
 }
 
+/** The same switch answers the native dialog that allows a test suite (phase 5i.1). */
+export function e2eConfirmTestSuite(): boolean | undefined {
+  return e2eConfirmFullAccess();
+}
+
 /**
  * A simulated Docker Engine for the E2E tests: a named pipe whose name starts with `cc-e2e-`.
  * Anything else keeps the real `docker_engine` pipe.

@@ -229,6 +229,106 @@ test.describe('map (visual)', () => {
   }
 });
 
+test.describe('map overlays and file details', () => {
+  test('puts the minimap at the lower right above the legend', async () => {
+    await scene('reading');
+    const map = page.getByTestId('live-map');
+    const minimap = await map.getByRole('img', { name: 'Map overview' }).boundingBox();
+    const legend = await map.locator('.legend').boundingBox();
+    const canvas = await map.boundingBox();
+    expect(minimap).not.toBeNull();
+    expect(legend).not.toBeNull();
+    expect(canvas).not.toBeNull();
+    expect(minimap!.x + minimap!.width).toBeGreaterThan(canvas!.x + canvas!.width - 20);
+    expect(minimap!.y + minimap!.height).toBeLessThan(legend!.y);
+    expect(minimap!.y).toBeGreaterThan(canvas!.y + canvas!.height / 2);
+  });
+
+  test('refits above the overlays when only the canvas height shrinks', async () => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await scene('writing');
+    const map = page.getByTestId('live-map');
+    const viewport = map.locator('.react-flow__viewport');
+    const transform = () => viewport.evaluate((el) => el.style.transform);
+    const before = await transform();
+    try {
+      await page.setViewportSize({ width: 1280, height: 480 });
+      await expect.poll(transform).not.toBe(before);
+
+      for (const canvasHeight of [300, 260, 220]) {
+        // Set the canvas height directly so shell layout does not decide the test dimensions.
+        const narrow = canvasHeight === 220;
+        await map.evaluate(
+          (el, { height, narrow }) => {
+            el.style.setProperty('flex', `0 0 ${height}px`);
+            if (narrow) el.style.setProperty('max-width', '580px');
+          },
+          { height: canvasHeight, narrow },
+        );
+        await expect
+          .poll(() =>
+            map.evaluate((el, narrow) => {
+              const canvas = el.getBoundingClientRect();
+              const overlays = el.querySelector('.lmap-overlays')!.getBoundingClientRect();
+              const overview = el.querySelector('.lmap-mini')!.getBoundingClientRect();
+              const legend = el.querySelector('.legend')!.getBoundingClientRect();
+              const folders = [...el.querySelectorAll('.react-flow__node-ctr')];
+              return {
+                height: canvas.height,
+                graphHasRoom: overlays.top - canvas.top >= canvas.height * (narrow ? 0.5 : 2 / 3),
+                overviewAbove: overview.height > 0 && overview.bottom <= legend.top,
+                overviewBeside: overview.bottom > legend.top && overview.left >= legend.right,
+                foldersFit:
+                  folders.length > 0 &&
+                  folders.every((folder) => {
+                    const box = folder.getBoundingClientRect();
+                    return box.top >= canvas.top && box.bottom <= overlays.top;
+                  }),
+              };
+            }, narrow),
+          )
+          .toEqual({
+            height: canvasHeight,
+            graphHasRoom: true,
+            overviewAbove: narrow,
+            overviewBeside: !narrow,
+            foldersFit: true,
+          });
+      }
+    } finally {
+      await map.evaluate((el) => {
+        el.style.removeProperty('flex');
+        el.style.removeProperty('max-width');
+      });
+      await page.setViewportSize({ width: 1280, height: 800 });
+      await page.emulateMedia({ reducedMotion: 'no-preference' });
+    }
+  });
+
+  test('uses the error glyph to leave room for the name in a narrow file node', async () => {
+    await scene('file-errors');
+    const narrow = node('docs/api.md');
+    const wide = node('test/cart.test.js');
+    await expect(narrow.locator('.nm')).toBeVisible();
+    await expect(narrow.locator('.lmap-error-note')).toBeHidden();
+    await expect(narrow.locator('.stg')).toBeVisible();
+    await expect(narrow).toHaveAttribute('title', 'docs/api.md · error · L2 TypeError');
+    await expect(wide.locator('.lmap-error-note')).toBeVisible();
+    await expect(wide).toHaveAttribute('title', 'test/cart.test.js · error · L2 TypeError');
+
+    await scene('error');
+    await expect(wide.locator('.lmap-error-note')).toHaveText('L10 AssertionError');
+    await expect
+      .poll(() =>
+        wide.evaluate((file) => {
+          const { right } = file.querySelector('.stg')!.getBoundingClientRect();
+          return right <= file.getBoundingClientRect().right;
+        }),
+      )
+      .toBe(true);
+  });
+});
+
 /** A frame longer than this missed at least one refresh at 60 Hz. */
 const LONG_FRAME_MS = 25;
 /** Share of the main thread the map may take while the events stream. */

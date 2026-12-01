@@ -39,7 +39,7 @@ test.afterAll(async () => {
 
 test('the dev renderer loads, renders React and passes the IPC sender check', async () => {
   await expect(page.getByTestId('app-info')).toBeVisible({ timeout: 30_000 });
-  expect(page.url()).toBe(devUrl);
+  expect(new URL(page.url()).origin).toBe(new URL(devUrl).origin);
 });
 
 test('the dev server responses carry the dev CSP (loopback websocket, never eval)', async () => {
@@ -54,6 +54,9 @@ test('the dev server responses carry the dev CSP (loopback websocket, never eval
 });
 
 test('navigation to another loopback port is still blocked in dev', async () => {
+  const liveUrl = new URL('#/live', devUrl).href;
+  await page.getByRole('link', { name: 'Live', exact: true }).click();
+  await expect(page).toHaveURL(liveUrl);
   await page.evaluate(() => {
     window.location.href = 'http://127.0.0.1:1/';
   });
@@ -61,5 +64,5 @@ test('navigation to another loopback port is still blocked in dev', async () => 
   const url = await app!.evaluate(({ BrowserWindow }) =>
     BrowserWindow.getAllWindows()[0]!.webContents.getURL(),
   );
-  expect(url).toBe(devUrl);
+  expect(url).toBe(liveUrl);
 });

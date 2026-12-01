@@ -64,8 +64,10 @@ export function StatusBar({
           data-testid="status-errors"
         >
           <Glyph name="s-error" />
-          <b data-testid="status-error-count">{errorCount}</b>
-          <span>{errorCount === 1 ? 'problem' : 'problems'}</span>
+          <span aria-live="polite" aria-atomic="true">
+            <b data-testid="status-error-count">{errorCount}</b>{' '}
+            {errorCount === 1 ? 'problem' : 'problems'}
+          </span>
         </button>
       </span>
       {update?.phase === 'ready' && (

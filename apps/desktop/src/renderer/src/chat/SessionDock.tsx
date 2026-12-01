@@ -442,7 +442,6 @@ export function SessionDock({
   chat,
   onProviderChange,
   workspace,
-  chooseWorkspace,
   permissionFocus,
   draftFocus,
   consumeDraftFocus,
@@ -453,7 +452,6 @@ export function SessionDock({
   chat: AgentChat;
   onProviderChange(provider: ChatProvider): void;
   workspace?: string;
-  chooseWorkspace(): void;
   permissionFocus: number;
   draftFocus: boolean;
   consumeDraftFocus(): void;
@@ -608,15 +606,7 @@ export function SessionDock({
       )}
       {!workspace ? (
         <div className="session-scroll">
-          <Welcome
-            title="Open a workspace"
-            text="Pick the folder for this session. Its files appear on the map, and every read, edit and command lights them up."
-          >
-            <Button variant="primary" onClick={chooseWorkspace}>
-              <Icon name="folder" />
-              Open workspace
-            </Button>
-          </Welcome>
+          <Welcome title="No session" text="Open a workspace in Live to start a session." />
         </div>
       ) : showHistory && chat.permissions.length === 0 ? (
         <section className="session-scroll" aria-label="Session history">

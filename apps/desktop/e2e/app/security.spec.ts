@@ -160,7 +160,16 @@ test.describe('preload', () => {
         ],
         agents: ['getPreferences', 'setPreferences'],
         capabilities: ['list', 'markSeen', 'onChanged'],
-        git: ['status', 'diff', 'stage', 'commit', 'preview', 'restore', 'sessionDiff'],
+        git: [
+          'worktreeBusy',
+          'status',
+          'diff',
+          'stage',
+          'commit',
+          'preview',
+          'restore',
+          'sessionDiff',
+        ],
         tests: ['list', 'confirm', 'start', 'cancel'],
         project: ['open', 'onUpdated'],
         infra: [

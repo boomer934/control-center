@@ -161,6 +161,8 @@ export interface ActivityView {
 export interface ViewOptions {
   /** The app has a permission request open (chat dock): the main agent waits for the user. */
   pendingPermission?: boolean;
+  /** Report actual run and tool boundaries in the Agents panel. */
+  exactAgentLifecycle?: boolean;
 }
 
 const RANK: Record<MapState, number> = {
@@ -519,9 +521,16 @@ export class MapActivity {
       const alive = agent.runs.some(
         (run) =>
           run.start <= t &&
-          t < (run.end === undefined ? Infinity : Math.max(run.end, run.start + HOLD_MS)),
+          t <
+            (run.end === undefined
+              ? Infinity
+              : options.exactAgentLifecycle
+                ? run.end
+                : Math.max(run.end, run.start + HOLD_MS)),
       );
-      const active = mine.filter((op) => isActive(op, t));
+      const active = mine.filter((op) =>
+        options.exactAgentLifecycle ? alive && t < (op.end ?? Infinity) : isActive(op, t),
+      );
       const stateOf = (op: Op) => (op === pending ? 'waiting' : activeState(op, t));
       const op = active.sort((a, b) => RANK[stateOf(b)] - RANK[stateOf(a)] || b.start - a.start)[0];
       let state: MapState = 'idle';

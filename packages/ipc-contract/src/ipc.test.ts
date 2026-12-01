@@ -115,6 +115,7 @@ function makeHandlers(overrides: Partial<{ getInfo: unknown; openExternal: unkno
       markSeen: () => 'stale',
     },
     git: {
+      worktreeBusy: () => false,
       status: () => ({ ok: false, error: 'workspace-unavailable' }),
       diff: () => ({ ok: false, error: 'workspace-unavailable' }),
       stage: () => ({ ok: false, error: 'workspace-unavailable' }),
@@ -202,6 +203,7 @@ describe('contract', () => {
       'capabilities:list',
       'capabilities:mark-seen',
       'capabilities:changed',
+      'git:worktree-busy',
       'git:status',
       'git:diff',
       'git:stage',
@@ -576,6 +578,7 @@ describe('createApi (preload)', () => {
     ]);
     expect(Object.keys(api.project)).toEqual(['open', 'onUpdated']);
     expect(Object.keys(api.git)).toEqual([
+      'worktreeBusy',
       'status',
       'diff',
       'stage',

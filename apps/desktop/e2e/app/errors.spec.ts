@@ -179,6 +179,17 @@ test('the same error is one group with a counter', async () => {
     .toBe(3);
 });
 
+test('announces an updated problem count without moving focus', async () => {
+  const toggle = page.getByTestId('status-errors');
+  const announcement = toggle.locator('[aria-live="polite"][aria-atomic="true"]');
+  await page.evaluate(() => window.api.errors.clear());
+  await expect(announcement).toHaveText('0 problems');
+  await toggle.focus();
+  await app.evaluate(() => (globalThis as any).__ccFaults.uncaught()); // eslint-disable-line @typescript-eslint/no-explicit-any
+  await expect(announcement).toHaveText('1 problem');
+  await expect(toggle).toBeFocused();
+});
+
 test('secrets and personal paths never reach the Console, the log or the report', async () => {
   await app.evaluate(
     (_electron, secret) => (globalThis as any).__ccFaults.uncaughtWithSecret(secret), // eslint-disable-line @typescript-eslint/no-explicit-any

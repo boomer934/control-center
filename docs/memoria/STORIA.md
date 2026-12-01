@@ -1,5 +1,47 @@
 # Storia del progetto
 
+## 2026-12-01 — Revisione a posteriori della 5g.2 e chiusura della 5g
+
+- **Fatto.** L'utente ha unito la PR #102 (5g.2, `9ce1126`) prima della revisione di Claude. `/code-review high` sul diff: 4 rilievi minori, nessuno bloccante, assegnati alla 5j.5. Su `main`: `pnpm verify` verde (700 test) ed E2E `live-sessions`, `claude`, `codex`, `security` verdi (32). Riallineata la PR #103 del piano a `main` (conflitto in `STORIA.md`).
+- **Problemi.** Il primo tentativo della prova con le CLI reali è caduto sulla sessione OAuth scaduta di Claude Code 2.1.326. L'errore è rimasto nella sessione di `ClaudeTree`, mentre Codex in `CodexTree` restava in attesa di approvazione. `codex/session.test.ts` è caduto una volta sotto carico (`PROBLEMI_NOTI.md`).
+- **Verifiche.** Dopo il nuovo login dell'utente, `CC_REAL_LIVE_SESSIONS=1` › "signed-in CLIs" verde (28,7 s): scritture nei due worktree, approvazione e Stop sulla sessione giusta, ripresa dalla cronologia dopo il riavvio. **Fase 5g chiusa.**
+- **Prossimo.** Onda G2: 5j.1 e 6.0 (Claude), 5j.5 (Codex, con i 4 rilievi).
+
+## 2026-12-01 — Piano esecutivo definitivo fino alla v1.0
+
+- **Perché.** Nella prova d'uso, l'utente ha trovato Claude e Codex indistinguibili (stessa scintilla, stesso colore). Ha chiesto anche:
+  - livelli di accesso (Manuale, Automatico come "accetta modifiche" di Claude Code, Accesso completo);
+  - una barra Sessioni a sinistra al posto di History, che nascondeva la chat;
+  - selettori nello stile dell'app;
+  - più spazio interno nell'avatar del workspace;
+  - un anello di focus che non copra il testo;
+  - animazioni a ogni interazione, senza stravolgere la Vista Live.
+
+  Poi ha chiesto un piano in cui non resti nulla da decidere, con corsie ed effort.
+
+- **Fatto.**
+  - Nuovo `FASE_5j.md`, con le sottofasi da 5j.1 a 5j.5.
+  - `PIANO.md`:
+    - sezione "Piano esecutivo dalla 5g alla v1.0";
+    - 5i, presa dalla proposta di Codex (`codex/live-control-roadmap`, ora assorbito);
+    - Fasi 6–10 riscritte e divise in sotto-fasi;
+    - goal per ogni sotto-fase;
+    - §12 "Decisioni aperte" chiusa.
+  - `CORSIE.md`: nuova tabella "Lavoro da fare" (corsia, modello, effort, branch e revisione per ogni sotto-fase) e onde G1–G8.
+  - `PROSSIMI_PASSI.md`: le voci di "Quando capita" sono assegnate a 5j.5, 10.1 e 7.x.
+- **Decisioni dell'utente.** La proposta 5i entra nel piano. La cronologia va in una barra a sinistra della finestra. "Automatico" equivale ad `acceptEdits`.
+- **Decisioni di Claude (sicurezza e design).**
+  - **Accesso completo:** si conferma con un dialog nativo del main, ogni volta, e non si ripristina dalla cronologia.
+  - **Accept edits per Codex:** il main accetta solo le modifiche con tutti i percorsi dentro il worktree; i comandi chiedono sempre.
+  - **Colore di Codex:** `--ag-codex` `#2e7bff` / `#0a3d91`. Sono i valori con distanza OKLab ≥ 0,12 da `st-reading`, che è anch'esso blu.
+  - **Toolbar:** `--tb-h` passa a 40 px per allineare tutte le intestazioni.
+  - **Componenti:** nuovi componenti `ui/` senza Radix, quindi senza dipendenze.
+  - **Docker:** Engine API sulla named pipe invece di dockerode.
+  - **MCP:** SDK MCP ufficiale per il `mcp-bridge`.
+  - **Firma del codice:** nessuna per la v1.0.
+  - **Fase 9:** confermata.
+- **Prossimo.** G1: la PR #102 (5g.2) è stata unita dall'utente il 2026-12-01; la revisione di Claude (Opus 5.5 · high) si fa a posteriori su `main`.
+
 ## 2026-12-01 — Disegno della timeline condivisa (5g.2, subentro Claude)
 
 - **Fatto.** Subentro per crediti Codex esauriti (regola 7). `packLane` lascia il posto a `live/timelineLayout.ts`: first fit lineare a strati (prima il segno selezionato, poi checkpoint, errori e permessi, poi il resto). Una corsia con più di 60 segni tiene 2 righe e raccoglie gli altri in un gruppo per colonna (al massimo 53 pulsanti). Il gruppo porta il replay al suo primo segno. Corsie memoizzate, callback stabili, `inRange` conserva l'array. Commit `2bf24c8`.

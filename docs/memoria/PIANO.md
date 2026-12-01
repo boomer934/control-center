@@ -47,9 +47,11 @@ Ogni fase ha deliverable, task e criterio di completamento (DoD). I dettagli com
 | 3   | Shell Electron sicura, layout, design system in codice                          | M          |
 | 4   | Workspace, terminale, sessione Claude Code, permessi, timeline base             | L          |
 | 5   | **Vista Live** (modello progetto → mappa → timeline e replay → pannello agenti) | XL         |
+| 5j  | Identità degli agenti, livelli di accesso, barra Sessioni, movimento e stile    | L          |
+| 5i  | Controlli nella Vista Live: diff e test, intervento umano, replay e fork        | L          |
 | 6   | Monitor infrastruttura: Docker, porte, GPU/Ollama                               | M          |
 | 7   | **Agenti locali Ollama e ponte MCP** (anticipata, obbligatoria)                 | L          |
-| 8   | MCP e Skills: registry, toggle per sessione, editor                             | M          |
+| 8   | MCP e Skills: registry, toggle, editor, gateway e ricerca semantica dei tool    | L          |
 | 9   | Telemetria locale, risparmio Ollama compreso                                    | S          |
 | 10  | Packaging Windows, auto-update, rilascio open source                            | M          |
 
@@ -177,53 +179,158 @@ Eseguire il collaudo con fixture che alternano gli eventi dei due provider e con
 - **Budget misurati in CI:** 60 fps con 500 nodi e 20 eventi/s; apertura in meno di 2 s su un progetto da 5.000 file.
 - **DoD:** riproducendo una sessione, si risponde alle domande della Fase 1 senza leggere la chat.
 
+### Piano esecutivo dalla 5g alla v1.0 (2026-12-01)
+
+Approvato dall'utente il 2026-12-01. Da qui alla v1.0 non restano scelte aperte: si esegue nell'ordine delle onde G1–G8 di [CORSIE.md](CORSIE.md#ordine-di-lavoro-onde). Le uniche verifiche ancora da fare sono i "passi 0" con le CLI vere, e ciascuno ha già scritta la regola da seguire per ogni esito. Le aggiunte decise sul momento passano da una voce in `STORIA.md`.
+
+**Ordine:** 5g.2 → 5j (con 5j.5 e 6.0 in parallelo) → Fase 6 e 5i in parallelo → 7 → 8 → 9 → 10.
+
+### Fase 5j — Identità, accesso e coerenza della UI
+
+Specifica completa in [FASE_5j.md](FASE_5j.md).
+
+- **5j.1:** livelli di accesso Manual / Accept edits / Full access per Claude e Codex. La conferma nativa di Full access sta nel main. Il campo `worktree` entra nell'elenco della cronologia.
+- **5j.2:** token `--ag-codex` (blu), `--tb-h` a 40 px, glifo Codex "Prisma", `ui/motion.ts`, Popover, Select, Segmented, ProviderSwitch e AccessPicker, regola del focus.
+- **5j.3:** identità del provider ovunque, barra Sessioni a sinistra al posto di History, dock Session senza `<select>`, avatar del workspace allineato, Impostazioni con Appearance e Agents.
+- **5j.4:** movimento a ogni interazione e stile della Live esteso alle altre viste.
+- **5j.5:** debito UI raccolto dalle revisioni.
+
+### Fase 5i — Controlli nella Vista Live e fork delle sessioni
+
+Dalla proposta di Codex (branch `codex/live-control-roadmap`, assorbito qui). Ogni rilascio ha una parte "a" (main, contratto e schema; Claude) e una parte "b" (UI; Codex). La "b" parte quando la sua "a" è su `main`.
+
+- **5i.1a · Diff e test (main):**
+  - **Schema v4**, con migrazione da v3 senza effetti sugli eventi esistenti. Nuovi eventi:
+    - `test.started` e `test.finished` (suite, worktree, esito, durata, conteggi);
+    - `file.diffAvailable` (path, sessione, `attributable: boolean`).
+  - **Diff:** dal checkpoint d'inizio turno al contenuto attuale del file nel worktree della sessione. Se nella stessa finestra di turno un'altra sessione ha scritto nello stesso worktree, il diff ha `attributable: false` e l'ispettore lo dice: "Changed by more than one session in this turn".
+  - **Suite di test:** rilevate da `package.json` (`test`, `test:*`) e `pyproject.toml` (pytest). L'utente le conferma per workspace; si salvano in `userData/test-suites.json`, mai nel repository.
+  - **IPC:** `tests:list` e `tests:run { sessionId, suiteId, file? }`. La suite gira nel worktree della sessione con il Job Object, l'output va allo scanner degli errori, al massimo una run per worktree.
+  - ADR 0025.
+- **5i.1b · Diff e test (UI):**
+  - menu del nodo con "Show diff" e "Run tests";
+  - il diff si apre nell'ispettore con il renderer esistente (quello di `DiffPopover` e `CheckpointDialog`, nessuna dipendenza nuova);
+  - l'esito compare sulla corsia della sessione.
+- **5i.2a · Intervento umano (main):**
+  - interruttore "Review before send" nel composer: prompt e allegati preparati dall'app si possono modificare prima dell'invio;
+  - **Claude:** gli argomenti della chiamata pendente si possono modificare solo per `Bash` (command) e per `Edit`/`Write`/`MultiEdit` (contenuto; percorso dentro il worktree). Si rivalidano con zod e con il controllo dei percorsi, poi partono come `updatedInput` nel `control_response`;
+  - **Codex:** argomenti in sola lettura, perché l'app-server non accetta modifiche. Restano Approva e Rifiuta;
+  - una risposta a una richiesta già chiusa si scarta, controllando l'id del turno confermato come nella 5f.1.
+- **5i.2b · Intervento umano (UI):** approvazioni e modifica degli argomenti dall'ispettore e dal nodo in attesa sulla mappa.
+- **5i.3a · Replay e fork (main):**
+  - checkpoint a fine turno per i turni abilitati al fork, legato a `turn.finished`;
+  - "Branch from here": `git worktree add` in `<repo>-vernier-<slug>`, su un nuovo branch `vernier/<slug>` dal checkpoint, con i controlli dei percorsi;
+  - **fork nativo:**
+    - Claude: `--resume <id> --fork-session`;
+    - Codex: `thread/fork`. Se il passo 0 non lo trova, si apre un nuovo thread con il contesto esportato;
+  - **cambio di provider:** il contesto si esporta in Markdown ripulito (prompt, risposte, riassunto degli strumenti, `redactSecrets`). L'utente lo rivede in un dialog prima dell'invio. Ollama è disponibile dopo la Fase 7;
+  - gli effetti esterni restano nella cronologia e il replay non li rilancia;
+  - **conservazione:** il formato resta JSONL. Gli artefatti restano 30 giorni o fino a 500 MB per workspace. SQLite si riconsidera solo se il replay supera i 2 s o la cronologia di un workspace supera i 200 MB.
+- **5i.3b · Replay e fork (UI):**
+  - replay storico anche dopo il riavvio;
+  - pulsante "Branch from here" sul turno e dialog del contesto;
+  - il ramo creato mostra nella barra Sessioni l'icona del ramo e il collegamento all'origine.
+
 ### Fase 6 — Infrastruttura
 
-- **Docker:** dockerode su `//./pipe/docker_engine`, in sola lettura per default; le azioni chiedono conferma.
-- **Porte:** `Get-NetTCPConnection`, solo locali, con avviso per quelle esposte su `0.0.0.0`.
-- **GPU:** `nvidia-smi`.
-- **Ollama:** `/api/ps`, carica/scarica i modelli con `keep_alive`.
-- **Assenze gestite:** tutto funziona anche senza Docker, GPU o Ollama.
+- **6.0 · Contratto (Claude):**
+  - namespace `infra`: `snapshot`, evento `changed`, `docker:logs` (sottoscrizione per container), `docker:action` (`start`, `stop`, `restart`);
+  - **nessuna dipendenza nuova** (niente dockerode): Docker Engine API con `http.request({ socketPath: '\\\\.\\pipe\\docker_engine' })` e risposte validate con zod, solo per gli endpoint usati;
+  - le azioni sui container sono spente di default (Settings › Infra, "Allow container actions"); quando sono attive si confermano ogni volta, e Invio non le avvia;
+  - ADR 0024 e `SICUREZZA.md`.
+- **6.1 · Docker (Codex):**
+  - container, stato, CPU e RAM (`stats?stream=false` ogni 5 s, solo con la vista visibile);
+  - log in streaming verso `createTerminalErrorScanner`, origine `docker`.
+- **6.2 · Porte (Codex):**
+  - `Get-NetTCPConnection -State Listen` più `Get-Process`, con `ConvertTo-Json`, in un PowerShell figlio. Ogni 5 s, solo con la vista visibile;
+  - avviso per le porte su `0.0.0.0` e `::`;
+  - servizi noti per porta e processo: 5432 Postgres, 5173 Vite, 3000 Next/Node, 6379 Redis, 11434 Ollama, 8000 uvicorn, 8080 generico;
+  - "Open" solo per `http://127.0.0.1:<porta>`, con `shell.openExternal`;
+  - i dev server si riconoscono dai banner e dalle porte;
+  - nessuna scansione di altre macchine.
+- **6.3 · GPU e Ollama (Codex):**
+  - `nvidia-smi --query-gpu=name,memory.used,memory.total,utilization.gpu --format=csv,noheader,nounits` ogni 5 s;
+  - Ollama solo su loopback: `127.0.0.1:11434`; `OLLAMA_HOST` si accetta solo se è loopback;
+  - `/api/ps` e `/api/tags`; caricamento con `keep_alive` e scaricamento con `keep_alive: 0`, sempre con conferma.
+- **6.4 · Servizi sulla mappa (Codex):** un servizio usato da un agente (un comando con `localhost:<porta>` o un dev server avviato dall'agente) compare come nodo in un contenitore "Services" della mappa.
+- **Assenze:** tutto funziona senza Docker, GPU e Ollama, con stati neutri e tratteggiati.
+- **Verifica:** test d'integrazione con servizi simulati (named pipe, PowerShell, `nvidia-smi` e Ollama finti) ed E2E degli stati vuoti.
 
 ### Fase 7 — Agenti locali Ollama (anticipata e obbligatoria)
 
-**Obiettivo:** spostare in locale il lavoro ripetitivo per non consumare ogni volta l'abbonamento Claude.
+**Obiettivo:** spostare in locale il lavoro ripetitivo, per non consumare ogni volta l'abbonamento Claude.
 
-- **`packages/ollama-client`:** streaming, annullamento, conteggio token e tok/s (`eval_count`/`eval_duration`).
-- **`packages/mcp-bridge`:**
-  - server MCP stdio con `delegate_to_local_agent(task, files, model)` e `list_local_models`;
-  - registrato nella sessione Claude;
-  - manda gli eventi all'app sulla stessa pipe autenticata, così gli agenti locali compaiono nella Vista Live con la loro identità visiva.
-- **Politica di instradamento** (cosa va in locale):
-  - una skill/istruzione di progetto (`.claude/skills/delegate-local`) che dice a Claude quando delegare: riassunto di log, ricerca e classificazione nel codice, bozze di test, documentazione, spiegazioni di file singoli;
-  - in più, **comandi rapidi diretti** dall'app (es. "riassumi questo log", "scrivi bozza test per questo file") che vanno a Ollama **senza passare da Claude**: questo è il risparmio più netto.
-- **Qualità:**
-  - il risultato locale torna a Claude come bozza;
-  - gli agenti locali non scrivono file: propongono un diff che approvi tu o Claude;
-  - i tool MCP condivisi con i modelli locali passano solo da una allowlist.
-- **Modelli:** scelta del modello per tipo di compito nelle impostazioni (il coder più recente disponibile su Ollama), avviso se il modello non entra in VRAM.
+- **7.1 · `packages/ollama-client` (Codex):** nessuna dipendenza. `fetch` in streaming su `/api/chat`, annullamento con `AbortController`, tok/s da `eval_count`/`eval_duration`.
+- **7.2 · `packages/mcp-bridge` (Claude, ADR 0026):**
+  - server MCP stdio con l'SDK ufficiale `@modelcontextprotocol/sdk`;
+  - tool `delegate_to_local_agent(task, files[], model?)` e `list_local_models`;
+  - legge file solo dentro il worktree, al massimo 200 KB in tutto;
+  - restituisce testo o una proposta di diff, **mai una scrittura**;
+  - manda gli eventi sulla pipe autenticata degli hooks come agente `local`, così compare nella Vista Live con la sua identità;
+  - **registrazione per sessione:**
+    - Claude: `--mcp-config` inline **senza** `--strict-mcp-config`, così restano gli MCP dell'utente;
+    - Codex: override `config` di `thread/start`, se il passo 0 li accetta; altrimenti solo Claude, con una nota in `PROBLEMI_NOTI.md`.
+- **7.3 · Politica di delega (Claude):**
+  - quando il bridge è attivo, la politica arriva con `--append-system-prompt`: riassunti di log, ricerca e classificazione nel codice, bozze di test, documentazione, spiegazione di un file;
+  - un pulsante esporta la skill `delegate-local` in `~/.claude/skills/`, solo con conferma e backup (regola 8).
+- **7.4 · Comandi rapidi (Codex):**
+  - "Summarize log", "Draft tests for file" ed "Explain file", dalla palette e dai menu, vanno a Ollama **senza passare da Claude**;
+  - i risultati compaiono in un pannello "Local";
+  - "Apply as diff" scrive tramite il main dopo un dialog di conferma, con i controlli dei percorsi;
+  - il modello per tipo di compito si sceglie in Settings › Local agents;
+  - avviso se il modello non entra in VRAM, da `nvidia-smi` (6.3) e dalla dimensione in `/api/show`.
 - **Onestà sul risparmio:** con un abbonamento Pro/Max non si risparmiano soldi a chiamata, ma si consumano meno i limiti d'uso. La Fase 9 lo misura.
 
 ### Fase 8 — MCP e Skills
 
-- **Registry:** legge `.mcp.json` e la configurazione utente.
-- **Toggle per sessione:** genera la config della sessione e riavvia con `--mcp-config` + `--strict-mcp-config`. I file dell'utente non si modificano senza conferma e backup; i segreti sono sempre mascherati.
-- **Skill library:** `.claude/skills`, `~/.claude/skills`, `.claude/commands`, con palette ed editor CodeMirror (validazione del frontmatter, diff prima di salvare).
+- **8.1 · Registry e toggle (Claude):**
+  - il registry legge `.mcp.json` del progetto, `~/.claude.json` (`mcpServers`) e gli MCP di Codex (`config/read`, già nell'allowlist), con i segreti mascherati;
+  - il toggle per sessione genera la config in `userData/mcp/<session>.json` e la passa con `--mcp-config` e `--strict-mcp-config`. Qui `--strict-mcp-config` serve, perché l'elenco completo lo dà l'app;
+  - per Codex vale la stessa regola della 7.2;
+  - i file dell'utente non si modificano.
+- **8.2 · Vista MCP & Skills (Codex):**
+  - registry, toggle e libreria (`.claude/skills`, `~/.claude/skills`, `.claude/commands`);
+  - editor CodeMirror con validazione del frontmatter;
+  - salvataggio solo dopo un diff di conferma, con backup in `userData/backups/<ISO>/`.
+- **8.3 · Gateway con permessi e budget (Claude, ADR 0027):** il `mcp-bridge` fa da proxy ai server stdio segnati "via gateway". Regole per workspace, server e tool:
+  - **esiti:** `auto`, `ask` o `deny`;
+  - **sempre `ask`:** push, merge e creazione di PR (`git push` e i tool con `push|merge|create_pull_request` nel nome);
+  - **`deny`:** argomenti che sono percorsi assoluti fuori dal worktree;
+  - **budget:** 200 chiamate per sessione, configurabile. A budget esaurito il gateway risponde con l'errore MCP "budget exhausted" e chiede all'utente "+50 / Stop" (`waiting-user`);
+  - **chiamate ripetute:** due chiamate sono equivalenti se hanno stesso server, stesso tool e stesso hash del JSON canonico degli argomenti. Il contatore si azzera a ogni messaggio dell'utente e a ogni chiamata diversa. Alla **quarta** chiamata equivalente consecutiva, le chiamate della sola sessione interessata si sospendono, con "Continue / Stop";
+  - ogni decisione diventa `permission.resolved` con `by: 'policy'` nella Vista Live;
+  - le chiamate che non passano dal gateway mantengono le protezioni del provider.
+- **8.4 · Ricerca semantica dei tool (Codex):**
+  - embedding con Ollama `/api/embed` e il modello `nomic-embed-text`, scaricato solo dopo la conferma dell'utente nella UI;
+  - per gli agenti locali, i 5 tool più vicini per coseno, dopo il filtro dei permessi;
+  - `scripts/bench/tool-search.mjs`: 10 compiti fissi, 2 senza un tool pertinente. Misura token in ingresso, latenza e riuscita, a confronto con il catalogo completo, separatamente per Claude e Codex.
 
 ### Fase 9 — Telemetria locale
 
-- **Per sessione:** turni, tool, MCP, token in/out/cache, durata.
-- **Ollama:** token e tok/s in tempo reale.
-- **Pannello "lavoro fatto in locale":** compiti e token gestiti da Ollama invece che da Claude.
-- **Limiti abbonamento:** la stima è dichiarata come approssimativa.
+Confermata: misura il risparmio della Fase 7.
+
+- **Aggregazione:** il main legge dalla cronologia JSONL `usage.updated`, tool, MCP e durate, e scrive `userData/telemetry/YYYY-MM.json`.
+- **Vista `Ctrl+6`:** per sessione turni, tool, MCP, token in/out/cache e durata; grafici in SVG fatti a mano, senza dipendenze.
+- **Pannello "Done locally":** compiti e token gestiti da Ollama, con tok/s.
+- **Limiti dell'abbonamento:** si mostrano solo se la CLI li riporta nello stream. Altrimenti si stima rispetto a un tetto scritto dall'utente, con l'etichetta "approx.".
+- Nessun dato esce dal PC.
 
 ### Fase 10 — Rilascio
 
-- **Installer:** NSIS x64, canale stabile su GitHub Releases e release-please anticipati in 5h.7. In Fase 10 restano il canale beta e la valutazione della firma.
-- **Prima di rendere pubblica la repo:**
-  - audit con gitleaks su tutta la cronologia;
+- **10.1 · Packaging (Codex):**
+  - canale beta: i tag di prerelease vanno su `channel: beta`, con un interruttore in Settings › Updates;
+  - script degli hooks compilato in `resources/hooks-bridge/bin.mjs`, fuori da ASAR;
+  - font Instrument Sans e Martian Mono (OFL) in `@font-face` locale, ADR 0028;
+  - icona dell'app;
+  - si toglie `packageExtensions` per `@peculiar/utils` quando non serve più.
+- **10.2 · Audit (Claude):**
+  - gitleaks su tutta la cronologia;
   - verifica dei termini Anthropic sull'uso della CLI in un'app di terzi (ogni utente con il proprio login);
-  - firma del codice opzionale (le build open source non firmate mostrano l'avviso di SmartScreen: va scritto nel README).
+  - revisione di `SICUREZZA.md`;
+  - `/code-review ultra`, che lancia l'utente, e una passata di `gpt-6.2-astra`;
+  - prova manuale della pipe da un secondo account locale e da un AppContainer (l'account lo crea l'utente).
+- **Firma del codice:** nessuna per la v1.0. Il README spiega l'avviso di SmartScreen; la firma si rivaluta se crescono gli utenti.
+- **10.3 · v1.0.0:** release-please, con il merge fatto dall'utente.
 
 ## Trasversali
 
@@ -401,24 +508,37 @@ Per corsia, modello, effort e revisione di ogni fase o sotto-fase, consulta [COR
 
   > Claude Code e Codex girano contemporaneamente su due worktree dello stesso repository. Chat, eventi live, permessi, interruzioni e storico sono attribuiti alla sessione corretta. E2E deterministico e prova con entrambe le CLI reali su Windows verdi. Memoria aggiornata.
 
+- **Fase 5j** (dettaglio in [FASE_5j.md](FASE_5j.md))
+  - 5j.1 > I tre livelli di accesso (Manual, Accept edits, Full access) funzionano per Claude e Codex dal turno successivo. Full access chiede ogni volta una conferma nativa dal main e non si ripristina dalla cronologia. Accept edits di Codex rifiuta percorsi fuori dal worktree, symlink e comandi. La sonda di compatibilità richiede `--permission-mode`. Test, E2E e prove con le due CLI reali sono verdi; ADR 0023 e `SICUREZZA.md` aggiornati; memoria aggiornata.
+  - 5j.2 > Token `--ag-codex`, `--orch-blue`, `--tb-h` 40 px, `--sz-ws` e `--sidebar-w` generati. `AgentMark` con il glifo Codex "Prisma", `ui/motion.ts`, Popover, Select, Segmented, ProviderSwitch e AccessPicker sono nella pagina componenti, con test della tastiera. La regola del focus e la tabella del movimento sono in `DESIGN.md`. Impeccable è pulito nei due temi; memoria aggiornata.
+  - 5j.3 > Codex ha colore, glifo e sigla `EX` propri in chat, Vista Live, timeline, ispettore e pannello Agents. La barra Sessioni a sinistra si apre e chiude con `Ctrl+B` e sostituisce History senza nascondere la chat. Nell'app non restano `<select>` nativi. L'avatar del workspace è allineato alla toolbar. Le Impostazioni hanno Appearance e Agents. E2E, impeccable a 960×600 e 1440×900 e budget della mappa sono verdi; memoria aggiornata.
+  - 5j.4 > Ogni interazione della tabella del movimento di `FASE_5j.md` è animata con i preset di `ui/motion.ts`, ed è statica con il movimento ridotto. Git, Capabilities, Settings, dock inferiore, palette e dialog seguono lo stile della Live. E2E, screenshot nei due temi, impeccable e budget dei 60 fps sono verdi; memoria aggiornata.
+  - 5j.5 > Le otto voci di debito UI di `FASE_5j.md` sono corrette, ciascuna con un test; memoria aggiornata.
+
+- **Fase 5i**
+  - 5i.1 > Claude e Codex modificano lo stesso percorso relativo in worktree distinti. Da ogni nodo si apre il diff attribuito alla sessione e si avvia la suite configurata nel worktree corretto; l'esito compare sulla corsia giusta. Se manca un diff attribuibile, l'ispettore lo segnala. Lo schema v4 ha la sua migrazione. E2E su Windows e memoria aggiornata.
+  - 5i.2 > Una richiesta pendente si ispeziona, si approva o si rifiuta dal grafo. Per gli strumenti Claude ammessi, gli argomenti modificati si rivalidano prima dello sblocco; quelli Codex restano in sola lettura. L'altra sessione continua e una risposta tardiva si scarta. Verifica con le due CLI reali su Windows e memoria aggiornata.
+  - 5i.3 > Dopo il riavvio la Vista Live rilegge una sessione storica e apre un ramo da un turno con checkpoint, in un worktree dedicato. Il ramo ha file e contesto coerenti con il punto scelto e il collegamento all'origine. La cronologia precedente resta leggibile, i file del ramo sorgente restano intatti e il replay non richiama servizi esterni. Memoria aggiornata.
+
 - **Fase 6**
 
-  > I pannelli Docker (sola lettura di default), porte locali e GPU/Ollama funzionano e mostrano stati vuoti corretti quando Docker, GPU o Ollama mancano (test di integrazione con servizi simulati verdi); memoria aggiornata.
+  > I pannelli Docker (sola lettura di default, Engine API sulla named pipe senza dipendenze nuove), porte locali e GPU/Ollama funzionano. Le azioni sui container sono spente di default e confermate ogni volta. Mostrano stati vuoti corretti quando Docker, GPU o Ollama mancano. I log Docker arrivano allo scanner degli errori e i servizi usati dagli agenti compaiono sulla mappa. Test d'integrazione con servizi simulati verdi; memoria aggiornata.
 
 - **Fase 7**
 
-  > Il server MCP `delegate_to_local_agent` è registrato nella sessione Claude; un compito delegato compare come agente Ollama nella Vista Live con token e tok/s; gli agenti locali producono solo proposte di diff; i comandi rapidi locali funzionano senza passare da Claude; la skill delegate-local esiste; test con Ollama simulato verdi; memoria aggiornata.
+  > Il server MCP `delegate_to_local_agent` è registrato nella sessione Claude (e in quella Codex, se il passo 0 lo consente). Un compito delegato compare come agente Ollama nella Vista Live con token e tok/s. Gli agenti locali producono solo proposte di diff. I comandi rapidi locali funzionano senza passare da Claude. La politica di delega arriva con `--append-system-prompt`. Test con Ollama simulato verdi; memoria aggiornata.
 
 - **Fase 8**
-
-  > Il registry MCP legge le config di progetto e utente con segreti mascherati; il toggle per sessione cambia i tool disponibili (E2E con server MCP finto); la skill library e l'editor salvano solo dopo diff di conferma e backup; memoria aggiornata.
+  - 8.1–8.2 > Il registry MCP legge le config di progetto, utente e Codex con i segreti mascherati. Il toggle per sessione cambia i tool disponibili (E2E con un server MCP finto). La skill library e l'editor salvano solo dopo un diff di conferma e con backup. Memoria aggiornata.
+  - 8.3 > Con server MCP simulati, una regola automatica lascia passare la chiamata prevista, un push attende conferma e un percorso fuori radice viene rifiutato. Il budget esaurito ferma le nuove chiamate e quattro chiamate equivalenti sospendono la sola sessione interessata. Le decisioni sono visibili nella Vista Live. Memoria aggiornata.
+  - 8.4 > Con Ollama ogni passo riceve fino a cinque schemi pertinenti e consentiti. Il confronto ripetibile con il catalogo completo riporta token in ingresso, latenza e riuscita sugli stessi 10 compiti, compresi quelli senza un tool pertinente. Memoria aggiornata.
 
 - **Fase 9**
 
-  > La telemetria mostra per sessione turni, tool, MCP, token e durata, e per Ollama token e tok/s, con il pannello "lavoro fatto in locale"; i dati restano solo locali; test verdi; memoria aggiornata.
+  > La telemetria mostra per sessione turni, tool, MCP, token e durata, e per Ollama token e tok/s, con il pannello "Done locally". I limiti dell'abbonamento compaiono solo se misurati, altrimenti come stima "approx.". I dati restano locali; test verdi; memoria aggiornata.
 
 - **Fase 10**
-  > `pnpm dist` produce l'installer NSIS; l'auto-update funziona tra due versioni di prova sul canale beta; gitleaks su tutta la cronologia è pulito; README con istruzioni di installazione e avviso SmartScreen; CHANGELOG e tag v1.0.0 generati da release-please; memoria aggiornata.
+  > `pnpm dist` produce l'installer NSIS con lo script degli hooks, i font e l'icona inclusi. L'auto-update funziona tra due versioni di prova sul canale beta. gitleaks su tutta la cronologia è pulito e la verifica dei termini Anthropic è annotata. Il README ha le istruzioni d'installazione e l'avviso di SmartScreen. CHANGELOG e tag v1.0.0 sono generati da release-please. Memoria aggiornata.
 
 **Come usare il loop in pratica**
 
@@ -444,6 +564,7 @@ Per corsia, modello, effort e revisione di ogni fase o sotto-fase, consulta [COR
 # Appendice — dettagli operativi della prima stesura
 
 > Dove questa appendice e il piano sopra non coincidono (numerazione fasi, Ollama anticipato, solo Windows, open source), vale il piano sopra.
+> Qui la numerazione è quella vecchia (7 = MCP, 8 = telemetria, 9 = Ollama). Per le Fasi 6–10 valgono le sezioni del piano sopra, riscritte nel piano esecutivo del 2026-12-01.
 
 ---
 
@@ -782,15 +903,17 @@ Implementazione della specifica del §4.3, in quattro passi indipendenti, ciascu
 
 ---
 
-## 12. Decisioni aperte (da rivedere insieme)
+## 12. Decisioni aperte (tutte chiuse)
 
-1. **Nome del prodotto e identità visiva** — da decidere nella Fase 1.
-2. **Solo per te o distribuibile?** Cambia firma del codice, onboarding, e soprattutto i termini d'uso: usare il proprio abbonamento Claude tramite la CLI ufficiale per sé va bene; un'app distribuita che si appoggia agli abbonamenti di altri va verificata sui termini di Anthropic.
-3. **Piattaforme:** solo Windows all'inizio, o da subito anche macOS/Linux?
-4. **Licenza:** privata, MIT, altro.
-5. **Quanto spingere sull'analisi del codice (5a):** solo struttura + import, o anche ruoli per framework fin dall'inizio?
-6. **Fase 9 sì o no:** è la più incerta come valore; proposta: decidere dopo aver usato le Fasi 4-5 per qualche settimana.
-7. **Direzione estetica:** la scegliamo tra le 2-3 proposte della Fase 1.
+Tutte risolte. Restano qui per memoria storica; le decisioni valide sono nel piano sopra e in `DECISIONI.md`.
+
+1. **Nome e identità visiva:** Vernier, con ripiego su Control Center dove ci sono collisioni; direzione `precisione fluida` (Fase 1).
+2. **Distribuibile:** sì, repo pubblica MIT dal 2026-11-27. Ogni utente usa il proprio login della CLI; i termini Anthropic si verificano nella 10.2.
+3. **Piattaforme:** solo Windows fino alla v1.0.
+4. **Licenza:** MIT.
+5. **Analisi del codice (5a):** struttura e import, con ruoli per framework come plugin.
+6. **Fase 9:** si fa, perché misura il risparmio della Fase 7 (piano esecutivo del 2026-12-01).
+7. **Direzione estetica:** `precisione fluida`, evoluta con l'ADR 0019 e con la 5j.
 
 ---
 

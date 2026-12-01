@@ -19,7 +19,7 @@ In ordine. Il riferimento tra parentesi è alla fase di `PIANO.md`. Le voci fatt
 - ✅ **[Codex] (5h.5)** Vista «Novità e capacità» unita con la [PR #87](https://github.com/boomer934/control-center/pull/87).
 - ✅ **[Codex] (5f.2)** Unita con la [PR #78](https://github.com/boomer934/control-center/pull/78) (`43d5e72`): chat Codex, scelta di modello ed effort per entrambi i provider, avviso al cambio modello, eventi in Vista Live e replay.
 - ✅ **[Claude] (5g.1)** Unita su `main` con la [PR #96](https://github.com/boomer934/control-center/pull/96) (`a12525f`, ADR 0021) dopo la revisione incrociata di Codex (due rilievi corretti).
-- ✅ **[Claude] (F4.1, ADR 0022)** Job Object per le run di `claude` e l'app-server `codex` unito con la [PR #98](https://github.com/boomer934/control-center/pull/98) (`5dfec3f`).
+- ✅ **[Claude] (F4.1, ADR 0022)** Job Object per le run di `claude` e l'app-server `codex` unito con le PR [#98](https://github.com/boomer934/control-center/pull/98) e [#100](https://github.com/boomer934/control-center/pull/100) (`d415b41`).
 - **[Claude] (5g.2, revisione)** Alla PR della 5g.2: `/code-review high` e prova dei criteri della 5g con le due CLI reali su Windows.
 - ✅ **[Codex] (5g.2, disegno della timeline — subentro Claude, Opus 5.5 high)** Fatto il 2026-12-01 (`2bf24c8`): benchmark al 28,9%, E2E mirati verdi, Impeccable nei due temi. Scostamenti dal piano: fino a 60 segni la corsia resta com'era (anche oltre 3 righe), altrimenti 2 righe di segni più la riga dei gruppi; il limite di 4 aggiornamenti/s resta solo per i nuovi eventi. Piano originale:
   1. Spostare `packLane` da `SessionTimeline.tsx` a `live/timelineLayout.ts` (puro, testabile). Algoritmo lineare: segni già ordinati per tempo, si tiene solo la fine di ogni riga, massimo 3 righe per corsia.
@@ -43,8 +43,8 @@ Prima di chiudere la 5g, eseguire i [criteri di accettazione](PIANO.md#criteri-d
 
 3. ✅ **[Codex] (F4.1, revisione)** Seconda opinione di Astra sulla pipe fatta; correzioni di Claude su `fix/hooks-bridge-hardening` (vedi `STATO.md`). Resta la revisione incrociata di Codex sulla PR.
    - **[Claude] (F4.1, manuale)** Provare l'accesso alla pipe da un secondo account locale (atteso: solo lettura) e da un AppContainer (atteso: nessun accesso). Serve un account creato dall'utente.
-   - ✅ **[Claude] (F4.1, ADR)** Job Object unito (PR #98, ADR 0022).
-4. **[Codex o Claude] (F4.3, test)** E2E `claude.spec.ts` › "streams the chat, answers permissions…" già risultato instabile in locale. Passato nella suite della 5c. Il 2026-11-26 la causa locale era la CLI reale avviata al posto del finto `claude` (`cleanEnv`, ora corretto): 6/6 in locale.
+   - ✅ **[Claude] (F4.1, ADR)** Job Object unito (PR #98 e #100, ADR 0022).
+4. **[Codex o Claude] (F4.3, test)** E2E `claude.spec.ts` › "streams the chat, answers permissions…" già risultato instabile in locale. Passato nella suite della 5c. Il 2026-11-26 la causa locale era la CLI reale avviata al posto del finto `claude` (`cleanEnv`, ora corretto): 6/6 in locale. Il 2026-11-30 "shows and reloads a checkpoint warning while Claude completes the turn" è fallito una volta in locale (`toContainText`), poi verde in 5 esecuzioni: da osservare.
 
 ## Quando capita
 

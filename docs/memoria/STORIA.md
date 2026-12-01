@@ -14,16 +14,11 @@
 - **Verifiche.** `pnpm verify` 691 passati, 5 saltati. 44 E2E mirati passati, inclusa la prova con le CLI reali su Windows. Impeccable sui due temi a 960×600 e 1440×900, controlli con movimento ridotto e zoom 125%. Benchmark a 500 nodi con 20 eventi/s su due flussi: 36,3% del thread principale e 152,9 fps sul desktop locale.
 - **Da chiudere.** Revisione incrociata Claude e CI della PR prima del merge.
 
-## 2026-11-30 — 5g.1 unita dopo la seconda revisione
+## 2026-11-30 — Fine sessione: Job Object chiuso
 
-- **Fatto.** Ricontrollato `76d0c97`. Il pannello Git e i turni si escludono per worktree anche per le sessioni aperte in sottocartelle. Il main verifica la chiave prima di ogni turno. Chiusi i due rilievi. `pnpm verify` con 659 test passati e 5 saltati. Tutti i check della PR, inclusi gli E2E Electron di Windows, sono verdi. [Seconda revisione](https://github.com/boomer934/control-center/pull/96#pullrequestreview-6117704911)
-- **Decisioni.** La [PR #96](https://github.com/boomer934/control-center/pull/96) è unita su `main` con squash (`a12525f`). La 5g.2 può riprendere dal rebase e dall'integrazione del contratto `worktree`.
-
-## 2026-11-30 — Revisione della PR #96 e consegna della 5g.2
-
-- **Fatto.** Revisione incrociata della [PR #96](https://github.com/boomer934/control-center/pull/96) dopo il verde della CI sul commit `3285287`. Handoff 5g.2 nel branch [`feat/5g2-live-sessions`](https://github.com/boomer934/control-center/tree/feat/5g2-live-sessions), con fixture e test al commit `18cda36`. `pnpm verify` locale con 647 test passati e 5 saltati.
-- **Decisioni.** Collegare chat, Vista Live e replay al contratto `worktree` dopo il merge della 5g.1 su `main`.
-- **Problemi.** La review richiede di correggere l'esclusione tra scritture Git e turni da sottocartelle e di verificare la chiave del worktree prima di ogni turno.
+- **Fatto.** Su `main`: PR #98 (Job Object, `5dfec3f`), #99 (memoria) e #100 (correzioni delle revisioni a posteriori, `d415b41`). Il dettaglio delle revisioni è nelle voci sotto. Prompt di ripresa della 5g.2 preparato per Codex.
+- **Decisioni.** La #98, unita prima della revisione finale di Codex, è stata tenuta (scelta dell'utente) e rivista a posteriori su `main`. Rischio residuo dell'adozione (orologio portato indietro con PID riciclato, entro 10 s) accettato e documentato: eliminarlo richiede di creare il figlio nel job, impossibile con `child_process`.
+- **Problemi.** Un E2E di Claude ("checkpoint warning") è fallito una volta, poi verde in 5 esecuzioni. Codex non riesce a cancellare le sue cartelle temporanee di revisione (policy della sandbox): le ha rimosse Claude su richiesta dell'utente. Verifica finale: `pnpm verify` 689 test su 3 esecuzioni, E2E 29 verdi, CLI reali verdi.
 
 ## 2026-11-30 — Revisione di Codex a posteriori sul Job Object
 
@@ -50,6 +45,17 @@
 
 - **Fatto.** La [PR #96](https://github.com/boomer934/control-center/pull/96) è unita su `main` (`a12525f`) con la CI verde. Branch locale `feat/5g1-session-isolation` cancellato; la memoria della corsia Claude la riporta come unita.
 - **Decisioni.** Mentre Codex fa la 5g.2 (`feat/5g2-live-sessions`), la corsia Claude prende il Job Object per le run delle CLI (F4.1): con due sessioni simultanee un processo orfano rimasto dopo `taskkill /T` tiene file e worktree occupati. Poi revisione della 5g.2 e prova dei criteri della 5g.
+
+## 2026-11-30 — 5g.1 unita dopo la seconda revisione
+
+- **Fatto.** Ricontrollato `76d0c97`. Il pannello Git e i turni si escludono per worktree anche per le sessioni aperte in sottocartelle. Il main verifica la chiave prima di ogni turno. Chiusi i due rilievi. `pnpm verify` con 659 test passati e 5 saltati. Tutti i check della PR, inclusi gli E2E Electron di Windows, sono verdi. [Seconda revisione](https://github.com/boomer934/control-center/pull/96#pullrequestreview-6117704911)
+- **Decisioni.** La [PR #96](https://github.com/boomer934/control-center/pull/96) è unita su `main` con squash (`a12525f`). La 5g.2 può riprendere dal rebase e dall'integrazione del contratto `worktree`.
+
+## 2026-11-30 — Revisione della PR #96 e consegna della 5g.2
+
+- **Fatto.** Revisione incrociata della [PR #96](https://github.com/boomer934/control-center/pull/96) dopo il verde della CI sul commit `3285287`. Handoff 5g.2 nel branch [`feat/5g2-live-sessions`](https://github.com/boomer934/control-center/tree/feat/5g2-live-sessions), con fixture e test al commit `18cda36`. `pnpm verify` locale con 647 test passati e 5 saltati.
+- **Decisioni.** Collegare chat, Vista Live e replay al contratto `worktree` dopo il merge della 5g.1 su `main`.
+- **Problemi.** La review richiede di correggere l'esclusione tra scritture Git e turni da sottocartelle e di verificare la chiave del worktree prima di ogni turno.
 
 ## 2026-11-30 — Isolamento delle sessioni simultanee nel main (5g.1)
 

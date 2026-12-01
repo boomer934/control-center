@@ -1,5 +1,11 @@
+import type { AgentAccess } from '@control-center/ipc-contract';
 import { useState } from 'react';
+import { AccessPicker } from '../ui/AccessPicker';
+import { AgentMark, PROVIDER_NAME, type AgentProvider } from '../ui/AgentMark';
 import { Glyph, Icon } from '../ui/icons';
+import { ProviderSwitch } from '../ui/ProviderSwitch';
+import { Segmented, type SegmentedOption } from '../ui/Segmented';
+import { Select, type SelectOption } from '../ui/Select';
 import {
   Badge,
   Button,
@@ -26,6 +32,27 @@ const STATES: SemanticState[] = [
   'done',
 ];
 
+const MODELS: SelectOption<string>[] = [
+  { value: 'opus', label: 'Opus 5.5' },
+  { value: 'sonnet', label: 'Sonnet 5.5' },
+  { value: 'haiku', label: 'Haiku 5.5' },
+  { value: 'sonnet-4', label: 'Sonnet 4', disabled: true },
+];
+
+const EFFORTS: SelectOption<string>[] = [
+  { value: 'low', label: 'Low', description: 'Fast, for small edits' },
+  { value: 'medium', label: 'Medium', description: 'The default of the CLI' },
+  { value: 'high', label: 'High', description: 'Thinks longer before acting' },
+];
+
+const DENSITY: SegmentedOption<string>[] = [
+  { value: 'compact', label: 'Compact' },
+  { value: 'comfortable', label: 'Comfortable' },
+  { value: 'auto', label: 'Auto', disabled: true },
+];
+
+const PROVIDERS: AgentProvider[] = ['claude', 'codex'];
+
 /**
  * Internal page with every base component and all its states. The visual tests take their
  * screenshots here, so nothing on it moves or depends on data.
@@ -34,6 +61,12 @@ export function ComponentsPage() {
   const [filters, setFilters] = useState({ errors: true, warnings: false });
   const [sw, setSw] = useState(true);
   const [chk, setChk] = useState(true);
+  const [model, setModel] = useState('sonnet');
+  const [effort, setEffort] = useState('medium');
+  const [access, setAccess] = useState<AgentAccess>('manual');
+  const [density, setDensity] = useState('compact');
+  const [provider, setProvider] = useState<AgentProvider>('claude');
+  const noop = () => undefined;
 
   return (
     <div className="gallery" data-testid="components-page">
@@ -52,9 +85,127 @@ export function ComponentsPage() {
         <h2 id="gal-agents-h">Agent sigils</h2>
         <div className="gal-row">
           <Sigil code="CL" agent="claude" />
-          <Sigil code="C2" agent="claude" />
-          <Sigil code="EX" agent="sub" />
+          <Sigil code="EX" agent="codex" />
+          <Sigil code="C2" agent="sub" />
           <Sigil code="QW" agent="local" />
+        </div>
+      </section>
+
+      <section id="marks" data-testid="gal-marks" aria-labelledby="gal-marks-h">
+        <h2 id="gal-marks-h">Agent marks: colour · inherited · grayscale</h2>
+        <div className="gal-row">
+          {PROVIDERS.map((p) => (
+            <span key={p} className="gal-mark">
+              <AgentMark provider={p} />
+              {PROVIDER_NAME[p]}
+            </span>
+          ))}
+          {PROVIDERS.map((p) => (
+            <span key={`${p}-inherit`} className="gal-mark">
+              <AgentMark provider={p} tone="inherit" />
+              {PROVIDER_NAME[p]}
+            </span>
+          ))}
+          <span className="gal-row gal-gray">
+            {PROVIDERS.map((p) => (
+              <span key={`${p}-gray`} className="gal-mark">
+                <AgentMark provider={p} />
+                <Sigil code={p === 'codex' ? 'EX' : 'CL'} agent={p} />
+              </span>
+            ))}
+          </span>
+        </div>
+      </section>
+
+      <section id="segmented" data-testid="gal-segmented" aria-labelledby="gal-segmented-h">
+        <h2 id="gal-segmented-h">Segmented and agent switch: default · focus · busy</h2>
+        <div className="gal-col">
+          <div className="gal-row">
+            <span data-testid="demo-segmented">
+              <Segmented label="Density" value={density} options={DENSITY} onChange={setDensity} />
+            </span>
+            <Segmented
+              label="Density (focus)"
+              value="comfortable"
+              options={DENSITY}
+              onChange={noop}
+              forceFocus
+            />
+            <Segmented
+              label="Density (disabled)"
+              value="compact"
+              options={DENSITY}
+              onChange={noop}
+              disabled
+            />
+          </div>
+          <div className="gal-row">
+            <span data-testid="demo-provider">
+              <ProviderSwitch value={provider} onChange={setProvider} />
+            </span>
+            <ProviderSwitch value="codex" onChange={noop} forceFocus />
+            <ProviderSwitch value="claude" onChange={noop} busy />
+          </div>
+        </div>
+      </section>
+
+      <section id="selects" data-testid="gal-selects" aria-labelledby="gal-selects-h">
+        <h2 id="gal-selects-h">Selects and access: default · focus · disabled · open</h2>
+        <div className="gal-col">
+          <div className="gal-row">
+            <span data-testid="demo-select">
+              <Select label="Model" value={model} options={MODELS} onChange={setModel} />
+            </span>
+            <Select
+              label="Model (focus)"
+              value="opus"
+              options={MODELS}
+              onChange={noop}
+              forceFocus
+            />
+            <Select
+              label="Model (disabled)"
+              value="haiku"
+              options={MODELS}
+              onChange={noop}
+              disabled
+              title="Stop the turn to change the model"
+            />
+            <span data-testid="demo-access">
+              <AccessPicker value={access} onChange={setAccess} />
+            </span>
+            <AccessPicker value="auto-edit" onChange={noop} />
+            <AccessPicker value="full" onChange={noop} />
+          </div>
+          <div className="gal-row gal-top">
+            <Select
+              label="Effort (open)"
+              value={effort}
+              options={EFFORTS}
+              onChange={setEffort}
+              staticOpen
+            />
+            <Select
+              label="Model (open)"
+              value="sonnet"
+              options={MODELS}
+              onChange={noop}
+              staticOpen
+            />
+            <AccessPicker value="auto-edit" onChange={noop} staticOpen />
+          </div>
+        </div>
+      </section>
+
+      <section id="working" aria-labelledby="gal-working-h">
+        <h2 id="gal-working-h">Agent marks while working (not in the visual tests: they move)</h2>
+        <div className="gal-row">
+          {PROVIDERS.map((p) => (
+            <span key={`${p}-turning`} className="gal-mark">
+              <AgentMark provider={p} turning />
+              {PROVIDER_NAME[p]} works
+            </span>
+          ))}
         </div>
       </section>
 

@@ -135,6 +135,9 @@ svg {
 .ag-local {
   --ag: var(--ag-local);
 }
+.ag-codex {
+  --ag: var(--ag-codex);
+}
 .st-c {
   color: var(--st);
 }
@@ -2994,4 +2997,264 @@ svg {
 .stack .btn {
   font-family: var(--font-sans);
   font-stretch: var(--sans);
+}
+
+/* ---------- soft focus ring (5j.2) ----------
+   Controls in tight rows (pills, segmented, selects, avatars) never use an outline with a
+   positive offset: it leaves the control and covers the words next to it. They take the soft
+   ring of the composer, in the orchestrator colour. The global outline stays for elements with
+   at least 4px of free space around them. */
+:root {
+  --ring-soft: 0 0 0 var(--sz-stroke)
+    color-mix(in oklab, var(--orch-c, var(--orch, var(--orch-violet))) 55%, transparent);
+}
+.ring-soft:focus-visible,
+.ring-soft.is-focus,
+.sel-trigger:focus-visible,
+.sel-trigger.is-focus,
+.seg-opt:focus-visible,
+.seg-opt.is-focus {
+  outline: none;
+  box-shadow: var(--ring-soft);
+}
+
+/* ---------- agent marks (5j.2) ---------- */
+.agent-mark.am-claude {
+  color: var(--ag-claude);
+}
+.agent-mark.am-codex {
+  color: var(--ag-codex);
+}
+.prism {
+  display: inline-block;
+  flex: none;
+  width: var(--sz-icon-l);
+  height: var(--sz-icon-l);
+}
+.prism svg {
+  width: 100%;
+  height: 100%;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+}
+/* Codex turns in 60° steps while it works, on its own compositor layer (ADR 0019). */
+@media (prefers-reduced-motion: no-preference) {
+  .prism.turning {
+    will-change: transform;
+    animation: prism-turn var(--cycle-running) steps(6) infinite;
+  }
+}
+@keyframes prism-turn {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* ---------- popover (5j.2) ---------- */
+.pop {
+  z-index: 60;
+  padding: var(--sp-2);
+  background: var(--bg-2);
+  border: var(--sz-hair) solid var(--line-2);
+  border-radius: var(--r-3);
+  box-shadow: var(--shadow-overlay);
+}
+.pop-inline {
+  position: relative;
+}
+
+/* ---------- select (5j.2) ---------- */
+.sel {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--sp-2);
+  min-width: 0;
+}
+.sel-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-3);
+  max-width: 100%;
+  height: var(--sz-ctl);
+  padding: 0 var(--sp-3) 0 var(--sp-4);
+  border: var(--sz-hair) solid var(--line-2);
+  border-radius: var(--r-pill);
+  background: var(--bg-2);
+  color: var(--fg-1);
+  font-size: var(--fs-s);
+  white-space: nowrap;
+  transition:
+    background var(--dur-1) var(--ease-out),
+    border-color var(--dur-1) var(--ease-out),
+    box-shadow var(--dur-1) var(--ease-out);
+}
+.sel-trigger:hover:not(:disabled),
+.sel-trigger[data-open] {
+  background: var(--bg-3);
+}
+.sel-trigger:disabled {
+  border-color: var(--line);
+  color: var(--fg-3);
+  cursor: default;
+}
+.sel-value {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.sel-chev {
+  flex: none;
+  width: var(--sz-glyph);
+  height: var(--sz-glyph);
+  color: var(--fg-2);
+  transition: transform var(--dur-2) var(--ease-out);
+}
+.sel-trigger[data-open] .sel-chev {
+  transform: rotate(180deg);
+}
+.sel-ic {
+  display: grid;
+  flex: none;
+  place-items: center;
+}
+.sel-trigger .sel-ic .ic {
+  width: var(--sz-glyph);
+  height: var(--sz-glyph);
+}
+.sel-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+  max-height: calc(var(--sz-tab) * 10);
+  overflow-y: auto;
+  outline: none;
+}
+.sel-opt {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-4);
+  min-height: var(--sz-ctl);
+  padding: var(--sp-2) var(--sp-4);
+  border-radius: var(--r-pill);
+  color: var(--fg-1);
+  font-size: var(--fs-s);
+  cursor: pointer;
+}
+.sel-opt.has-desc {
+  border-radius: var(--r-2);
+}
+.sel-opt[aria-disabled='true'] {
+  color: var(--fg-3);
+  cursor: default;
+}
+.sel-hl {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  background: var(--bg-3);
+}
+.sel-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+.sel-label {
+  white-space: nowrap;
+}
+.sel-desc {
+  font-size: var(--fs-xs);
+  color: var(--fg-2);
+}
+.sel-tick {
+  flex: none;
+  width: var(--sz-glyph);
+  height: var(--sz-glyph);
+  color: var(--fg-1);
+}
+.sel-tick.is-off {
+  visibility: hidden;
+}
+
+/* ---------- segmented (5j.2) ---------- */
+.seg {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1);
+  padding: var(--sp-1);
+  border: var(--sz-hair) solid var(--line);
+  border-radius: var(--r-pill);
+  background: var(--bg-1);
+}
+.seg-opt {
+  position: relative;
+  isolation: isolate;
+  display: inline-flex;
+  align-items: center;
+  height: var(--sz-ctl-s);
+  padding: 0 var(--sp-4);
+  border-radius: var(--r-pill);
+  color: var(--fg-2);
+  font-size: var(--fs-s);
+  white-space: nowrap;
+  transition:
+    color var(--dur-2) var(--ease-out),
+    box-shadow var(--dur-1) var(--ease-out);
+}
+.seg-opt:hover:not(:disabled),
+.seg-opt[aria-checked='true'] {
+  color: var(--fg-1);
+}
+.seg-opt:disabled {
+  color: var(--fg-3);
+  cursor: default;
+}
+.seg-ind {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  background: color-mix(in oklab, var(--seg-c, var(--fg-1)) 14%, var(--bg-3));
+  box-shadow: inset 0 0 0 var(--sz-hair)
+    color-mix(in oklab, var(--seg-c, var(--fg-1)) 45%, transparent);
+}
+.seg-label {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-3);
+}
+.seg-opt .seg-mark {
+  width: var(--sz-glyph);
+  height: var(--sz-glyph);
+  color: var(--fg-3);
+  transition: color var(--dur-2) var(--ease-out);
+}
+.seg-opt[aria-checked='true'] .seg-mark {
+  color: var(--seg-c, currentColor);
+}
+.seg[aria-disabled='true'] .seg-opt[aria-checked='true'] {
+  color: var(--fg-2);
+}
+
+/* ---------- access picker (5j.2) ---------- */
+.acc-ic.acc-manual {
+  color: var(--fg-2);
+}
+.acc-ic.acc-auto-edit {
+  color: var(--accent);
+}
+.acc-ic.acc-full {
+  color: var(--st-error);
+}
+.access-pick.is-auto-edit .sel-trigger {
+  border-color: var(--accent);
+}
+.access-pick.is-full .sel-trigger {
+  border-color: var(--st-error);
 }

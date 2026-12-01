@@ -184,7 +184,17 @@ test.describe('focus visibility', () => {
 });
 
 test.describe('components page (visual)', () => {
-  const sections = ['states', 'agents', 'buttons', 'kbd', 'inputs', 'chips'] as const;
+  const sections = [
+    'states',
+    'agents',
+    'marks',
+    'segmented',
+    'selects',
+    'buttons',
+    'kbd',
+    'inputs',
+    'chips',
+  ] as const;
 
   for (const mode of ['dark', 'light'] as const) {
     test(`every section looks as designed in the ${mode} theme`, async () => {

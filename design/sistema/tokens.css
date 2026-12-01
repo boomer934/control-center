@@ -32,16 +32,18 @@
   --sz-ctl-l: 30px;
   --sz-tab: 28px;
   --sz-cell-sign: 18px;
+  --sz-ws: 28px;
   --win-w: 1440px;
   --win-h: 900px;
   --act-w: 48px;
   --title-h: 32px;
   --status-h: 24px;
-  --tb-h: 30px;
+  --tb-h: 40px;
   --btab-h: 22px;
   --bdock-h: 260px;
   --dock-w: 344px;
   --agents-w: 288px;
+  --sidebar-w: 264px;
   --palette-w: 640px;
   --dialog-w: 560px;
   --toast-w: 360px;
@@ -98,6 +100,7 @@
   --ag-claude: #c4a5ff;
   --ag-sub: #c4a5ff;
   --ag-local: #5fd8f0;
+  --ag-codex: #2e7bff;
   --diff-add-bg: #14281a;
   --diff-add-fg: #a9e28f;
   --diff-del-bg: #341618;
@@ -121,6 +124,7 @@
   --orch-sky: #86cdf7;
   --orch-rose: #f6a6cf;
   --orch-ivory: #e6dfcc;
+  --orch-blue: #2e7bff;
   --scrim: #000000a6;
   --shadow-overlay: 0 12px 32px #0000009e, 0 2px 6px #00000066;
   --shadow-raise: 0 6px 16px #00000073, 0 1px 3px #00000080;
@@ -154,6 +158,7 @@
   --ag-claude: #6a3fd1;
   --ag-sub: #6a3fd1;
   --ag-local: #006d87;
+  --ag-codex: #0a3d91;
   --diff-add-bg: #e2f2da;
   --diff-add-fg: #24560a;
   --diff-del-bg: #fbe2e2;
@@ -177,6 +182,7 @@
   --orch-sky: #0a6698;
   --orch-rose: #b01e66;
   --orch-ivory: #5c564a;
+  --orch-blue: #0a3d91;
   --scrim: #14141447;
   --shadow-overlay: 0 12px 32px #0000002e, 0 2px 6px #00000014;
   --shadow-raise: 0 6px 16px #0000001f, 0 1px 3px #00000024;

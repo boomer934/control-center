@@ -14,3 +14,11 @@ export function e2eConfirmFullAccess(): undefined {
 export function e2eOllamaPort(): undefined {
   return undefined;
 }
+
+export function e2eConfirmContainerAction(): undefined {
+  return undefined;
+}
+
+export function e2eDockerPipe(): undefined {
+  return undefined;
+}

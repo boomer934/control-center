@@ -1,5 +1,6 @@
 import type { AppUpdateStatus } from '@control-center/ipc-contract';
 import { Switch } from '../ui/primitives';
+import { InfraSettings } from './InfraSettings';
 
 export function UpdateSettings({
   status,
@@ -39,6 +40,7 @@ export function UpdateSettings({
           {notice || 'The update could not be completed. The app will check again automatically.'}
         </p>
       )}
+      <InfraSettings />
     </div>
   );
 }

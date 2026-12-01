@@ -1,0 +1,358 @@
+// The Docker Engine API client of the main process (phase 6.0, ADR 0024). No dependency: plain
+// `http.request` on the local named pipe, only the endpoints below, every answer checked with zod
+// before use. The caller never chooses a path, a method or a host: it passes a container id that
+// already matched `DockerContainerIdSchema` and one of `DOCKER_ACTIONS`.
+import { request, type IncomingMessage } from 'node:http';
+import { StringDecoder } from 'node:string_decoder';
+import {
+  DOCKER_CONTAINER_STATES,
+  DockerContainerIdSchema,
+  type DockerAction,
+  type DockerContainer,
+  type DockerLogLine,
+} from '@control-center/ipc-contract';
+import { makeTextCleaner } from '@control-center/event-schema';
+import { z } from 'zod';
+
+/** The Docker Desktop engine on Windows. `DOCKER_HOST` and contexts are not read (ADR 0024). */
+export const DOCKER_PIPE = '\\\\.\\pipe\\docker_engine';
+
+const MAX_JSON_BYTES = 1024 * 1024;
+const READ_TIMEOUT_MS = 4000;
+/** `stop` and `restart` give the container 10 s before the Engine kills it. */
+const ACTION_TIMEOUT_MS = 30_000;
+const STOP_GRACE_S = 10;
+const MAX_CONTAINERS = 512;
+export const MAX_LOG_LINE = 4096;
+export const LOG_TAIL = 200;
+
+/** Why the Engine could not be used: not there, or there but answering something unexpected. */
+export class DockerError extends Error {
+  constructor(
+    readonly code: 'unavailable' | 'not-found' | 'failed',
+    message: string,
+  ) {
+    super(message);
+    this.name = 'DockerError';
+  }
+}
+
+// ── Engine answers (only the fields used; the rest is dropped) ───────────────
+
+const engineContainer = z.object({
+  Id: DockerContainerIdSchema,
+  Names: z.array(z.string().max(512)).max(16).nullish(),
+  Image: z.string().max(1024),
+  State: z.enum(DOCKER_CONTAINER_STATES),
+  Status: z.string().max(1024).nullish(),
+  Ports: z
+    .array(
+      z.object({
+        IP: z.string().max(64).nullish(),
+        PrivatePort: z.int().min(0).max(65_535),
+        PublicPort: z.int().min(0).max(65_535).nullish(),
+        Type: z.enum(['tcp', 'udp', 'sctp']),
+      }),
+    )
+    .max(256)
+    .nullish(),
+  Labels: z.record(z.string().max(512), z.string().max(4096)).nullish(),
+  Created: z.int().nonnegative(),
+});
+
+const engineInspect = z.object({
+  Id: DockerContainerIdSchema,
+  Name: z.string().max(512),
+  Config: z.object({ Image: z.string().max(1024), Tty: z.boolean() }),
+  State: z.object({ Status: z.enum(DOCKER_CONTAINER_STATES) }),
+});
+
+export interface DockerInspect {
+  id: string;
+  name: string;
+  image: string;
+  state: DockerContainer['state'];
+  tty: boolean;
+}
+
+// ── Text ─────────────────────────────────────────────────────────────────────
+
+// eslint-disable-next-line no-control-regex
+const ESCAPES = /\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)?|\x1b[@-_]?/g;
+// eslint-disable-next-line no-control-regex
+const CONTROLS = /[\x00-\x08\x0a-\x1f\x7f-\x9f\u2028\u2029\u202a-\u202e\u2066-\u2069]/g;
+
+/** A log line as text only: no escape sequence, no control character but tab, bounded. */
+export function cleanLogText(text: string): string {
+  return text.replace(ESCAPES, '').replace(CONTROLS, '').slice(0, MAX_LOG_LINE);
+}
+
+const redact = makeTextCleaner('');
+
+/** Names, images, statuses: one line, home folders as `~`, secrets redacted, bounded. */
+export function cleanLabel(text: string, max = 256): string {
+  return redact(text.replace(ESCAPES, '').replace(CONTROLS, ' ').replace(/\s+/g, ' ').trim()).slice(
+    0,
+    max,
+  );
+}
+
+export function toContainer(raw: z.infer<typeof engineContainer>): DockerContainer {
+  const name = raw.Names?.[0]?.replace(/^\//, '') ?? '';
+  const project = raw.Labels?.['com.docker.compose.project'];
+  return {
+    id: raw.Id,
+    name: cleanLabel(name || raw.Id.slice(0, 12)),
+    image: cleanLabel(raw.Image),
+    state: raw.State,
+    status: cleanLabel(raw.Status ?? '', 128),
+    ports: (raw.Ports ?? []).slice(0, 64).map((p) => ({
+      privatePort: p.PrivatePort,
+      publicPort: p.PublicPort ?? null,
+      ip: p.IP ? cleanLabel(p.IP, 64) : null,
+      type: p.Type,
+    })),
+    composeProject: project ? cleanLabel(project) : null,
+    created: raw.Created,
+  };
+}
+
+/** Engine entries one by one: a container the schema does not know is left out, not the list. */
+export function parseContainerList(data: unknown): DockerContainer[] {
+  if (!Array.isArray(data)) throw new DockerError('failed', 'Unexpected container list');
+  const out: DockerContainer[] = [];
+  for (const item of data) {
+    if (out.length >= MAX_CONTAINERS) break;
+    const parsed = engineContainer.safeParse(item);
+    if (parsed.success) out.push(toContainer(parsed.data));
+  }
+  return out;
+}
+
+// ── Transport ────────────────────────────────────────────────────────────────
+
+interface Call {
+  method: 'GET' | 'POST';
+  path: string;
+  timeoutMs: number;
+  /** The timeout covers only the wait for the answer's headers (a follow stream). */
+  headersOnly?: boolean;
+  signal?: AbortSignal;
+}
+
+const isConnectionError = (error: unknown) =>
+  error instanceof Error &&
+  ['ENOENT', 'ECONNREFUSED', 'ECONNRESET', 'EPIPE', 'EACCES', 'EPERM'].includes(
+    (error as NodeJS.ErrnoException).code ?? '',
+  );
+
+function open(socketPath: string, call: Call): Promise<IncomingMessage> {
+  const timeout = new AbortController();
+  const timer = setTimeout(() => timeout.abort(), call.timeoutMs);
+  const signal = call.signal ? AbortSignal.any([call.signal, timeout.signal]) : timeout.signal;
+  return new Promise((resolve, reject) => {
+    const req = request(
+      {
+        socketPath,
+        path: call.path,
+        method: call.method,
+        agent: false,
+        signal,
+        // no body: the actions take their arguments in the query string
+        headers: { Host: 'docker', ...(call.method === 'POST' && { 'Content-Length': 0 }) },
+      },
+      (response) => {
+        if (call.headersOnly) clearTimeout(timer);
+        else response.once('close', () => clearTimeout(timer));
+        resolve(response);
+      },
+    );
+    req.once('error', (error) => {
+      clearTimeout(timer);
+      reject(
+        isConnectionError(error) || signal.aborted
+          ? new DockerError('unavailable', 'Docker Engine unavailable')
+          : new DockerError('failed', 'Docker request failed'),
+      );
+    });
+    req.end();
+  });
+}
+
+function readBody(response: IncomingMessage, max: number): Promise<Buffer> {
+  return new Promise((resolve, reject) => {
+    let size = 0;
+    const chunks: Buffer[] = [];
+    response.on('data', (chunk: Buffer) => {
+      size += chunk.length;
+      if (size > max) {
+        response.destroy();
+        reject(new DockerError('failed', 'Docker response too large'));
+        return;
+      }
+      chunks.push(chunk);
+    });
+    response.once('error', () =>
+      reject(new DockerError('unavailable', 'Docker Engine unavailable')),
+    );
+    response.once('end', () => resolve(Buffer.concat(chunks, size)));
+  });
+}
+
+async function getJson(socketPath: string, path: string, signal?: AbortSignal): Promise<unknown> {
+  const response = await open(socketPath, {
+    method: 'GET',
+    path,
+    timeoutMs: READ_TIMEOUT_MS,
+    signal,
+  });
+  if (response.statusCode === 404) {
+    response.resume();
+    throw new DockerError('not-found', 'No such container');
+  }
+  if (response.statusCode !== 200) {
+    response.resume();
+    throw new DockerError('failed', 'Docker request failed');
+  }
+  const body = await readBody(response, MAX_JSON_BYTES);
+  try {
+    return JSON.parse(body.toString('utf8')) as unknown;
+  } catch {
+    throw new DockerError('failed', 'Docker answered something else than JSON');
+  }
+}
+
+const containerPath = (id: string) => `/containers/${DockerContainerIdSchema.parse(id)}`;
+
+export interface DockerEngine {
+  list(signal?: AbortSignal): Promise<DockerContainer[]>;
+  inspect(id: string, signal?: AbortSignal): Promise<DockerInspect>;
+  act(id: string, action: DockerAction): Promise<void>;
+  /** The follow stream of a container's logs; the caller decodes it and aborts it. */
+  logs(id: string, signal: AbortSignal): Promise<IncomingMessage>;
+}
+
+export function createDockerEngine(socketPath: string = DOCKER_PIPE): DockerEngine {
+  return {
+    async list(signal) {
+      return parseContainerList(await getJson(socketPath, '/containers/json?all=1', signal));
+    },
+    async inspect(id, signal) {
+      const parsed = engineInspect.safeParse(
+        await getJson(socketPath, `${containerPath(id)}/json`, signal),
+      );
+      if (!parsed.success || parsed.data.Id !== id)
+        throw new DockerError('failed', 'Unexpected inspect');
+      const { Name, Config, State } = parsed.data;
+      return {
+        id,
+        name: cleanLabel(Name.replace(/^\//, '') || id.slice(0, 12)),
+        image: cleanLabel(Config.Image),
+        state: State.Status,
+        tty: Config.Tty,
+      };
+    },
+    async act(id, action) {
+      const query = action === 'start' ? '' : `?t=${STOP_GRACE_S}`;
+      const response = await open(socketPath, {
+        method: 'POST',
+        path: `${containerPath(id)}/${action}${query}`,
+        timeoutMs: ACTION_TIMEOUT_MS,
+      });
+      response.resume();
+      // 304: already started / already stopped, which is what was asked
+      if (response.statusCode === 204 || response.statusCode === 304) return;
+      if (response.statusCode === 404) throw new DockerError('not-found', 'No such container');
+      throw new DockerError('failed', 'Docker action failed');
+    },
+    async logs(id, signal) {
+      const response = await open(socketPath, {
+        method: 'GET',
+        path: `${containerPath(id)}/logs?follow=1&stdout=1&stderr=1&tail=${LOG_TAIL}`,
+        // the stream lives until aborted; the timeout covers only the answer's headers
+        timeoutMs: READ_TIMEOUT_MS,
+        headersOnly: true,
+        signal,
+      });
+      if (response.statusCode === 200) return response;
+      response.resume();
+      throw new DockerError(response.statusCode === 404 ? 'not-found' : 'failed', 'Docker logs');
+    },
+  };
+}
+
+// ── Log stream ───────────────────────────────────────────────────────────────
+
+/**
+ * Turns the bytes of `/containers/{id}/logs` into lines. Without a TTY the Engine multiplexes
+ * frames (`[stream, 0, 0, 0, size:u32be]` + payload); with a TTY the stream is raw stdout. UTF-8
+ * is decoded per stream across chunk boundaries; a line longer than `MAX_LOG_LINE` is cut there and
+ * the rest of it, up to the next newline, is skipped.
+ */
+export function createLogDecoder(tty: boolean) {
+  type Stream = DockerLogLine['stream'];
+  const state = {
+    stdout: { decoder: new StringDecoder('utf8'), partial: '', skipping: false },
+    stderr: { decoder: new StringDecoder('utf8'), partial: '', skipping: false },
+  };
+  let header = Buffer.alloc(0);
+  let remaining = 0;
+  let current: Stream | null = null;
+
+  function text(stream: Stream, chunk: string, out: DockerLogLine[]): void {
+    const s = state[stream];
+    const parts = (s.partial + chunk).split('\n');
+    s.partial = parts.pop() ?? '';
+    for (const part of parts) {
+      if (s.skipping) s.skipping = false;
+      else out.push({ stream, text: cleanLogText(part.replace(/\r$/, '')) });
+    }
+    if (s.partial.length > MAX_LOG_LINE) {
+      if (!s.skipping) out.push({ stream, text: cleanLogText(s.partial) });
+      s.partial = '';
+      s.skipping = true;
+    }
+  }
+
+  return {
+    push(chunk: Buffer): DockerLogLine[] {
+      const out: DockerLogLine[] = [];
+      if (tty) {
+        text('stdout', state.stdout.decoder.write(chunk), out);
+        return out;
+      }
+      let offset = 0;
+      while (offset < chunk.length) {
+        if (remaining === 0) {
+          const need = 8 - header.length;
+          header = Buffer.concat([header, chunk.subarray(offset, offset + need)]);
+          offset += Math.min(need, chunk.length - offset);
+          if (header.length < 8) break;
+          const kind = header[0];
+          current = kind === 2 ? 'stderr' : kind === 1 || kind === 0 ? 'stdout' : null;
+          remaining = header.readUInt32BE(4);
+          header = Buffer.alloc(0);
+          if (current === null) throw new DockerError('failed', 'Unexpected log frame');
+          continue;
+        }
+        const take = Math.min(remaining, chunk.length - offset);
+        const payload = chunk.subarray(offset, offset + take);
+        offset += take;
+        remaining -= take;
+        if (current) text(current, state[current].decoder.write(payload), out);
+      }
+      return out;
+    },
+    /** The last line without a newline, when the stream ends. */
+    end(): DockerLogLine[] {
+      const out: DockerLogLine[] = [];
+      for (const stream of ['stdout', 'stderr'] as const) {
+        const s = state[stream];
+        const rest = s.partial + s.decoder.end();
+        if (rest && !s.skipping) out.push({ stream, text: cleanLogText(rest.replace(/\r$/, '')) });
+        s.partial = '';
+      }
+      return out;
+    },
+  };
+}

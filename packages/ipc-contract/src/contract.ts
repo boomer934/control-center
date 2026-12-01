@@ -11,6 +11,15 @@ import {
   ExplainProjectErrorResultSchema,
   ExplainProjectErrorSchema,
   CancelProjectErrorExplanationSchema,
+  DockerActionRequestSchema,
+  DockerActionResultSchema,
+  DockerContainersResultSchema,
+  DockerLogsSubscribeResultSchema,
+  DockerLogsSubscribeSchema,
+  DockerLogsSubscriptionSchema,
+  DockerLogsUpdateSchema,
+  InfraChangedSchema,
+  InfraSettingsSchema,
   MachineSnapshotSchema,
 } from './infra';
 import {
@@ -351,8 +360,31 @@ export const contract = {
     open: invoke('project:open', ProjectWorkspaceSchema, ProjectOpenResultSchema),
     updated: event('project:updated', ProjectUpdateSchema),
   },
+  /**
+   * Local infrastructure. `snapshot` is the summary of the Live view (5d); the Docker channels
+   * (phase 6.0, ADR 0024) talk to the Engine API on the local named pipe. Container actions are
+   * off by default and, when allowed, confirmed in a native dialog every time.
+   */
   infra: {
     snapshot: invoke('infra:snapshot', NoRequest, MachineSnapshotSchema),
+    dockerContainers: invoke('infra:docker-containers', NoRequest, DockerContainersResultSchema),
+    dockerAction: invoke(
+      'infra:docker-action',
+      DockerActionRequestSchema,
+      DockerActionResultSchema,
+    ),
+    dockerLogsSubscribe: invoke(
+      'infra:docker-logs-subscribe',
+      DockerLogsSubscribeSchema,
+      DockerLogsSubscribeResultSchema,
+    ),
+    dockerLogsUnsubscribe: invoke(
+      'infra:docker-logs-unsubscribe',
+      DockerLogsSubscriptionSchema,
+      z.boolean(),
+    ),
+    getSettings: invoke('infra:get-settings', NoRequest, InfraSettingsSchema),
+    setSettings: invoke('infra:set-settings', InfraSettingsSchema, z.boolean()),
     explainProjectError: invoke(
       'infra:explain-project-error',
       ExplainProjectErrorSchema,
@@ -363,6 +395,8 @@ export const contract = {
       CancelProjectErrorExplanationSchema,
       z.boolean(),
     ),
+    changed: event('infra:changed', InfraChangedSchema),
+    dockerLogs: event('infra:docker-logs', DockerLogsUpdateSchema),
   },
 } as const;
 

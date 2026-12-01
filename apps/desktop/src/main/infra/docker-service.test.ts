@@ -1,0 +1,244 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { DockerLogsUpdate, InfraSettings } from '@control-center/ipc-contract';
+import { createDockerEngine } from './docker';
+import {
+  createDockerService,
+  LOG_LINES_PER_FLUSH,
+  MAX_LOG_SUBSCRIPTIONS_PER_OWNER,
+  type ContainerActionRequest,
+} from './docker-service';
+import {
+  FAKE_CONTAINERS,
+  FAKE_DB_ID,
+  FAKE_WEB_ID,
+  fakeDockerPath,
+  logFrame,
+  startFakeDocker,
+  type FakeDocker,
+} from './fake-docker';
+
+let docker: FakeDocker | undefined;
+const services: Array<ReturnType<typeof createDockerService>> = [];
+afterEach(async () => {
+  for (const service of services.splice(0)) service.dispose();
+  await docker?.close();
+  docker = undefined;
+});
+
+const OWNER = 7;
+
+async function setup(
+  options: {
+    allow?: boolean;
+    confirm?: (owner: number, request: ContainerActionRequest) => Promise<boolean>;
+    running?: boolean;
+    initialLogs?: Buffer;
+  } = {},
+) {
+  const { path } = fakeDockerPath();
+  if (options.running !== false) docker = await startFakeDocker(path, FAKE_CONTAINERS, options);
+  const settings: InfraSettings = { allowContainerActions: options.allow ?? false };
+  const confirm = vi.fn(options.confirm ?? (async () => true));
+  const changed = vi.fn();
+  const service = createDockerService({
+    engine: createDockerEngine(path),
+    settings: { get: async () => settings },
+    confirm,
+    changed,
+  });
+  services.push(service);
+  return { service, settings, confirm, changed, docker };
+}
+
+function collect() {
+  const updates: DockerLogsUpdate[] = [];
+  return { updates, emit: (update: DockerLogsUpdate) => updates.push(update) };
+}
+
+const until = (check: () => boolean) => vi.waitFor(() => expect(check()).toBe(true));
+
+describe('container list', () => {
+  it('answers unavailable, not an error, when no Engine is there', async () => {
+    const { service } = await setup({ running: false });
+    await expect(service.containers()).resolves.toEqual({ status: 'unavailable' });
+  });
+
+  it('bumps the revision only when the list changes', async () => {
+    const { service, docker } = await setup();
+    const first = await service.containers();
+    const again = await service.containers();
+    expect(first).toMatchObject({ status: 'ok', revision: 1 });
+    expect(again).toMatchObject({ status: 'ok', revision: 1 });
+    docker?.setContainers(FAKE_CONTAINERS.slice(0, 1));
+    await expect(service.containers()).resolves.toMatchObject({ revision: 2 });
+  });
+});
+
+describe('container actions', () => {
+  it('are refused while Settings › Infra keeps them off, without touching the Engine', async () => {
+    const { service, confirm, docker } = await setup();
+    await expect(service.action(OWNER, { id: FAKE_WEB_ID, action: 'stop' })).resolves.toBe(
+      'disabled',
+    );
+    expect(confirm).not.toHaveBeenCalled();
+    expect(docker?.requests).toEqual([]);
+  });
+
+  it('ask the owner window every time and run only after a yes', async () => {
+    const answers = [false, true];
+    const { service, confirm, changed, docker } = await setup({
+      allow: true,
+      confirm: async () => answers.shift() ?? false,
+    });
+    await expect(service.action(OWNER, { id: FAKE_WEB_ID, action: 'stop' })).resolves.toBe(
+      'cancelled',
+    );
+    expect(docker?.requests.some((r) => r.method === 'POST')).toBe(false);
+    await expect(service.action(OWNER, { id: FAKE_WEB_ID, action: 'stop' })).resolves.toBe('done');
+    expect(confirm).toHaveBeenCalledTimes(2);
+    expect(confirm).toHaveBeenLastCalledWith(OWNER, {
+      action: 'stop',
+      name: 'shop-web-1',
+      image: 'node:22-alpine',
+      state: 'running',
+    });
+    expect(docker?.requests.filter((r) => r.method === 'POST')).toEqual([
+      { method: 'POST', url: `/containers/${FAKE_WEB_ID}/stop?t=10` },
+    ]);
+    expect(changed).toHaveBeenCalledOnce();
+    await expect(service.containers()).resolves.toMatchObject({
+      containers: [expect.objectContaining({ state: 'exited' }), expect.anything()],
+    });
+  });
+
+  it('read the setting again after the dialog', async () => {
+    const holder: { settings?: InfraSettings } = {};
+    const { service, settings, docker } = await setup({
+      allow: true,
+      confirm: async () => {
+        if (holder.settings) holder.settings.allowContainerActions = false;
+        return true;
+      },
+    });
+    holder.settings = settings;
+    await expect(service.action(OWNER, { id: FAKE_WEB_ID, action: 'restart' })).resolves.toBe(
+      'disabled',
+    );
+    expect(docker?.requests.some((r) => r.method === 'POST')).toBe(false);
+  });
+
+  it('run one at a time', async () => {
+    let release: ((value: boolean) => void) | undefined;
+    const { service } = await setup({
+      allow: true,
+      confirm: () => new Promise<boolean>((resolve) => (release = resolve)),
+    });
+    const first = service.action(OWNER, { id: FAKE_WEB_ID, action: 'stop' });
+    await until(() => release !== undefined);
+    await expect(service.action(OWNER, { id: FAKE_DB_ID, action: 'start' })).resolves.toBe('busy');
+    release?.(false);
+    await expect(first).resolves.toBe('cancelled');
+  });
+
+  it('report a missing container or Engine without a dialog', async () => {
+    const { service, confirm } = await setup({ allow: true });
+    await expect(service.action(OWNER, { id: 'c'.repeat(64), action: 'start' })).resolves.toBe(
+      'not-found',
+    );
+    const gone = await setup({ allow: true, running: false });
+    await expect(gone.service.action(OWNER, { id: FAKE_WEB_ID, action: 'start' })).resolves.toBe(
+      'unavailable',
+    );
+    expect(confirm).not.toHaveBeenCalled();
+    expect(gone.confirm).not.toHaveBeenCalled();
+  });
+});
+
+describe('log subscriptions', () => {
+  it('push the tail and the new lines to the subscriber, then end when the container stops', async () => {
+    const { service, docker } = await setup({ initialLogs: logFrame('stdout', 'booting\n') });
+    const { updates, emit } = collect();
+    const result = await service.subscribeLogs(OWNER, FAKE_WEB_ID, emit);
+    if (typeof result === 'string') throw new Error(result);
+    docker?.writeLogs(FAKE_WEB_ID, logFrame('stderr', 'Error: db down\n'));
+    await until(() => updates.flatMap((u) => u.lines).length === 2);
+    expect(updates.flatMap((u) => u.lines)).toEqual([
+      { stream: 'stdout', text: 'booting' },
+      { stream: 'stderr', text: 'Error: db down' },
+    ]);
+    expect(updates.every((u) => u.subscription === result.subscription)).toBe(true);
+    expect(docker?.requests.at(-1)?.url).toBe(
+      `/containers/${FAKE_WEB_ID}/logs?follow=1&stdout=1&stderr=1&tail=200`,
+    );
+    docker?.endLogs(FAKE_WEB_ID);
+    await until(() => updates.at(-1)?.ended === 'stopped');
+    expect(service.unsubscribeLogs(OWNER, result.subscription)).toBe(false);
+  });
+
+  it('count the lines of a burst beyond the limit instead of pushing them', async () => {
+    const { service, docker } = await setup();
+    const { updates, emit } = collect();
+    const result = await service.subscribeLogs(OWNER, FAKE_WEB_ID, emit);
+    if (typeof result === 'string') throw new Error(result);
+    const burst = Array.from({ length: LOG_LINES_PER_FLUSH + 50 }, (_, i) => `line ${i}\n`).join(
+      '',
+    );
+    docker?.writeLogs(FAKE_WEB_ID, logFrame('stdout', burst));
+    await until(() => updates.length > 0);
+    expect(updates[0]?.lines).toHaveLength(LOG_LINES_PER_FLUSH);
+    expect(updates[0]?.dropped).toBe(50);
+  });
+
+  it('belong to their window: another one cannot stop them, closing the window does', async () => {
+    const { service, docker } = await setup();
+    const { updates, emit } = collect();
+    const result = await service.subscribeLogs(OWNER, FAKE_WEB_ID, emit);
+    if (typeof result === 'string') throw new Error(result);
+    await until(() => docker?.openLogStreams(FAKE_WEB_ID) === 1);
+    expect(service.unsubscribeLogs(OWNER + 1, result.subscription)).toBe(false);
+    service.closeOwner(OWNER);
+    await until(() => docker?.openLogStreams(FAKE_WEB_ID) === 0);
+    // an unsubscribed stream pushes nothing more, not even `ended`
+    expect(updates).toEqual([]);
+  });
+
+  it('are limited per window', async () => {
+    const { service } = await setup();
+    for (let i = 0; i < MAX_LOG_SUBSCRIPTIONS_PER_OWNER; i += 1) {
+      expect(await service.subscribeLogs(OWNER, FAKE_WEB_ID, () => undefined)).toHaveProperty(
+        'subscription',
+      );
+    }
+    await expect(service.subscribeLogs(OWNER, FAKE_WEB_ID, () => undefined)).resolves.toBe('limit');
+    await expect(
+      service.subscribeLogs(OWNER + 1, FAKE_WEB_ID, () => undefined),
+    ).resolves.toHaveProperty('subscription');
+  });
+
+  it('answer not-found or unavailable without keeping a slot', async () => {
+    const { service } = await setup();
+    await expect(service.subscribeLogs(OWNER, 'c'.repeat(64), () => undefined)).resolves.toBe(
+      'not-found',
+    );
+    const gone = await setup({ running: false });
+    await expect(gone.service.subscribeLogs(OWNER, FAKE_WEB_ID, () => undefined)).resolves.toBe(
+      'unavailable',
+    );
+    for (let i = 0; i < MAX_LOG_SUBSCRIPTIONS_PER_OWNER; i += 1) {
+      expect(await service.subscribeLogs(OWNER, FAKE_WEB_ID, () => undefined)).toHaveProperty(
+        'subscription',
+      );
+    }
+  });
+
+  it('end with unavailable when the Engine goes away', async () => {
+    const { service, docker: engine } = await setup();
+    const { updates, emit } = collect();
+    const result = await service.subscribeLogs(OWNER, FAKE_WEB_ID, emit);
+    if (typeof result === 'string') throw new Error(result);
+    await engine?.close();
+    docker = undefined;
+    await until(() => updates.at(-1)?.ended != null);
+    expect(['unavailable', 'stopped']).toContain(updates.at(-1)?.ended);
+  });
+});

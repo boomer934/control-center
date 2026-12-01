@@ -3,7 +3,13 @@
 // events to the trusted windows only (ADR 0007).
 import { existsSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { e2eConfirmFullAccess, e2eMachineSnapshot, e2eOllamaPort } from '#e2e-faults';
+import {
+  e2eConfirmContainerAction,
+  e2eConfirmFullAccess,
+  e2eDockerPipe,
+  e2eMachineSnapshot,
+  e2eOllamaPort,
+} from '#e2e-faults';
 import { dirname, join, win32 } from 'node:path';
 import {
   app,
@@ -37,7 +43,10 @@ import type { ErrorsService } from './errors/service';
 import { openExternalSafely } from './hardening';
 import { fail as failGit } from './git/repository';
 import { createGitService } from './git/service';
+import { createDockerEngine } from './infra/docker';
+import { createDockerService, type ContainerActionRequest } from './infra/docker-service';
 import { createErrorExplainer } from './infra/explain-error';
+import { createInfraSettings } from './infra/settings';
 import { createMachineSnapshotReader } from './infra/snapshot';
 import { coalesce, makeFailureRouter } from './ipc-events';
 import { createProjectService } from './project/service';
@@ -198,6 +207,42 @@ async function confirmFullAccess(owner: number, request: FullAccessRequest): Pro
   return response === 1;
 }
 
+const ACTION_VERB = { start: 'Start', stop: 'Stop', restart: 'Restart' } as const;
+const ACTION_DETAIL = {
+  start: 'Docker starts the container with its saved configuration.',
+  stop: 'Docker asks the container to stop and kills it after 10 seconds. Anything it serves goes away until it is started again.',
+  restart:
+    'Docker stops the container (killing it after 10 seconds) and starts it again. Open connections are dropped.',
+} as const;
+
+/**
+ * The native dialog before every container action (phase 6.0, ADR 0024). It belongs to the main
+ * process, so a renderer cannot answer it. Cancel is the default button and the answer to Esc, so
+ * Enter never runs the action. The E2E build answers it from `CC_E2E_CONFIRM`.
+ */
+async function confirmContainerAction(
+  owner: number,
+  request: ContainerActionRequest,
+): Promise<boolean> {
+  const scripted = e2eConfirmContainerAction();
+  if (scripted !== undefined) return scripted;
+  const contents = webContents.fromId(owner);
+  const win = contents && !contents.isDestroyed() ? BrowserWindow.fromWebContents(contents) : null;
+  if (!win || win.isDestroyed() || !trustedWindowIds.has(win.id)) return false;
+  const verb = ACTION_VERB[request.action];
+  const { response } = await dialog.showMessageBox(win, {
+    type: 'warning',
+    title: `${verb} container`,
+    message: `${verb} the container ${request.name}?`,
+    detail: `Image: ${request.image}\nState now: ${request.state}\n\n${ACTION_DETAIL[request.action]}`,
+    buttons: ['Cancel', `${verb} container`],
+    defaultId: 0,
+    cancelId: 0,
+    noLink: true,
+  });
+  return response === 1;
+}
+
 /** At most one `capabilities:changed` every this many ms: a read and its save are one reload. */
 const CAPABILITIES_CHANGED_DELAY_MS = 100;
 /** At most one `errors:changed` every this many ms: an error storm is one reload, not hundreds. */
@@ -224,6 +269,13 @@ export function registerIpc(
   const terminals = createTerminalService();
   const gitService = createGitService();
   const machineSnapshot = createMachineSnapshotReader();
+  const infraSettings = createInfraSettings(app.getPath('userData'));
+  const docker = createDockerService({
+    engine: createDockerEngine(e2eDockerPipe()),
+    settings: infraSettings,
+    confirm: confirmContainerAction,
+    changed: (revision) => emit(contract.infra.changed, { revision }),
+  });
   const explainError = createErrorExplainer(e2eOllamaPort());
   const projects = createProjectService({
     workerPath: unpacked(join(__dirname, 'project-worker.js')),
@@ -351,6 +403,7 @@ export function registerIpc(
         terminals.closeOwner(id);
         gitService.clearOwner(id);
         projects.closeOwner(id);
+        docker.closeOwner(id);
         void claudeSessions.closeOwner(id).catch(() => {
           errors.logger.error('main', 'claude-window-close-failed');
         });
@@ -419,6 +472,32 @@ export function registerIpc(
     | undefined;
   const infra: Handlers['infra'] = {
     snapshot: () => e2eMachineSnapshot() ?? machineSnapshot(),
+    dockerContainers: () => docker.containers(),
+    dockerAction: (request, { senderId }) =>
+      senderId !== undefined && windowOwner(senderId)
+        ? docker.action(senderId, request)
+        : Promise.resolve('unavailable' as const),
+    dockerLogsSubscribe: async ({ id }, { senderId }) => {
+      if (senderId === undefined) return 'unavailable';
+      const owner = windowOwner(senderId);
+      if (!owner) return 'unavailable';
+      const result = await docker.subscribeLogs(senderId, id, (update) =>
+        owner.emit(contract.infra.dockerLogs, update),
+      );
+      // the window closed or navigated while the stream was opening
+      if (typeof result !== 'string' && owners.get(senderId) !== owner) {
+        docker.unsubscribeLogs(senderId, result.subscription);
+        return 'unavailable';
+      }
+      return result;
+    },
+    dockerLogsUnsubscribe: ({ subscription }, { senderId }) =>
+      senderId !== undefined && docker.unsubscribeLogs(senderId, subscription),
+    getSettings: () => infraSettings.get(),
+    setSettings: (settings, { senderId }) =>
+      senderId !== undefined && windowOwner(senderId)
+        ? infraSettings.set(settings)
+        : Promise.resolve(false),
     explainProjectError: async ({ requestId, workspaceId, error }, { senderId }) => {
       if (senderId === undefined) return 'unavailable';
       const owner = windowOwner(senderId);
@@ -664,6 +743,7 @@ export function registerIpc(
     claudeSessions.terminateAll();
     codexSessions.terminateAll();
     projects.dispose();
+    docker.dispose();
     for (const owner of owners.values()) owner.close();
     stopErrors();
     errorsChanged.cancel();

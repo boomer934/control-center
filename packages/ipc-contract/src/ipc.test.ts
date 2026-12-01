@@ -127,6 +127,12 @@ function makeHandlers(overrides: Partial<{ getInfo: unknown; openExternal: unkno
     },
     infra: {
       snapshot: () => ({ docker: null, ports: null, gpu: null, ollama: null }),
+      dockerContainers: () => ({ status: 'unavailable' }),
+      dockerAction: () => 'disabled',
+      dockerLogsSubscribe: () => 'unavailable',
+      dockerLogsUnsubscribe: () => false,
+      getSettings: () => ({ allowContainerActions: false }),
+      setSettings: () => true,
       explainProjectError: () => 'unavailable',
       cancelProjectErrorExplanation: () => false,
     },
@@ -198,8 +204,16 @@ describe('contract', () => {
       'project:open',
       'project:updated',
       'infra:snapshot',
+      'infra:docker-containers',
+      'infra:docker-action',
+      'infra:docker-logs-subscribe',
+      'infra:docker-logs-unsubscribe',
+      'infra:get-settings',
+      'infra:set-settings',
       'infra:explain-project-error',
       'infra:cancel-project-error-explanation',
+      'infra:changed',
+      'infra:docker-logs',
     ]);
     expect(listEvents().map(([, , spec]) => spec.channel)).toEqual([
       'app:update-status',
@@ -209,6 +223,8 @@ describe('contract', () => {
       'codex:updated',
       'capabilities:changed',
       'project:updated',
+      'infra:changed',
+      'infra:docker-logs',
     ]);
     expect(listMethods()).toHaveLength(listChannels().length - listEvents().length);
   });
@@ -296,6 +312,57 @@ describe('registerIpcHandlers (main)', () => {
     const { ipc } = setup();
     const res = await ipc.call('infra:snapshot', trusted, { host: 'https://example.invalid' });
     expect(res).toMatchObject({ ok: false, error: { code: 'invalid-request' } });
+  });
+
+  it('takes a container only by its full id and an action only from the closed list', async () => {
+    const { ipc } = setup();
+    const id = 'f'.repeat(64);
+    await expect(
+      ipc.call('infra:docker-action', trusted, { id, action: 'stop' }),
+    ).resolves.toMatchObject({ ok: true, value: 'disabled' });
+    for (const invalid of [
+      { id: 'f'.repeat(12), action: 'stop' },
+      { id: 'web', action: 'stop' },
+      { id: `${'f'.repeat(64)}/../../images`, action: 'stop' },
+      { id: 'F'.repeat(64), action: 'stop' },
+      { id, action: 'kill' },
+      { id, action: 'exec' },
+      { id, action: 'stop', path: '/containers/prune' },
+      { id, action: 'stop', confirmed: true },
+    ]) {
+      await expect(ipc.call('infra:docker-action', trusted, invalid)).resolves.toMatchObject({
+        ok: false,
+        error: { code: 'invalid-request' },
+      });
+    }
+    for (const invalid of [{ id: 'web' }, { id, tail: 'all' }, { id, follow: false }]) {
+      await expect(
+        ipc.call('infra:docker-logs-subscribe', trusted, invalid),
+      ).resolves.toMatchObject({ ok: false, error: { code: 'invalid-request' } });
+    }
+    await expect(
+      ipc.call('infra:docker-logs-unsubscribe', trusted, { subscription: 'x' }),
+    ).resolves.toMatchObject({ ok: false, error: { code: 'invalid-request' } });
+    await expect(
+      ipc.call('infra:docker-containers', trusted, { socketPath: String.raw`\\.\pipe\other` }),
+    ).resolves.toMatchObject({ ok: false, error: { code: 'invalid-request' } });
+  });
+
+  it('stores only the container-actions switch', async () => {
+    const { ipc } = setup();
+    await expect(
+      ipc.call('infra:set-settings', trusted, { allowContainerActions: true }),
+    ).resolves.toMatchObject({ ok: true, value: true });
+    for (const invalid of [
+      {},
+      { allowContainerActions: 'yes' },
+      { allowContainerActions: true, confirmActions: false },
+    ]) {
+      await expect(ipc.call('infra:set-settings', trusted, invalid)).resolves.toMatchObject({
+        ok: false,
+        error: { code: 'invalid-request' },
+      });
+    }
   });
 
   it('accepts an error summary but rejects renderer-specified model, host and extra messages', async () => {
@@ -438,8 +505,16 @@ describe('createApi (preload)', () => {
     expect(Object.keys(api.capabilities)).toEqual(['list', 'markSeen', 'onChanged']);
     expect(Object.keys(api.infra)).toEqual([
       'snapshot',
+      'dockerContainers',
+      'dockerAction',
+      'dockerLogsSubscribe',
+      'dockerLogsUnsubscribe',
+      'getSettings',
+      'setSettings',
       'explainProjectError',
       'cancelProjectErrorExplanation',
+      'onChanged',
+      'onDockerLogs',
     ]);
     expect(Object.keys(api.project)).toEqual(['open', 'onUpdated']);
     expect(Object.keys(api.git)).toEqual([

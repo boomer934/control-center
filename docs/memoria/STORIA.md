@@ -1,5 +1,12 @@
 # Storia del progetto
 
+## 2026-12-01 — Debito UI 5j.5 e rilievi della 5g.2
+
+- **Fatto.** Corretti i dodici punti su `fix/5j5-ui-debt`, con test per ciascuno in [FASE_5j.md](FASE_5j.md#5j5--debito-ui-codex-in-parallelo-alla-5j1). Agents segue i confini reali del turno, tronca i comandi e annuncia attese ed errori. La minimappa è sopra la legenda e la mappa si reinquadra se cambia altezza. Open workspace compare una volta.
+- **Decisioni.** Il replay tratta le sessioni chiuse come archiviate. Play termina alla fine della sessione attiva e un cambio di sessione invalida la selezione in sospeso. Il pannello Git legge dal main il blocco del worktree, valido anche per i turni da una sottocartella dello stesso worktree.
+- **Verifiche.** `pnpm verify` con 702 test passati e 5 saltati. E2E Electron mirati con 89 passati e 2 prove con CLI reali saltate. Mappa al 43,7% del thread principale con 500 nodi e 20 eventi/s. Impeccable nei due temi a 960×600 e 1440×900.
+- **Problemi.** Restano la revisione Claude e l'aggiornamento delle baseline visive della mappa tramite gli artifact della CI Windows.
+
 ## 2026-12-01 — 6.0 unita: correzioni dei riesami della PR #105 (Opus 5.5 · high)
 
 - **Fatto.** PR #105 unita dall'utente (`007eec1`, squash) dopo tre riesami di Codex. Ultimi due commit: `1151d2c` e `c9e88c6`.

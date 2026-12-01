@@ -9,11 +9,12 @@ export function useReplay(
 ) {
   const timeline = useMemo(() => buildTimeline(records), [records]);
   const range = sessionTimeline ?? timeline;
+  const playback = timeline ?? range;
   const [position, setPosition] = useState(initialMark?.at);
   const [selected, setSelected] = useState(initialMark);
   const [playFrom, setPlayFrom] = useState<{ at: number; clock: number }>();
   const at = range && (position ?? (archived ? (timeline?.end ?? range.end) : undefined));
-  const end = range?.end;
+  const end = playback?.end;
 
   useEffect(() => {
     if (playFrom === undefined || end === undefined) return;
@@ -39,12 +40,13 @@ export function useReplay(
   }, []);
 
   function togglePlayback() {
-    if (!range) return;
+    if (!playback) return;
     if (playFrom !== undefined) {
       setPlayFrom(undefined);
     } else {
       // Play the active session's own run, not the gap before it on the shared scale.
-      const from = at === undefined || at === range.end ? (timeline ?? range).start : at;
+      const from =
+        at === undefined || at < playback.start || at >= playback.end ? playback.start : at;
       seek(from);
       setPlayFrom({ at: from, clock: performance.now() });
     }

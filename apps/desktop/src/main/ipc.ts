@@ -675,6 +675,10 @@ export function registerIpc(
 
   const unavailable = { ok: false, error: 'workspace-unavailable' } as const;
   const git: Handlers['git'] = {
+    worktreeBusy: async ({ workspaceId }, { senderId }) => {
+      const ctx = await gitContext(workspaceId, senderId);
+      return Boolean(ctx?.busy());
+    },
     status: async ({ workspaceId }, { senderId }) => {
       const ctx = await gitContext(workspaceId, senderId);
       return ctx ? gitService.status(ctx) : unavailable;

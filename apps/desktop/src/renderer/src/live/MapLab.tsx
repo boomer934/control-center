@@ -4,6 +4,7 @@
 // ship in the app.
 import { useEffect, useMemo, useState } from 'react';
 import { SCHEMA_VERSION, type AgentEvent } from '@control-center/event-schema';
+import type { TerminalError } from '@control-center/ipc-contract/terminal';
 import {
   PROJECT_MODEL_VERSION,
   type ProjectFile,
@@ -34,6 +35,7 @@ const SCENES: Record<string, Scene> = {
   reading: { fixture: 'sessione-01', at: (e) => startOf(e, 'src/cart.js') + 300 },
   writing: { fixture: 'sessione-01', at: (e) => startOf(e, 'test/cart.test.js', 1) + 300 },
   error: { fixture: 'sessione-02', at: (e) => startOf(e, 'src/cart.js') + 300 },
+  'file-errors': { at: () => Date.parse(FILE_ERROR_AT) },
   waiting: {
     fixture: 'sessione-07',
     at: (e) => Date.parse(e.find((x) => x.type === 'permission.requested')!.timestamp) + 2000,
@@ -194,6 +196,17 @@ function useBench(
 const fixtureIndex = indexSnapshot(FIXTURE_PROJECT);
 const resolveFixtureFile = makeResolveFile(fixtureIndex.byPath);
 
+const FILE_ERROR_AT = '2026-11-19T10:00:00Z';
+const FILE_ERRORS: TerminalError[] = ['docs/api.md', 'test/cart.test.js'].map((path) => ({
+  origin: 'terminal',
+  language: 'node',
+  message: 'TypeError: Cannot read properties of undefined',
+  file: { path, external: false },
+  line: 2,
+  frames: [],
+  at: FILE_ERROR_AT,
+}));
+
 function Bench() {
   const snapshot = useMemo(benchProject, []);
   const index = useMemo(() => indexSnapshot(snapshot), [snapshot]);
@@ -287,7 +300,19 @@ export default function MapLab() {
   const { scene, fixtureName } = useScene();
   const chosen = SCENES[scene];
   const source = scene === 'replay' ? fixtureName || 'sessione-03' : chosen?.fixture;
-  const events = useMemo(() => (source ? fixture(source) : []), [source]);
+  const events = useMemo(() => {
+    if (source !== 'long-command') return source ? fixture(source) : [];
+    const at = Date.parse('2026-01-01T10:00:00Z');
+    return [
+      event('claude', 'session.started', 'main', at, {}),
+      event('claude', 'tool.called', 'main', at + 100, {
+        toolUseId: 'long-command',
+        tool: 'Bash',
+        kind: 'shell',
+        target: `npm run test -- ${'--include src/components/AgentPanel.test.tsx '.repeat(5).trim()}`,
+      }),
+    ];
+  }, [source]);
   const records = useMemo<EventRecord[]>(
     () => (events.length ? [{ kind: 'events', events }] : []),
     [events],
@@ -315,6 +340,7 @@ export default function MapLab() {
               index={fixtureIndex}
               resolveFile={resolveFixtureFile}
               records={records}
+              errors={scene === 'file-errors' ? FILE_ERRORS : undefined}
               at={at ?? Date.parse('2026-11-19T10:00:00Z')}
               pendingPermission={false}
               loadDiff={() => Promise.resolve(FAKE_DIFF)}

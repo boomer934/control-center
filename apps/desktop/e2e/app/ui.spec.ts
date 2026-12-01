@@ -32,6 +32,15 @@ async function setTheme(name: 'system' | 'dark' | 'light') {
 }
 
 test.describe('shell layout', () => {
+  test('offers a single Open workspace action in Live with Session visible', async () => {
+    await expect(page.getByTestId('right-dock')).toBeVisible();
+    const open = page.getByRole('button', { name: 'Open workspace', exact: true });
+    await expect(open).toHaveCount(1);
+    await open.click();
+    await expect(page.getByRole('dialog', { name: 'Switch workspace' })).toBeVisible();
+    await page.keyboard.press('Escape');
+  });
+
   test('has the activity bar, the status bar and the right dock', async () => {
     await expect(page.getByTestId('activity-bar')).toBeVisible();
     await expect(page.getByTestId('status-bar')).toBeVisible();

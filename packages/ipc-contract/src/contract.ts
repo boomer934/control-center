@@ -349,6 +349,7 @@ export const contract = {
     changed: event('capabilities:changed', CapabilitiesChangedSchema),
   },
   git: {
+    worktreeBusy: invoke('git:worktree-busy', GitWorkspaceSchema, z.boolean()),
     status: invoke('git:status', GitWorkspaceSchema, GitStatusSchema),
     diff: invoke('git:diff', GitDiffRequestSchema, GitDiffSchema),
     stage: invoke('git:stage', GitStageSchema, GitMutationSchema),

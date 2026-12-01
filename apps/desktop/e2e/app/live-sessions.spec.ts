@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { basename, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { expect, test, type ElectronApplication, type Page } from '@playwright/test';
 import { launchApp } from '../launch';
@@ -68,9 +68,7 @@ async function openFolder(app: ElectronApplication, page: Page, folder: string) 
   }, folder);
   await page.getByRole('button', { name: 'Switch workspace', exact: true }).click();
   await page.getByRole('dialog', { name: 'Switch workspace' }).getByText('Open folder…').click();
-  await expect(page.getByTestId('status-bar')).toContainText(
-    folder.endsWith('ClaudeTree') ? 'ClaudeTree' : 'CodexTree',
-  );
+  await expect(page.getByTestId('status-bar')).toContainText(basename(folder));
 }
 
 async function selectFolder(page: Page, name: string) {
@@ -202,6 +200,8 @@ test('isolates overlapping approvals, Stop and saved replay on two Git worktrees
     1,
   );
   expect(await contents()).toEqual(['export const writer = "Claude";\n', initial]);
+  const scrubber = timeline(page).getByRole('slider', { name: 'Replay position' });
+  const claudeEnd = await scrubber.evaluate((input: HTMLInputElement) => Number(input.max));
 
   await timeline(page)
     .getByRole('button', { name: new RegExp(codexLabel) })
@@ -216,9 +216,31 @@ test('isolates overlapping approvals, Stop and saved replay on two Git worktrees
     'export const writer = "Claude";\n',
     'export const writer = "Codex";\n',
   ]);
+  await timeline(page).getByRole('button', { name: claudeLabel, exact: true }).click();
+  const sharedDuration = await scrubber.evaluate(
+    (input: HTMLInputElement) => Number(input.max) - Number(input.min),
+  );
+  expect(Number(await scrubber.getAttribute('max'))).toBeGreaterThan(claudeEnd);
+  await page.clock.install();
+  await timeline(page).getByRole('button', { name: 'Play', exact: true }).click();
+  await page.clock.fastForward(sharedDuration + 100);
+  await expect(timeline(page).getByRole('button', { name: 'Play', exact: true })).toBeVisible();
+  await expect(scrubber).toHaveValue(String(claudeEnd));
+
   await claudeWrite.click();
   await expect(claudeWrite).toBeFocused();
   await expect(page.getByRole('region', { name: 'Event inspector' })).toContainText('src/index.ts');
+
+  await timeline(page).getByRole('button', { name: codexLabel, exact: true }).click();
+  expect(await page.evaluate((id) => window.api.codex.close({ id: id! }), codexIds.session)).toBe(
+    true,
+  );
+  await expect(timeline(page)).toContainText('Replay · read-only');
+  await expect(timeline(page).getByRole('button', { name: codexLabel, exact: true })).toContainText(
+    'Closed',
+  );
+  await timeline(page).getByRole('button', { name: claudeLabel, exact: true }).click();
+  await expect(scrubber).toHaveAttribute('max', String(claudeEnd));
 
   await app.close();
   ({ app, page } = await launchApp(options));
@@ -246,6 +268,39 @@ test('isolates overlapping approvals, Stop and saved replay on two Git worktrees
   await expect(lane(page, claudeLabel).getByRole('button', { name: 'Turn completed' })).toHaveCount(
     1,
   );
+});
+
+test('disables Git for a turn in another workspace of the same worktree only', async () => {
+  root = await realpath(await mkdtemp(join(tmpdir(), 'cc-worktree-busy-')));
+  const { claude, codex } = await setup(root);
+  await writeFile(join(claude, 'root-change.txt'), 'unstaged');
+  await writeFile(join(codex, 'linked-change.txt'), 'unstaged');
+  let page: Page;
+  ({ app, page } = await launchApp({
+    userDataDir: join(root, 'user-data'),
+    env: await fakeEnv(root),
+  }));
+  const dock = sessionDock(page);
+  const git = page.getByTestId('view-git');
+  const stage = (file: string) => git.getByRole('button', { name: `Stage ${file}`, exact: true });
+
+  await openFolder(app, page, join(claude, 'src'));
+  await send(page, 'Claude', claudePrompt);
+  await expect(dock.getByRole('region', { name: 'Allow Write?' })).toBeVisible();
+  await openFolder(app, page, claude);
+  await page.getByRole('link', { name: 'Git', exact: true }).click();
+  await expect(stage('root-change.txt')).toBeDisabled();
+
+  await openFolder(app, page, codex);
+  await page.getByRole('link', { name: 'Git', exact: true }).click();
+  await expect(stage('linked-change.txt')).toBeEnabled();
+
+  await selectFolder(page, 'src');
+  const stop = dock.getByRole('button', { name: 'Stop', exact: true });
+  await stop.click();
+  await expect(stop).toHaveCount(0);
+  await selectFolder(page, 'ClaudeTree');
+  await expect(stage('root-change.txt')).toBeEnabled();
 });
 
 test('writes and replays two worktrees with the signed-in CLIs', async () => {

@@ -105,6 +105,7 @@
 /* Canvas */
 .lmap {
   outline: none;
+  container-type: size;
 }
 .lmap .react-flow__pane {
   cursor: grab;
@@ -112,6 +113,21 @@
 .lmap .react-flow__node {
   /* Re-layouts glide instead of jumping. */
   transition: transform var(--dur-2) var(--ease-out);
+}
+.lmap .react-flow__node-file {
+  container-type: inline-size;
+}
+/* Leave the name the available space in a short file cell. The state glyph remains visible. */
+@container (width < 178px) {
+  .lmap .node .lmap-error-note,
+  .lmap .node .meta:has(> .lmap-error-note:only-child) {
+    display: none;
+  }
+  .lmap .node:has(.lmap-error-note) .stg {
+    padding: var(--sp-1);
+    border-radius: var(--r-2);
+    background: var(--bg-2);
+  }
 }
 .lmap .ctr,
 .lmap .node {
@@ -256,11 +272,24 @@
   }
 }
 
-/* Minimap: the heatmap of the zones the agents touched */
+/* Keep the heatmap above the legend at every canvas height. */
+.lmap-overlays {
+  position: absolute;
+  inset: auto var(--sp-5) 0;
+  z-index: 5;
+  display: grid;
+  justify-items: start;
+  gap: var(--sp-2);
+  padding-bottom: var(--sp-5);
+  pointer-events: none;
+}
 .lmap .lmap-mini {
+  position: static;
+  justify-self: end;
   width: calc(var(--sp-10) * 3);
-  height: calc(var(--sp-10) * 2);
-  margin: var(--sp-5);
+  height: min(calc(var(--sp-10) * 2), 25cqh);
+  margin: 0;
+  pointer-events: auto;
   background: var(--bg-0);
   border: var(--sz-hair) solid var(--line-2);
   border-radius: var(--r-3);
@@ -268,6 +297,8 @@
 }
 .lmap .lmap-mini svg {
   display: block;
+  width: 100%;
+  height: 100%;
 }
 .lmap .lmap-mini .react-flow__minimap-mask {
   fill: color-mix(in oklab, var(--bg-1) 70%, transparent);
@@ -304,7 +335,8 @@
 }
 .lmap .legend,
 .lmap .readout {
-  z-index: 5;
+  position: static;
+  pointer-events: auto;
 }
 
 /* Diff preview */

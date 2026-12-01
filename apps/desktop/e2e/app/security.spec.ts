@@ -159,7 +159,7 @@ test.describe('preload', () => {
         ],
         agents: ['getPreferences', 'setPreferences'],
         capabilities: ['list', 'markSeen', 'onChanged'],
-        git: ['status', 'diff', 'stage', 'commit', 'preview', 'restore'],
+        git: ['worktreeBusy', 'status', 'diff', 'stage', 'commit', 'preview', 'restore'],
         project: ['open', 'onUpdated'],
         infra: [
           'snapshot',

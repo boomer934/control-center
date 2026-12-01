@@ -264,6 +264,7 @@ export function LiveInspection({
     [index, count],
   );
   const view = projection.viewAt(time, {
+    exactAgentLifecycle: true,
     pendingPermission: at === undefined && pendingPermission,
   });
   const commands = summary.commands.filter((event) => {
@@ -330,10 +331,36 @@ export function LiveInspection({
     [mark, inspectNode, inspectAgent],
   );
   const hasActivity = Boolean(timeline && index.events.length);
+  const commandText = commands.map((event) => event.target ?? event.tool).join(' · ');
 
   return (
     <div className="live-inspection-stack">
       <div className="live-inspection-layout" ref={layoutRef}>
+        <div
+          className="sr-only"
+          data-testid="agent-announcements"
+          aria-live="polite"
+          aria-relevant="additions"
+        >
+          {hasActivity &&
+            view.agents.map((agent) => {
+              const failure = summary.failures.get(agent.id);
+              return (
+                <span key={agent.id}>
+                  {agent.state === 'waiting' && (
+                    <span>
+                      {agent.name}: {stateLabel.waiting}.
+                    </span>
+                  )}
+                  {failure && (
+                    <span key={failure.id}>
+                      {agent.name}: {stateLabel.error}. {failure.detail ?? failure.reason}.
+                    </span>
+                  )}
+                </span>
+              );
+            })}
+        </div>
         {children(inspection)}
         {(hasActivity || terminalMark) && (
           <aside
@@ -384,7 +411,7 @@ export function LiveInspection({
                           </p>
                         )}
                         {target && (
-                          <p>
+                          <p className="inspection-target" title={target}>
                             <code>{target}</code>
                           </p>
                         )}
@@ -404,12 +431,6 @@ export function LiveInspection({
                   })}
                 </ul>
                 {view.agents.length === 0 && <p>No activity at this time.</p>}
-                <div className="sr-only" role="status">
-                  {view.agents
-                    .filter((agent) => agent.state === 'waiting' || agent.state === 'error')
-                    .map((agent) => `${agent.name}: ${stateLabel[agent.state]}`)
-                    .join('. ')}
-                </div>
                 <dl className="inspection-summary">
                   <div>
                     <dt>Files</dt>
@@ -419,10 +440,8 @@ export function LiveInspection({
                   </div>
                   <div>
                     <dt>Local commands</dt>
-                    <dd>
-                      {commands.length > 0
-                        ? commands.map((event) => event.target ?? event.tool).join(' · ')
-                        : 'None running in this session'}
+                    <dd className="inspection-target" title={commandText || undefined}>
+                      {commandText || 'None running in this session'}
                     </dd>
                   </div>
                   <div>

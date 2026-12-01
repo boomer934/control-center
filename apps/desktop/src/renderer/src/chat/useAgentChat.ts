@@ -105,7 +105,8 @@ export function useAgentChat(provider: ChatProvider, workspaceId?: string) {
           {
             identity: { id, workspaceId, provider, worktree: chat.worktree },
             records: chat.records,
-            live: Boolean(chat.id),
+            running: chat.status === 'running',
+            live: Boolean(chat.id && chat.status !== 'closed'),
             permissions: chat.permissions.length,
             status: chat.permissions.length
               ? 'Approval needed'
@@ -204,6 +205,7 @@ export function useAgentChat(provider: ChatProvider, workspaceId?: string) {
     provider,
     name,
     pending: workspaceId !== undefined && pending.has(workspaceId),
+    pendingWorkspaces: pending,
     sessions,
     setDraft(draft: string) {
       if (workspaceId) update(workspaceId, (value) => ({ ...value, draft }));

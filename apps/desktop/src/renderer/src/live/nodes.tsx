@@ -67,7 +67,12 @@ function Meta({ a }: { a?: NodeActivity }) {
         <span className="del">−{a.diff.del}</span>
       </span>,
     );
-  if (a.note) parts.push(<span key="n">{a.note}</span>);
+  if (a.note)
+    parts.push(
+      <span key="n" className={a.state === 'error' ? 'lmap-error-note' : undefined}>
+        {a.note}
+      </span>,
+    );
   else if (a.reads > 0 && !a.diff && a.state !== 'running')
     parts.push(<span key="r">read ×{a.reads}</span>);
   if (a.fresh)
@@ -101,7 +106,7 @@ export const FileNode = memo(function FileNode({ data }: NodeProps<ItemNode<'fil
     : a && inspectNode
       ? () => inspectNode(`f:${data.path}`, inspectError)
       : undefined;
-  // The note ("L2 TypeError") says which error: the name on the node may be cut short.
+  // Keep the full error available even when a narrow node shows only the state glyph.
   const note = state === 'error' && a?.note ? a.note : undefined;
   return (
     <div

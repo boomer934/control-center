@@ -16,9 +16,11 @@ packageExtensions:
     dependencies:
       tslib: ^2.8.1
 
-# GHSA-25mm-r35j-6hgm: force the patched tar for build tools still on the affected range.
+# GHSA-25mm-r35j-6hgm affects tar >=7.5.22 <8.0.0. node-gyp 12 still needs the v7
+# streaming extract API to download headers. Remove these pins when the tools support tar 8.
 overrides:
-  'tar@>=7.5.22 <8.0.0': 8.0.4
+  'app-builder-lib@26.18.0>tar': 8.0.4
+  'node-gyp@12.4.0>tar': 7.5.21
 
 # picomatch ReDoS (GHSA-fc5q-39xc-vjpf): only reachable through lint-staged (dev tool, matches our own
 # file names, never untrusted input, never shipped) and no patched version exists yet. Remove this

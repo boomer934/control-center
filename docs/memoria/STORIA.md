@@ -3,9 +3,9 @@
 ## 2026-12-01 — Audit delle dipendenze della PR #108
 
 - **Fatto.** Allineato `fix/5j5-ui-debt` a `main` dopo la #109, mantenendo i metodi IPC e i controlli dell’ispettore di entrambe le PR.
-- **Decisioni.** Override pnpm limitato all’intervallo di `tar` affetto da `GHSA-25mm-r35j-6hgm`, con `8.0.4` per le due dipendenze di compilazione. Rimossa l’eccezione temporanea introdotta dalla #109.
-- **Verifiche.** Installazione con lockfile congelato riuscita. `pnpm verify` con 903 test passati e 7 saltati. `pnpm audit --audit-level high` passa con quattro avvisi moderati.
-- **Problemi.** Il vecchio audit Windows falliva su `tar` 7.5.23. Il lockfile includeva lo stesso pacchetto sotto `app-builder-lib` e `node-gyp`.
+- **Decisioni.** Override pnpm per le due dipendenze di compilazione fuori dall’intervallo affetto da `GHSA-25mm-r35j-6hgm`. `app-builder-lib` usa `tar` 8.0.4. `node-gyp` usa 7.5.21 perché scarica gli header con l’API di estrazione in streaming della v7. Rimossa l’eccezione temporanea introdotta dalla #109.
+- **Verifiche.** Installazione con lockfile congelato e cache degli header vuota riuscita con Node 24.22.3. `pnpm verify` con 903 test passati e 7 saltati. `pnpm audit --audit-level high` passa con quattro avvisi moderati.
+- **Problemi.** Il vecchio audit Windows falliva su `tar` 7.5.23. Il lockfile includeva lo stesso pacchetto sotto `app-builder-lib` e `node-gyp`. Il primo tentativo con `tar` 8 per entrambi ha fallito sul runner durante il download degli header Node a cache vuota.
 
 ## 2026-12-01 — 5i.1: diff per sessione e test nel worktree (Opus 5.5 · high)
 

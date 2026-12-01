@@ -21,7 +21,7 @@ In ordine. Il riferimento tra parentesi è alla fase di `PIANO.md`. Le voci fatt
 - ✅ **[Codex] (6.0, revisione)** Tre riesami sulla PR #105 (2026-12-01), tutti i rilievi corretti prima del merge.
 - ✅ **[Codex] (5j.5, implementazione)** Le otto voci di debito UI e i quattro rilievi 5g.2 sono corretti e coperti da test su `fix/5j5-ui-debt`, riallineato a `main`, nella [PR #108](https://github.com/boomer934/control-center/pull/108). [Mappa dei test](FASE_5j.md#5j5--debito-ui-codex-in-parallelo-alla-5j1).
 - ✅ **[Claude] (5j.5, revisione)** Completata su `d9337b4`, inclusa la lettura IPC del blocco Git introdotta dalla 5j.5. Nessun rilievo bloccante. I tre rilievi funzionali hanno copertura E2E nel follow-up Codex.
-- ✅ **[Codex] (5j.5, audit)** `tar` aggiornato a 8.0.4 nella #108. Resta il merge della #108 dopo la CI Windows.
+- ✅ **[Codex] (5j.5, audit)** Risoluzioni di `tar` fuori dall’intervallo affetto nella #108. Resta il merge della #108 dopo la CI Windows.
 
 **G3:** ✅ **[Claude] (5j.2)** unita con la [PR #107](https://github.com/boomer934/control-center/pull/107) (`8151b83`).
 

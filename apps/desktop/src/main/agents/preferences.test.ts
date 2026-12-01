@@ -38,6 +38,17 @@ describe('agent preferences (phase 5j.1)', () => {
     expect(await createAgentPreferences(dir).get()).toEqual({ defaultAccess: 'manual' });
   });
 
+  it('saves again once a folder it could not make is back', async () => {
+    const blocked = join(dataDir(), 'data');
+    writeFileSync(blocked, 'a file where the folder should be');
+    const prefs = createAgentPreferences(blocked);
+    expect(await prefs.set({ defaultAccess: 'auto-edit' })).toBe(false);
+    rmSync(blocked);
+    expect(await prefs.get()).toEqual({ defaultAccess: 'manual' });
+    expect(await prefs.set({ defaultAccess: 'auto-edit' })).toBe(true);
+    expect(await prefs.get()).toEqual({ defaultAccess: 'auto-edit' });
+  });
+
   it('never saves full as the default', async () => {
     const prefs = createAgentPreferences(dataDir());
     expect(await prefs.set({ defaultAccess: 'full' } as never)).toBe(false);

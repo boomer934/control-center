@@ -19,12 +19,14 @@
 //                         (default `claude-initialize.control`) or `silent` (no answer)
 //   FAKE_CLAUDE_NO_BYPASS  1: like a Claude whose settings forbid bypassPermissions, the run falls
 //                         back to `default` and says so in its init line
-//   FAKE_CLAUDE_REPORTED_MODE  the permission mode the init line reports, whatever was asked
+//   FAKE_CLAUDE_REPORTED_MODE  the permission mode `initialize` and the init line report, whatever
+//                         was asked; `none` leaves it out of the `initialize` answer
 //   FAKE_CLAUDE_ORPHAN_PIPE  file: the run first starts a detached process that inherits stdout
 //                         and stderr and outlives it (the run's pipes stay open), and writes its PID
 //
-// A run whose first input line is the `initialize` control request (the app's catalog probe)
-// answers it and waits for the end of the input, without a fixture and without a turn.
+// An `initialize` control request is answered with the recording and the run's permission mode
+// (`current_permission_mode`). The catalog probe then ends its input: no fixture, no turn. A run
+// of the app sends its user message after the answer.
 // In permissions mode, [worktree-write] requests a real write to the test file src/index.ts.
 import { spawn } from 'node:child_process';
 import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
@@ -308,18 +310,20 @@ async function permissionTurn(lines, message, resume) {
   emit({ type: 'result', subtype: 'success', is_error: false, session_id });
 }
 
-async function initialize(request, closed) {
+/** Answers `initialize` with the run's permission mode, as Claude Code 2.1.326 does. */
+function initialize(request) {
   const init = process.env.FAKE_CLAUDE_INIT ?? 'claude-initialize.control';
-  if (init !== 'silent') {
-    if (!/^[a-z0-9][a-z0-9.-]{0,63}$/i.test(init)) throw new Error('FAKE_CLAUDE_INIT is invalid');
-    const [answer] = readJsonl(`${init}.jsonl`);
-    if (!answer) throw new Error(`no recording ${init}`);
-    answer.response.request_id = request.request_id;
-    if (process.env.FAKE_CLAUDE_VERSION)
-      answer.response.response.claude_code_version = process.env.FAKE_CLAUDE_VERSION;
-    emit(answer);
-  }
-  await closed;
+  if (init === 'silent') return;
+  if (!/^[a-z0-9][a-z0-9.-]{0,63}$/i.test(init)) throw new Error('FAKE_CLAUDE_INIT is invalid');
+  const [answer] = readJsonl(`${init}.jsonl`);
+  if (!answer) throw new Error(`no recording ${init}`);
+  answer.response.request_id = request.request_id;
+  if (process.env.FAKE_CLAUDE_VERSION)
+    answer.response.response.claude_code_version = process.env.FAKE_CLAUDE_VERSION;
+  const mode = permissionMode();
+  if (mode === 'none') delete answer.response.response.current_permission_mode;
+  else answer.response.response.current_permission_mode = mode;
+  emit(answer);
 }
 
 async function main() {
@@ -341,10 +345,13 @@ async function main() {
     });
   });
   const first = await lines.next();
-  const message = first.done ? undefined : JSON.parse(first.value);
+  let message = first.done ? undefined : JSON.parse(first.value);
   if (message?.type === 'control_request' && message.request?.subtype === 'initialize') {
-    await initialize(message, closed);
-    return;
+    initialize(message);
+    // the catalog probe ends its input here; a run sends its user message once the mode is known
+    const next = await lines.next();
+    if (next.done) return;
+    message = JSON.parse(next.value);
   }
   const name = process.env.FAKE_CLAUDE_FIXTURE ?? '';
   if (!NAME.test(name)) {

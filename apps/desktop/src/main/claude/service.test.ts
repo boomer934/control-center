@@ -682,6 +682,35 @@ describe('Claude service', () => {
       }
     });
 
+    it('resumes a session without a recorded level at manual, whatever the default', async () => {
+      const { dataDir, service, opened, updates, publish } = setup(
+        undefined,
+        undefined,
+        undefined,
+        { preferences: async () => ({ defaultAccess: 'auto-edit' }) },
+      );
+      await service.start(1, { id: ID, workspaceId: WS }, 'C:\\ws', publish);
+      await service.send(1, ID, 'before');
+      await service.closeAll();
+      const [summary] = await service.listHistory(WS);
+      writeFileSync(
+        join(dataDir, 'claude-history', WS, `${summary!.id}.jsonl`),
+        '{"kind":"resume","id":"abc-123"}\n',
+        { flag: 'a' },
+      );
+      updates.length = 0;
+      await service.start(
+        1,
+        { id: OTHER, workspaceId: WS, historyId: summary!.id },
+        'C:\\ws',
+        publish,
+      );
+      expect(configs(updates)[0]).toMatchObject({ catalog: { current: { access: 'manual' } } });
+      await service.send(1, OTHER, 'after');
+      expect(opened.at(-1)?.send).toHaveBeenLastCalledWith('after', { ...NONE, access: 'manual' });
+      await service.closeAll();
+    });
+
     it('drops to manual with a notice when the CLI refuses the level', async () => {
       const { service, opened, updates, publish } = setup(undefined, undefined, undefined, {
         confirmFullAccess: async () => true,

@@ -73,6 +73,7 @@ export function isCompatible(provider, result, compat) {
     const { efforts } = result;
     return (
       isEmptyArray(result.missingFlags) &&
+      isEmptyArray(result.missingModes) &&
       isEmptyArray(result.removedEfforts) &&
       Array.isArray(efforts) &&
       efforts.length <= MAX_EFFORTS &&

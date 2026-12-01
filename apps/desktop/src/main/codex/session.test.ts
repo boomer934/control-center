@@ -531,6 +531,13 @@ describe('openCodexSession', () => {
       ['a move outside the root', () => '[patch-path:src/a.ts][patch-move:../moved-5j1.ts]'],
       ['an absolute path elsewhere', (other: string) => `[patch-path:${join(other, 'x.ts')}]`],
       ['a path through a junction', () => '[patch-path:linked/x.ts]'],
+      ['a Git hook', () => '[patch-path:.git/hooks/pre-commit]'],
+      ['a change kind it does not know', () => '[patch-path:src/a.ts][patch-kind:replace]'],
+      ['a change without a kind', () => '[patch-path:src/a.ts][patch-kind:none]'],
+      [
+        'a move of an added file',
+        () => '[patch-path:src/a.ts][patch-kind:add][patch-move:src/b.ts]',
+      ],
       ['a command', () => '[approve]'],
     ])('asks the user for %s under Accept edits', async (_name, marker) => {
       const h = await open();
@@ -547,6 +554,17 @@ describe('openCodexSession', () => {
         false,
       );
       expect(existsSync(join(other, 'x.ts'))).toBe(false);
+    });
+
+    it('shows where a rename goes when it asks', async () => {
+      const h = await open();
+      mkdirSync(join(h.cwd, 'src'));
+      const prompt = h.prompt();
+      h.session.send('[patch-path:src/a.ts][patch-move:../moved-5j1.ts] edit', at('auto-edit'));
+      const request = await prompt;
+      expect(request.details).toMatch(/src\/a\.ts → .*moved-5j1\.ts/);
+      expect(h.session.respond(request.requestId, 'deny')).toBe(true);
+      await h.idle();
     });
   });
 });

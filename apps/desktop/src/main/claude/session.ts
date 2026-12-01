@@ -39,6 +39,7 @@ import { parseClaudeInitLine } from './catalog';
 import {
   CLAUDE_PERMISSION_MODES,
   claudeConfigArgs,
+  isKnownPermissionMode,
   permissionModeRank,
   samePermissionMode,
 } from './models';
@@ -81,10 +82,12 @@ export interface ClaudeSessionOptions {
    */
   onCapabilities?: (read: NonNullable<ReturnType<typeof parseClaudeInitLine>>) => void;
   /**
-   * The run's `init` line reported another permission mode than the access level asked for
-   * (phase 5j.1): the session falls back to `manual`. A wider mode also stops the run.
+   * Claude Code applies another permission mode than the access level asked for (phase 5j.1):
+   * the session falls back to `manual`. A wider, unknown or unconfirmed mode also stops the run.
    */
   onAccessRefused?: (notice: AgentAccessNotice) => void;
+  /** How long a run waits for Claude Code to confirm its permission mode (default 30 s). */
+  modeTimeoutMs?: number;
   testedVersions?: readonly string[];
   now?: () => Date;
 }
@@ -119,6 +122,24 @@ const userMessage = (text: string) => ({
 
 /** What every stream-json line must at least be; the normalizers check the rest field by field. */
 const streamLineSchema = z.looseObject({ type: z.string().min(1).max(64) });
+/** The answer to a run's `initialize`: only the permission mode is read from it here. */
+const initializeAnswer = z.looseObject({
+  type: z.literal('control_response'),
+  response: z.looseObject({
+    subtype: z.string().max(64),
+    request_id: z.string().max(128).optional(),
+    response: z
+      .looseObject({ current_permission_mode: z.string().max(64).optional() })
+      .nullable()
+      .optional(),
+  }),
+});
+type InitializeResponse = Pick<
+  z.infer<typeof initializeAnswer>['response'],
+  'subtype' | 'response'
+>;
+/** Claude Code reads its settings, plugins and MCP servers before it answers `initialize`. */
+const MODE_TIMEOUT_MS = 30_000;
 const textDelta = z.looseObject({
   parent_tool_use_id: z.null().optional(),
   event: z.looseObject({
@@ -183,6 +204,13 @@ export async function openClaudeSession(options: ClaudeSessionOptions): Promise<
         /** The permission mode the run was started with; checked against its `init` line. */
         mode: string;
         modeChecked: boolean;
+        /**
+         * The user message, held until the answer to `initialize` confirms the permission mode:
+         * Claude Code reads no prompt, so runs no tool, before the app knows what it may do.
+         */
+        prompt?: string;
+        initializeId: string;
+        modeTimer?: NodeJS.Timeout;
         /** The run's one teardown, shared by interrupt, close and a failed stdin write. */
         teardown?: Teardown;
         done: Promise<void>;
@@ -328,6 +356,12 @@ export async function openClaudeSession(options: ClaudeSessionOptions): Promise<
     }
     const l = line.data;
     if (run?.stopping && l.type.startsWith('control_')) return;
+    if (run?.prompt !== undefined && l.type === 'control_response') {
+      const answer = initializeAnswer.safeParse(l);
+      if (answer.success && answer.data.response.request_id === run.initializeId)
+        confirmMode(run, answer.data.response);
+      return;
+    }
     if (permissions.receive(l)) return;
     if (l.type === 'stream_event') {
       if (!run?.stopping) preview(l);
@@ -344,9 +378,10 @@ export async function openClaudeSession(options: ClaudeSessionOptions): Promise<
         const read = parseClaudeInitLine(l);
         if (read) options.onCapabilities(read);
       }
+      // a second check: the mode was confirmed before the prompt, the line must not contradict it
       if (run && !run.modeChecked) {
         run.modeChecked = true;
-        checkPermissionMode(run, l.permissionMode);
+        if (typeof l.permissionMode === 'string') checkPermissionMode(run, l.permissionMode);
       }
       const version = typeof l.claude_code_version === 'string' ? l.claude_code_version : '';
       if (version && !tested.includes(version) && !warnedVersions.has(version)) {
@@ -370,15 +405,34 @@ export async function openClaudeSession(options: ClaudeSessionOptions): Promise<
   };
 
   /**
-   * The mode Claude Code reports is the one asked for. Claude falls back to `default` without an
-   * error when its settings forbid `bypassPermissions`: the session then drops to `manual` and
-   * says why. A mode wider than the one asked for (a setting or a CLI change the app does not
-   * know) stops the run before it can act. A line without the field cannot be checked.
+   * The answer to the run's `initialize`: the prompt goes to Claude Code only when the mode it
+   * reports is the one asked for or narrower. An error, a missing or unknown mode, a wider one or
+   * no answer in time stops the run before it has read the prompt.
    */
-  const checkPermissionMode = (current: NonNullable<typeof run>, reported: unknown) => {
-    if (typeof reported !== 'string' || samePermissionMode(reported, current.mode)) return;
-    const wider = permissionModeRank(reported) > permissionModeRank(current.mode);
-    const shown = clean(reported).slice(0, 40);
+  const confirmMode = (current: NonNullable<typeof run>, answer: InitializeResponse) => {
+    clearTimeout(current.modeTimer);
+    const reported =
+      answer.subtype === 'success' ? answer.response?.current_permission_mode : undefined;
+    const text = current.prompt;
+    current.prompt = undefined;
+    if (!checkPermissionMode(current, reported)) return;
+    // narrower than asked (Full access disabled): the `init` line is checked against this one
+    if (reported) current.mode = reported;
+    if (text !== undefined && !current.stopping)
+      current.child.stdin?.write(`${JSON.stringify(userMessage(text))}\n`);
+  };
+
+  /**
+   * The mode Claude Code reports is the one asked for. Claude falls back to `default` without an
+   * error when its settings forbid `bypassPermissions`: the session then drops to `manual`, says
+   * why and the run goes on. A wider mode, or one the app cannot read (a setting or a CLI change
+   * it does not know), stops the run. False when the run was stopped.
+   */
+  const checkPermissionMode = (current: NonNullable<typeof run>, reported: unknown): boolean => {
+    if (typeof reported === 'string' && samePermissionMode(reported, current.mode)) return true;
+    const known = typeof reported === 'string' && isKnownPermissionMode(reported);
+    const wider = !known || permissionModeRank(reported) > permissionModeRank(current.mode);
+    const shown = known ? reported : typeof reported === 'string' ? 'an unknown mode' : 'no mode';
     if (wider) stopRun(current);
     const notice: AgentAccessNotice =
       !wider && current.mode === CLAUDE_PERMISSION_MODES.full
@@ -390,9 +444,10 @@ export async function openClaudeSession(options: ClaudeSessionOptions): Promise<
       message:
         notice === 'full-disabled'
           ? 'Full access is disabled by your Claude settings: the session is back to Manual'
-          : `Claude Code reported permission mode ${shown} instead of ${current.mode}: ${wider ? 'the turn was stopped and ' : ''}the session is back to Manual`,
+          : `Claude Code reported ${known ? 'permission mode ' : ''}${shown} instead of ${current.mode}: ${wider ? 'the turn was stopped and ' : ''}the session is back to Manual`,
     });
     options.onAccessRefused?.(notice);
+    return !wider;
   };
 
   const onStdout = (chunk: string) => {
@@ -439,6 +494,8 @@ export async function openClaudeSession(options: ClaudeSessionOptions): Promise<
       stopping: false,
       mode: CLAUDE_PERMISSION_MODES[config.access ?? 'manual'],
       modeChecked: false,
+      prompt: text,
+      initializeId: `initialize-${randomUUID()}`,
     } as NonNullable<typeof run>;
     state.done = new Promise<void>((resolve) => {
       state.child = superviseChild({
@@ -456,6 +513,8 @@ export async function openClaudeSession(options: ClaudeSessionOptions): Promise<
       // a process the run started may hold its pipes: the run still ends (it stays in the job)
       closePipesAfterExit(state.child);
       state.child.on('close', (code) => {
+        clearTimeout(state.modeTimer);
+        state.prompt = undefined;
         if (state.buffer) onLine(state.buffer);
         clearPreview();
         permissions.clear();
@@ -480,7 +539,13 @@ export async function openClaudeSession(options: ClaudeSessionOptions): Promise<
     });
     run = state;
     setStatus('running');
-    state.child.stdin?.write(`${JSON.stringify(userMessage(text))}\n`);
+    const initialize = { subtype: 'initialize' };
+    state.child.stdin?.write(
+      `${JSON.stringify({ type: 'control_request', request_id: state.initializeId, request: initialize })}\n`,
+    );
+    state.modeTimer = setTimeout(() => {
+      if (run === state && state.prompt !== undefined) confirmMode(state, { subtype: 'timeout' });
+    }, options.modeTimeoutMs ?? MODE_TIMEOUT_MS);
   };
 
   return {

@@ -150,6 +150,11 @@ export function permissionModeRank(mode: string): number {
   }
 }
 
+/** The modes Claude Code 2.1.326 reports; any other is treated as wider than every level. */
+export function isKnownPermissionMode(mode: string): boolean {
+  return ['plan', 'default', 'manual', 'acceptEdits', 'bypassPermissions'].includes(mode);
+}
+
 /** Whether the mode an `init` line reports is the one asked for (`default` is `manual`). */
 export function samePermissionMode(reported: string, asked: string): boolean {
   const name = (mode: string) => (mode === 'default' ? 'manual' : mode);

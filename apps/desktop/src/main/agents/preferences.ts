@@ -47,9 +47,10 @@ export function createAgentPreferences(dataDir: string) {
       if (!parsed.success) return Promise.resolve(false);
       const next = parsed.data;
       const done = writing.then(async () => {
-        await mkdir(dirname(file), { recursive: true });
         const temporary = `${file}.${randomUUID()}.tmp`;
         try {
+          // inside the try: a folder that cannot be made now fails this save, not every later one
+          await mkdir(dirname(file), { recursive: true });
           await writeFile(temporary, `${JSON.stringify({ v: 1, ...next })}\n`, { flag: 'wx' });
           await rename(temporary, file);
           cached = next;

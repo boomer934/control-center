@@ -55,6 +55,29 @@ describe('resolveEditablePath', () => {
     await expect(resolveEditablePath(root, input)).resolves.toBeNull();
   });
 
+  it.each([
+    ['a Git hook', '.git/hooks/pre-commit'],
+    ['Git metadata in a sub-folder', 'vendor/lib/.GIT/config'],
+    ['the submodule list', '.gitmodules'],
+    ['Git attributes', 'src/.gitattributes'],
+    ['a hook manager', '.husky/pre-push'],
+    ['an editor task', '.vscode/tasks.json'],
+    ['agent configuration', '.codex/config.toml'],
+    ['agent skills', '.agents/skills/x/SKILL.md'],
+    ['Claude settings', '.claude/settings.json'],
+    ['an MCP server list', '.mcp.json'],
+  ])('refuses %s, which runs or configures code', async (_name, input) => {
+    const root = tempRoot();
+    await expect(resolveEditablePath(root, input)).resolves.toBeNull();
+  });
+
+  it('refuses an absolute path whose root differs only in case', async () => {
+    const root = tempRoot();
+    const other = root.replace(/cc-edit-/, 'CC-EDIT-');
+    await expect(resolveEditablePath(root, join(other, 'a.ts'))).resolves.toBeNull();
+    await expect(resolveEditablePath(root, join(root, 'a.ts'))).resolves.toBe(join(root, 'a.ts'));
+  });
+
   it('refuses a path through a junction, even to a folder inside the root', async () => {
     const root = tempRoot();
     const outside = tempRoot();

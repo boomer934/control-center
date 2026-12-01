@@ -309,7 +309,8 @@ export function createAgentService<P>(deps: AgentServiceDeps<P>) {
         const chosen = previous ? lastChosenConfig(previous.records) : undefined;
         // The catalog judges the model and the effort; the access level is the service's own.
         const saved = chosen && { model: chosen.model, effort: chosen.effort };
-        const opening = restoredAccess(chosen?.access, prefs.defaultAccess);
+        // a resumed chat without a recorded level was run before 5j.1, at Manual: never wider
+        const opening = restoredAccess(chosen?.access, previous ? 'manual' : prefs.defaultAccess);
         const withAccess = (catalog: AgentCatalog): AgentCatalog => ({
           ...catalog,
           defaults: { ...catalog.defaults, access: prefs.defaultAccess },

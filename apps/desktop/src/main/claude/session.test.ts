@@ -410,22 +410,32 @@ describe('access levels (phase 5j.1)', () => {
     expect(h.events.at(-1)).toMatchObject({ type: 'session.ended', ok: true });
   });
 
-  it('stops a run whose reported mode is wider than the level asked for', async () => {
-    const refused: string[] = [];
-    // a run that would wait for ever: only the app's stop ends it
-    const h = await open('sessione-02', {
-      fakeEnv: {
-        FAKE_CLAUDE_MODE: 'hang',
-        FAKE_CLAUDE_REPORTED_MODE: 'bypassPermissions',
-      },
-      onAccessRefused: (notice) => refused.push(notice),
-    });
-    h.session.send('go', { model: null, effort: null, access: 'manual' });
-    await h.idle();
-    expect(refused).toEqual(['access-not-applied']);
-    expect(h.reports).toContainEqual(
-      expect.objectContaining({ kind: 'claude-setup', name: 'AccessNotApplied' }),
-    );
-    expect(h.events.at(-1)).toMatchObject({ type: 'session.ended', reason: 'interrupted' });
-  }, 30_000);
+  // A run that would wait for ever: only the app's stop ends it. The prompt never reaches Claude
+  // Code, so the recording does not start: no turn, no tool.
+  it.each([
+    ['wider than the level asked for', { FAKE_CLAUDE_REPORTED_MODE: 'bypassPermissions' }, {}],
+    ['missing', { FAKE_CLAUDE_REPORTED_MODE: 'none' }, {}],
+    ['unknown', { FAKE_CLAUDE_REPORTED_MODE: 'yolo' }, {}],
+    ['never confirmed', { FAKE_CLAUDE_INIT: 'silent' }, { modeTimeoutMs: 500 }],
+  ])(
+    'stops a run before its prompt when the mode is %s',
+    async (_, fakeEnv, extra) => {
+      const refused: string[] = [];
+      const h = await open('sessione-02', {
+        fakeEnv: { FAKE_CLAUDE_MODE: 'hang', ...fakeEnv },
+        onAccessRefused: (notice) => refused.push(notice),
+        ...extra,
+      });
+      expect(h.session.send('go', { model: null, effort: null, access: 'manual' })).toBe('started');
+      await h.idle();
+      expect(refused).toEqual(['access-not-applied']);
+      expect(h.reports).toContainEqual(
+        expect.objectContaining({ kind: 'claude-setup', name: 'AccessNotApplied' }),
+      );
+      expect(
+        h.events.filter((e) => e.type.startsWith('tool.') || e.type === 'session.started'),
+      ).toEqual([]);
+    },
+    30_000,
+  );
 });

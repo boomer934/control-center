@@ -144,6 +144,23 @@ export interface EditableFs {
 
 const editableFs: EditableFs = { lstat, realpath };
 
+/**
+ * Names an agent never writes without asking, at any depth: what Git, a hook manager, an editor or
+ * an agent runs or reads as configuration (a Git hook, a filter, an MCP server, a task), not
+ * source. An edit there could run code outside any review, so Accept edits leaves it to the user.
+ */
+const PROTECTED_NAMES = new Set([
+  '.git',
+  '.gitmodules',
+  '.gitattributes',
+  '.husky',
+  '.vscode',
+  '.codex',
+  '.agents',
+  '.claude',
+  '.mcp.json',
+]);
+
 const isMissing = (error: unknown) =>
   ['ENOENT', 'ENOTDIR'].includes((error as NodeJS.ErrnoException).code ?? '');
 
@@ -164,8 +181,11 @@ export async function resolveEditablePath(
   if (!parsed) return null;
   const candidate = path.resolve(root, parsed.value);
   const relative = relativeChild(root, candidate);
-  if (!relative) return null;
+  // `path.relative` ignores case: on a case-sensitive folder `C:\WS` is not `C:\ws`, so the
+  // checks below would read another folder than the one written. The prefix must be exact.
+  if (!relative || candidate !== path.join(root, relative)) return null;
   const segments = relative.split('\\');
+  if (segments.some((segment) => PROTECTED_NAMES.has(segment.toLowerCase()))) return null;
   let current: string = root;
   let deepest: string = root;
   try {

@@ -173,12 +173,25 @@ const fileItem = z.looseObject({
       .array(
         z.looseObject({
           path: z.string(),
-          kind: z.looseObject({ move_path: z.string().nullable().optional() }).optional(),
+          kind: z
+            .looseObject({
+              type: z.string().max(32).optional(),
+              move_path: z.string().nullable().optional(),
+            })
+            .optional(),
         }),
       )
       .max(1000),
   }),
 });
+
+type PatchChange = z.infer<typeof fileItem>['item']['changes'][number];
+/** `add`, `delete` or `update`; only an `update` moves a file. */
+const knownChange = (change: PatchChange) => {
+  const type = change.kind?.type;
+  if (type === 'update') return true;
+  return (type === 'add' || type === 'delete') && !change.kind?.move_path;
+};
 
 const APPROVALS = {
   'item/commandExecution/requestApproval': 'shell',
@@ -285,7 +298,7 @@ export async function openCodexSession(options: CodexSessionOptions): Promise<Co
     }
   >();
   /** Files of the patches announced by `item/started`: an approval of a patch names none. */
-  const patchFiles = new Map<string, string[]>();
+  const patchFiles = new Map<string, { path: string; to?: string }[]>();
   /** Every path a patch touches (targets and moves), for the `auto-edit` decision. */
   const patchTargets = new Map<string, string[]>();
   /** Approvals being checked for an automatic answer, counted with the pending ones. */
@@ -375,7 +388,10 @@ export async function openCodexSession(options: CodexSessionOptions): Promise<Co
     }
     const offered = p.availableDecisions;
     const canRemember = offered ? offered.includes('acceptForSession') : tool === 'apply_patch';
-    const files = (patchFiles.get(p.itemId) ?? []).map((f) => toFileRef(options.cwd, f).path);
+    const shown = (file: string) => toFileRef(options.cwd, file).path;
+    const files = (patchFiles.get(p.itemId) ?? []).map((f) =>
+      f.to ? `${shown(f.path)} → ${shown(f.to)}` : shown(f.path),
+    );
     const net = p.networkApprovalContext;
     const requestId = randomUUID();
     // What an approval actually allows, so the prompt shows its whole scope: what runs (or the
@@ -438,11 +454,18 @@ export async function openCodexSession(options: CodexSessionOptions): Promise<Co
       const patch = fileItem.safeParse(params);
       if (patch.success) {
         const { id: itemId, changes } = patch.data.item;
-        patchFiles.set(itemId, changes.map((c) => c.path).slice(0, 20));
-        patchTargets.set(
+        // a rename shows where the file goes: that is what the approval allows
+        patchFiles.set(
           itemId,
-          changes.flatMap((c) => (c.kind?.move_path ? [c.path, c.kind.move_path] : [c.path])),
+          changes.slice(0, 20).map((c) => ({ path: c.path, to: c.kind?.move_path ?? undefined })),
         );
+        // Accept edits answers only the variants Codex 0.172.0 defines, each with what it needs:
+        // a change the app cannot fully read (a new variant, a missing kind) is left to the user.
+        if (changes.every(knownChange))
+          patchTargets.set(
+            itemId,
+            changes.flatMap((c) => (c.kind?.move_path ? [c.path, c.kind.move_path] : [c.path])),
+          );
       }
     }
     if (method === 'turn/started' && turn && turn.id === undefined) {

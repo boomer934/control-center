@@ -30,6 +30,7 @@ const claudeOk = {
   version: '2.1.330',
   status: 'compatible',
   missingFlags: [],
+  missingModes: [],
   efforts: ['low', 'medium', 'high', 'xhigh', 'max'],
   removedEfforts: [],
 };
@@ -88,6 +89,11 @@ describe('compat watch report', () => {
     expect(isCompatible('claude', claudeOk, compat)).toBe(true);
     expect(isCompatible('codex', codexOk, compat)).toBe(true);
     expect(isCompatible('claude', { ...claudeOk, missingFlags: ['--effort'] }, compat)).toBe(false);
+    expect(
+      isCompatible('claude', { ...claudeOk, missingModes: ['bypassPermissions'] }, compat),
+    ).toBe(false);
+    const { missingModes: _, ...withoutModes } = claudeOk;
+    expect(isCompatible('claude', withoutModes, compat)).toBe(false);
     expect(isCompatible('claude', { ...claudeOk, efforts: ['low', 'high'] }, compat)).toBe(false);
     expect(
       isCompatible('claude', { ...claudeOk, efforts: [...claudeOk.efforts, 'Bad Level'] }, compat),

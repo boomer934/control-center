@@ -17,11 +17,13 @@ In ordine. Il riferimento tra parentesi è alla fase di `PIANO.md`. Le voci fatt
 
 - ✅ **[Claude] (5j.1)** Unita con la [PR #104](https://github.com/boomer934/control-center/pull/104) (`85cb458`, ADR 0023).
 - ✅ **[Codex] (5j.1, revisione)** `gpt-6.2-sol` · high e `gpt-6.2-astra` · high, commenti sulla PR #104 il 2026-12-01.
-- **[Claude] (6.0)** Opus 5.5 · high, `feat/6-infra-contract`. Fatta il 2026-12-01 (commit `0cc9373`, ADR 0024): `pnpm verify` ed E2E `infra`/`security` verdi. Resta: push, PR, revisione incrociata di Codex e merge dell'utente. Da provare con un Docker Desktop reale insieme alla 6.1.
-- **[Codex] (6.0, revisione)** `gpt-6.2-sol` · high sulla PR della 6.0: confini IPC, client della pipe, dialogo e limiti dei log.
+- ✅ **[Claude] (6.0)** Unita con la [PR #105](https://github.com/boomer934/control-center/pull/105) (`007eec1`, ADR 0024). Client e servizio provati sull'Engine reale (Docker Desktop 29.7.2) il 2026-12-01.
+- ✅ **[Codex] (6.0, revisione)** Tre riesami sulla PR #105 (2026-12-01), tutti i rilievi corretti prima del merge.
 - **[Codex] (5j.5)** `gpt-6.2-sol` · medium, `fix/5j5-ui-debt`. Le otto voci di debito UI elencate in `FASE_5j.md`.
 
-**G3 e oltre:** 5j.2 (Claude), poi 5j.3 e 5j.4 (Codex); Fase 6 (Codex) e 5i (prima la parte "a" di Claude, poi la "b" di Codex) in parallelo; poi le Fasi 7, 8, 9 e 10, come da onde.
+**G3, prossimo:** **[Claude] (5j.2)** Opus 5.5 · high, `feat/5j2-design-foundation`; **[Codex] (6.1–6.3)** da `main` `007eec1` (la 6.0 è unita): 6.1 Docker `gpt-6.2-sol` · high, 6.2 porte e 6.3 GPU/Ollama `gpt-6.2-sol` · medium, con prova del pannello su Docker Desktop reale (installato per utente, va avviato).
+
+**Dopo:** 5j.3 e 5j.4 (Codex); Fase 6 (Codex) e 5i (prima la parte "a" di Claude, poi la "b" di Codex) in parallelo; poi le Fasi 7, 8, 9 e 10, come da onde.
 
 ### Storico della priorità Codex (5f–5g)
 

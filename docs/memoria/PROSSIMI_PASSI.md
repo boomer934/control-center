@@ -15,9 +15,10 @@ In ordine. Il riferimento tra parentesi è alla fase di `PIANO.md`. Le voci fatt
 
 **G2, adesso (5g chiusa il 2026-12-01):**
 
-- **[Claude] (5j.1)** Opus 5.5 · high, `feat/5j1-access-levels`. Implementata e verificata il 2026-12-01 (ADR 0023, test, E2E e CLI reali verdi), in [PR #104](https://github.com/boomer934/control-center/pull/104). Rilievi della revisione corretti il 2026-12-01. Resta: CI verde e merge (utente).
+- ✅ **[Claude] (5j.1)** Unita con la [PR #104](https://github.com/boomer934/control-center/pull/104) (`85cb458`, ADR 0023).
 - ✅ **[Codex] (5j.1, revisione)** `gpt-6.2-sol` · high e `gpt-6.2-astra` · high, commenti sulla PR #104 il 2026-12-01.
-- **[Claude] (6.0)** Opus 5.5 · high, `feat/6-infra-contract` da `main` dopo il merge della 5j.1 (tocca `contract.ts`). Namespace `infra`, Engine API sulla named pipe, ADR 0024.
+- **[Claude] (6.0)** Opus 5.5 · high, `feat/6-infra-contract`. Fatta il 2026-12-01 (commit `0cc9373`, ADR 0024): `pnpm verify` ed E2E `infra`/`security` verdi. Resta: push, PR, revisione incrociata di Codex e merge dell'utente. Da provare con un Docker Desktop reale insieme alla 6.1.
+- **[Codex] (6.0, revisione)** `gpt-6.2-sol` · high sulla PR della 6.0: confini IPC, client della pipe, dialogo e limiti dei log.
 - **[Codex] (5j.5)** `gpt-6.2-sol` · medium, `fix/5j5-ui-debt`. Le otto voci di debito UI elencate in `FASE_5j.md`.
 
 **G3 e oltre:** 5j.2 (Claude), poi 5j.3 e 5j.4 (Codex); Fase 6 (Codex) e 5i (prima la parte "a" di Claude, poi la "b" di Codex) in parallelo; poi le Fasi 7, 8, 9 e 10, come da onde.

@@ -1,4 +1,4 @@
-import type { AgentEvent, AgentId, ToolKind } from '@control-center/event-schema';
+import type { AgentEvent, AgentId, EventOf, ToolKind } from '@control-center/event-schema';
 import type { GitCheckpoint } from '@control-center/ipc-contract';
 import type { TerminalError } from '@control-center/ipc-contract/terminal';
 import { providerName, type SessionIdentity } from '../chat/identity';
@@ -175,6 +175,23 @@ export function buildSessionTimeline(
   return { lanes, start, end, stops: [...stops].sort((a, b) => a - b) };
 }
 
+const TEST_OUTCOME: Record<EventOf<'test.finished'>['outcome'], string> = {
+  passed: 'passed',
+  failed: 'failed',
+  error: 'could not run',
+  cancelled: 'stopped',
+  timeout: 'timed out',
+};
+
+/** The suite and, when the run was limited to one, the file (phase 5i.1). */
+const testTitle = (event: EventOf<'test.started'> | EventOf<'test.finished'>) =>
+  `${event.suite}${event.file ? ` · ${event.file.path}` : ''} · ${event.worktree}`;
+
+const testCounts = (event: EventOf<'test.finished'>) =>
+  event.counts
+    ? ` · ${event.counts.passed} passed, ${event.counts.failed} failed${event.counts.skipped ? `, ${event.counts.skipped} skipped` : ''}`
+    : '';
+
 function point(event: AgentEvent): Pick<TimelineMark, 'label' | 'tone' | 'glyph'> | undefined {
   switch (event.type) {
     case 'session.started':
@@ -219,6 +236,14 @@ function point(event: AgentEvent): Pick<TimelineMark, 'label' | 'tone' | 'glyph'
       return { label: `Read ${event.file.path}`, tone: 'read' };
     case 'file.written':
       return { label: `Wrote ${event.file.path}`, tone: 'write' };
+    case 'test.started':
+      return { label: `Tests started · ${testTitle(event)}`, tone: 'neutral', glyph: 'i-play' };
+    case 'test.finished':
+      return {
+        label: `Tests ${TEST_OUTCOME[event.outcome]} · ${testTitle(event)}${testCounts(event)}`,
+        tone: event.outcome === 'passed' ? 'neutral' : 'error',
+        glyph: event.outcome === 'passed' ? 's-done' : 's-error',
+      };
     default:
       return undefined;
   }

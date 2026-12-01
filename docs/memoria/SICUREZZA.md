@@ -183,6 +183,17 @@ Test: **D** = `apps/desktop/src/main/infra/docker.test.ts`, **S** = `infra/docke
 - **Simulazione solo nei test:** `CC_E2E_DOCKER_PIPE` accetta solo nomi `cc-e2e-…` ed esiste solo nella build `--mode e2e`; il test del pacchetto controlla che non sia nel bundle.
 - **Rischio residuo:** con Docker spento, un processo locale dello stesso utente può creare una pipe con lo stesso nome e fingersi l'Engine: le sue risposte passano comunque da zod, limiti e pulizia, e le azioni restano dietro impostazione e dialogo (ADR 0024). Non ancora provato con un Docker Desktop reale.
 
+### Diff per sessione e suite di test (5i.1, ADR 0025)
+
+Test: **G** = `apps/desktop/src/main/git/service.test.ts`, **K** = `agents/diff-tracker.test.ts`, **R** = `tests/service.test.ts`, **U** = `tests/suites.test.ts`, **P** = `packages/ipc-contract/src/ipc.test.ts`, **E2E** = `apps/desktop/e2e/app/diff-tests.spec.ts`, `security.spec.ts`.
+
+- **Il renderer nomina solo una sessione, un file e una suite.** `git:session-diff` e `tests:*` accettano l'id di una sessione della finestra che chiede (dell'uno o dell'altro provider), un percorso Git e un id di suite da un elenco chiuso (`npm:test`, `npm:test:<nome>`, `pytest`). Nessun canale accetta un comando, un programma o una cartella (P).
+- **Diff in sola lettura.** Percorso controllato con `checkPath` (niente `..`, `.git`, collegamenti); la base si legge solo con il tipo e il workspace registrati dal main; il contenuto attuale passa da un indice privato, l'indice reale e la cartella restano intatti (G).
+- **Codice del progetto solo dopo un sì nel main.** Dialogo nativo con Cancel predefinito e su Esc, che mostra il comando dello script; il renderer non può confermare. La conferma è l'hash di suite e comando esatto, salvata in `userData/test-suites.json` (zod, 512 KiB, scrittura atomica), mai nel repository: uno script cambiato, anche da un agente, torna non confermato; uno cambiato durante il dialogo non si salva (R, U). Negli E2E risponde `CC_E2E_CONFIRM`, solo nella build `--mode e2e`.
+- **Niente shell dall'app.** npm con Node su `npm-cli.js`, pytest con `python -m pytest`, `shell: false`, eseguibili cercati solo in cartelle assolute del PATH, alias dello Store escluso (U). npm esegue lo script con `cmd.exe`: il file passato alla suite deve essere un percorso semplice ed esistente dentro la cartella (P, R).
+- **Run contenute.** Cartella della sessione, ambiente senza le variabili dell'app (`ELECTRON_*`, `CC_E2E_*`…), Job Object, timeout di 15 minuti, una run per worktree, fermate alla chiusura della finestra e all'uscita (R). L'output non si salva: va solo allo scanner degli errori.
+- **Rischio residuo:** una suite confermata esegue codice del progetto con i diritti dell'utente, come se la lanciasse dal terminale; la conferma lega il comando dello script, non i file che lo script richiama (per esempio `test.js`), che un agente può modificare.
+
 ### Catalogo Claude e inventario delle capacità (5h.1)
 
 Test: **C** = `apps/desktop/src/main/claude/catalog.test.ts`, **D** = `claude/discovery.test.ts`, **I** = `capabilities/inventory.test.ts`, **K** = `capabilities/service.test.ts`, **P** = `packages/ipc-contract/src/capabilities.test.ts`, **E2E** = `apps/desktop/e2e/app/claude.spec.ts` › «offers the models Claude Code lists…».

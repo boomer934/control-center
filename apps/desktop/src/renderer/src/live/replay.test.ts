@@ -107,3 +107,65 @@ describe('timeline lanes', () => {
     expect(timeline.end).toBeGreaterThan(Date.parse(events.at(-1)!.timestamp));
   });
 });
+
+describe('test runs on the lane (phase 5i.1)', () => {
+  it('marks the start and the outcome of a run on the session lane, and no mark for a diff', () => {
+    const events = fixture('sessione-01');
+    const last = events.at(-1)!;
+    const envelope = {
+      schemaVersion: last.schemaVersion,
+      sessionId: last.sessionId,
+      source: 'app' as const,
+      provider: last.provider,
+      agentId: 'main' as const,
+    };
+    const run = {
+      runId: '7f1c2a4e-1b2c-4d3e-8f90-0a1b2c3d4e5f',
+      suite: 'test',
+      worktree: 'CodexTree',
+    };
+    const at = (ms: number) => new Date(Date.parse(last.timestamp) + ms).toISOString();
+    const added = [
+      {
+        ...envelope,
+        ...run,
+        id: 'x:1',
+        seq: last.seq + 1,
+        timestamp: at(1000),
+        type: 'test.started',
+      },
+      {
+        ...envelope,
+        ...run,
+        id: 'x:2',
+        seq: last.seq + 2,
+        timestamp: at(2000),
+        type: 'test.finished',
+        outcome: 'failed',
+        durationMs: 1000,
+        counts: { passed: 0, failed: 1, skipped: 0 },
+      },
+      {
+        ...envelope,
+        id: 'x:3',
+        seq: last.seq + 3,
+        timestamp: at(2000),
+        type: 'file.diffAvailable',
+        file: { path: 'src/index.js', external: false },
+        attributable: false,
+      },
+    ] as typeof events;
+    const timeline = buildTimeline([{ kind: 'events', events: [...events, ...added] }])!;
+    const marks = timeline.lanes.find((lane) => lane.id === 'main')!.marks;
+    expect(marks.find((mark) => mark.event?.type === 'test.started')).toMatchObject({
+      label: 'Tests started · test · CodexTree',
+      tone: 'neutral',
+    });
+    expect(marks.find((mark) => mark.event?.type === 'test.finished')).toMatchObject({
+      label: 'Tests failed · test · CodexTree · 0 passed, 1 failed',
+      tone: 'error',
+      glyph: 's-error',
+    });
+    expect(marks.some((mark) => mark.event?.type === 'file.diffAvailable')).toBe(false);
+  });
+});

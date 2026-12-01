@@ -1,5 +1,40 @@
 # Storia del progetto
 
+## 2026-12-01 — Piano esecutivo definitivo fino alla v1.0
+
+- **Perché.** Nella prova d'uso, l'utente ha trovato Claude e Codex indistinguibili (stessa scintilla, stesso colore). Ha chiesto anche:
+  - livelli di accesso (Manuale, Automatico come "accetta modifiche" di Claude Code, Accesso completo);
+  - una barra Sessioni a sinistra al posto di History, che nascondeva la chat;
+  - selettori nello stile dell'app;
+  - più spazio interno nell'avatar del workspace;
+  - un anello di focus che non copra il testo;
+  - animazioni a ogni interazione, senza stravolgere la Vista Live.
+
+  Poi ha chiesto un piano in cui non resti nulla da decidere, con corsie ed effort.
+
+- **Fatto.**
+  - Nuovo `FASE_5j.md`, con le sottofasi da 5j.1 a 5j.5.
+  - `PIANO.md`:
+    - sezione "Piano esecutivo dalla 5g alla v1.0";
+    - 5i, presa dalla proposta di Codex (`codex/live-control-roadmap`, ora assorbito);
+    - Fasi 6–10 riscritte e divise in sotto-fasi;
+    - goal per ogni sotto-fase;
+    - §12 "Decisioni aperte" chiusa.
+  - `CORSIE.md`: nuova tabella "Lavoro da fare" (corsia, modello, effort, branch e revisione per ogni sotto-fase) e onde G1–G8.
+  - `PROSSIMI_PASSI.md`: le voci di "Quando capita" sono assegnate a 5j.5, 10.1 e 7.x.
+- **Decisioni dell'utente.** La proposta 5i entra nel piano. La cronologia va in una barra a sinistra della finestra. "Automatico" equivale ad `acceptEdits`.
+- **Decisioni di Claude (sicurezza e design).**
+  - **Accesso completo:** si conferma con un dialog nativo del main, ogni volta, e non si ripristina dalla cronologia.
+  - **Accept edits per Codex:** il main accetta solo le modifiche con tutti i percorsi dentro il worktree; i comandi chiedono sempre.
+  - **Colore di Codex:** `--ag-codex` `#2e7bff` / `#0a3d91`. Sono i valori con distanza OKLab ≥ 0,12 da `st-reading`, che è anch'esso blu.
+  - **Toolbar:** `--tb-h` passa a 40 px per allineare tutte le intestazioni.
+  - **Componenti:** nuovi componenti `ui/` senza Radix, quindi senza dipendenze.
+  - **Docker:** Engine API sulla named pipe invece di dockerode.
+  - **MCP:** SDK MCP ufficiale per il `mcp-bridge`.
+  - **Firma del codice:** nessuna per la v1.0.
+  - **Fase 9:** confermata.
+- **Prossimo.** G1: rebase della PR #102 da parte di Codex, poi revisione della 5g.2 da parte di Claude (Opus 5.5 · high).
+
 ## 2026-11-30 — Fine sessione: Job Object chiuso
 
 - **Fatto.** Su `main`: PR #98 (Job Object, `5dfec3f`), #99 (memoria) e #100 (correzioni delle revisioni a posteriori, `d415b41`). Il dettaglio delle revisioni è nelle voci sotto. Prompt di ripresa della 5g.2 preparato per Codex.

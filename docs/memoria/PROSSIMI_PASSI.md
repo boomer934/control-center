@@ -6,7 +6,24 @@ In ordine. Il riferimento tra parentesi è alla fase di `PIANO.md`. Le voci fatt
 
 ## Ora
 
-**Priorità di prodotto · Codex, capacità e uso simultaneo con Claude Code.** I filoni avanzano in worktree distinti secondo [CORSIE.md](CORSIE.md#priorità-codex-e-lavoro-simultaneo). Su scelta dell'utente (2026-11-27) la 5h viene prima della 5g.
+**Piano esecutivo fino alla v1.0 (2026-12-01).** L'ordine è nelle onde G1–G8 di [CORSIE.md](CORSIE.md#ordine-di-lavoro-onde), le decisioni sono in [PIANO.md](PIANO.md#piano-esecutivo-dalla-5g-alla-v10-2026-12-01) e in [FASE_5j.md](FASE_5j.md). Si esegue tale e quale.
+
+**G1, adesso:**
+
+- **[Claude] (5g.2, revisione)** Opus 5.5 · high. Alla PR #102 rebasata: `/code-review high` e criteri della 5g con le due CLI reali su Windows (sotto).
+- **[Codex] (5g.2)** `gpt-6.2-sol` · high. Rebase della PR #102 su `main` (oggi in conflitto), poi correzioni della revisione. Al merge, l'utente unisce anche la PR #60 (release 1.4.0).
+
+**G2, dopo il merge della 5g.2:**
+
+- **[Claude] (5j.1)** Opus 5.5 · high, `feat/5j1-access-levels`. Livelli di accesso, conferma nativa di Full access, `worktree` nell'elenco della cronologia, ADR 0023. Si parte dal passo 0 con le CLI vere.
+- **[Claude] (6.0)** Opus 5.5 · high, `feat/6-infra-contract`. Namespace `infra`, Engine API sulla named pipe, ADR 0024.
+- **[Codex] (5j.5)** `gpt-6.2-sol` · medium, `fix/5j5-ui-debt`. Le otto voci di debito UI elencate in `FASE_5j.md`.
+
+**G3 e oltre:** 5j.2 (Claude), poi 5j.3 e 5j.4 (Codex); Fase 6 (Codex) e 5i (prima la parte "a" di Claude, poi la "b" di Codex) in parallelo; poi le Fasi 7, 8, 9 e 10, come da onde.
+
+### Storico della priorità Codex (5f–5g)
+
+I filoni avanzano in worktree distinti secondo [CORSIE.md](CORSIE.md#priorità-codex-e-lavoro-simultaneo). Su scelta dell'utente (2026-11-27) la 5h viene prima della 5g.
 
 - ✅ **[Claude] (5f.1)** PR A unita (PR #77, ADR 0017). PR B, sessione Codex nel main: unita (PR #79, ADR 0018).
 - ✅ **[Claude] (5h.1)** Unita su `main` (PR #80, `b4ad79f`).
@@ -27,7 +44,7 @@ Prima di chiudere la 5g, eseguire i [criteri di accettazione](PIANO.md#criteri-d
 
 ### Altri passi aperti
 
-1. **[Codex] (F6, dopo la 5g)** Infrastruttura: pannelli Docker (sola lettura di default), porte locali e GPU/Ollama, con stati vuoti corretti quando Docker, GPU o Ollama mancano; test di integrazione con servizi simulati. Parte dall'inventario in sola lettura della 5d (ADR 0014). Comprende i log dei container Docker nello stesso scanner del terminale (`createTerminalErrorScanner`, origine `docker`) e i dev server rilevati dalle porte oltre che dai banner. Revisione: Claude `/code-review high` su socket Docker e processi. Prima: riallineare il worktree `control-center-codex` a `main`.
+1. **[Claude 6.0 → Codex 6.1–6.4] (F6, onde G2–G5)** Dettaglio e decisioni in `PIANO.md` (Fase 6): niente dockerode, Engine API sulla named pipe. In origine: pannelli Docker (sola lettura di default), porte locali e GPU/Ollama, con stati vuoti corretti quando Docker, GPU o Ollama mancano; test di integrazione con servizi simulati. Parte dall'inventario in sola lettura della 5d (ADR 0014). Comprende i log dei container Docker nello stesso scanner del terminale (`createTerminalErrorScanner`, origine `docker`) e i dev server rilevati dalle porte oltre che dai banner. Revisione: Claude `/code-review high` su socket Docker e processi. Prima: riallineare il worktree `control-center-codex` a `main`.
 
 2. ✅ **[Claude] (revisione frontend)** Revisione del frontend (ADR 0019) unita con la [PR #86](https://github.com/boomer934/control-center/pull/86).
 
@@ -40,24 +57,24 @@ Prima di chiudere la 5g, eseguire i [criteri di accettazione](PIANO.md#criteri-d
 
 ## Quando capita
 
-- **(F3, test)** `e2e/app/dev.spec.ts` › "navigation to another loopback port is still blocked in dev" fallisce in locale il 2026-11-27: l'URL atteso è senza `#/live`. La navigazione resta bloccata; il test va aggiornato alla vista iniziale.
-- **(revisione frontend, visti durante il lavoro)** Il pannello Agents mostra a volte "Writing · 0s" quando la sessione è già finita e l'orchestratore dice "done"; un comando lunghissimo riempie la colonna Agents senza troncarlo; "Open workspace" compare due volte nella schermata senza workspace (Live e Session); la minimappa resta poco leggibile con l'orchestratore sopra la mappa.
-- **(F5b, dall'audit della 5e)** Con il dock del terminale aperto la mappa si rimpicciolisce e la legenda copre l'ultima cartella (`test`): rifare il Fit quando cambia l'altezza della mappa. Nei nodi stretti una nota d'errore lascia pochi caratteri al nome del file.
+- **→ 5j.5** **(F3, test)** `e2e/app/dev.spec.ts` › "navigation to another loopback port is still blocked in dev" fallisce in locale il 2026-11-27: l'URL atteso è senza `#/live`. La navigazione resta bloccata; il test va aggiornato alla vista iniziale.
+- **→ 5j.5** **(revisione frontend, visti durante il lavoro)** Il pannello Agents mostra a volte "Writing · 0s" quando la sessione è già finita e l'orchestratore dice "done"; un comando lunghissimo riempie la colonna Agents senza troncarlo; "Open workspace" compare due volte nella schermata senza workspace (Live e Session); la minimappa resta poco leggibile con l'orchestratore sopra la mappa.
+- **→ 5j.5** **(F5b, dall'audit della 5e)** Con il dock del terminale aperto la mappa si rimpicciolisce e la legenda copre l'ultima cartella (`test`): rifare il Fit quando cambia l'altezza della mappa. Nei nodi stretti una nota d'errore lascia pochi caratteri al nome del file.
 
 - **(F4.2, dalla revisione)** ✅ L'ambiente passato al pty è filtrato (`terminal/env.ts`, PR #88). Restano: i link dei Problems si risolvono rispetto alla cartella dell'app, quindi aprono solo se il workspace è il repo stesso; i link del terminale non coprono `file.ts(12,5):` né `file.ts:12:5:`; `chooseFolder` lancia un errore per una cartella non disponibile e finisce nei Problems (meglio un risultato esplicito); un `id` duplicato è segnalato come `limit` e il tetto di 8 terminali è globale; una voce dei recenti non più risolvibile non si può togliere; Notepad apre il percorso verificato come stringa (finestra TOCTOU, impatto basso); la regex su xterm in `apps/desktop/xterm-csp.ts` e l'ordine dei passi CI (il pacchetto ricompila node-pty prima dell'E2E) sono fragili.
 - **(F4.2, test)** `workspace-terminal.spec.ts` › "opens a canonical workspace file…" è instabile nella suite completa in locale (passaggio del mouse sul link di xterm); da solo è verde.
 - **(F4+)** A ogni nuova versione di Claude Code: `CC_REAL_CLAUDE=1 npx vitest run apps/desktop/src/main/claude/real-claude.smoke.test.ts`, poi aggiungerla a `TESTED_CLAUDE_VERSIONS`.
-- **(F10)** Distribuire lo script degli hooks già compilato in un solo file (`resources/hooks-bridge/bin.mjs`, fuori da ASAR): il main lo cerca già lì.
+- **→ 10.1** **(F10)** Distribuire lo script degli hooks già compilato in un solo file (`resources/hooks-bridge/bin.mjs`, fuori da ASAR): il main lo cerca già lì.
 - **(F4.1, minore)** Se `claude` non parte (errore di spawn), la sessione non riceve eventi: c'è solo l'errore in Console e lo stato torna `idle`. Valutare un `session.ended` sintetico.
 
-- **(F3, minore)** Includere i font (Instrument Sans, Martian Mono) nel pacchetto: file locali con `@font-face`, CSP `font-src 'self'` già a posto; decidere la licenza/fonte nell'ADR.
-- **(F3, minore)** `aria-live` per il contatore errori; provare il layout a finestra stretta; title bar personalizzata solo se serve (richiede lavoro nel main).
+- **→ 10.1** **(F3, minore)** Includere i font (Instrument Sans, Martian Mono) nel pacchetto: file locali con `@font-face`, CSP `font-src 'self'` già a posto; decidere la licenza/fonte nell'ADR.
+- **→ 5j.5 (`aria-live`)** **(F3, minore)** `aria-live` per il contatore errori; provare il layout a finestra stretta; title bar personalizzata solo se serve (richiede lavoro nel main).
 - **(F4+)** Prefissi della palette (`/` file, `@` agenti, `#` sessioni, `!` locali) e scorciatoie `Ctrl+O`, `Ctrl+Shift+A`, `Ctrl+L`: arrivano con le funzioni che servono.
 - **(F10)** Provare a mano la mappatura degli stack nel pacchetto (`app.asar`); decidere se l'installer include le source map.
 
 - **(F5)** Passare il prototipo 1d a `AgentEvent` e alle fixture ripulite, così i suoi test Playwright girano anche in CI.
 - **(F5)** Dalla revisione 1d: regione `aria-live` per `waiting-user` ed `error` nella colonna Agents; zoom massimo più alto a `Fit` per grafi piccoli; `viewAt` indicizzato per 500 nodi.
-- **(F7)** Il bridge Ollama vero: `normalizeOllamaChat` oggi è minimo.
+- **→ 7.1–7.2** **(F7)** Il bridge Ollama vero: `normalizeOllamaChat` oggi è minimo.
 - Opzionale in locale: `winget install gitleaks`, `npm i -g pnpm@10`, `npx playwright install chromium` (Chromium 1255 per Playwright 1.65).
 - **(F10)** Icona dell'app, installer NSIS, firma e aggiornamenti: oggi `electron-builder.config.ts` serve solo per `--dir` e i test dei Fuses. Togliere `packageExtensions` per `@peculiar/utils` quando dichiarerà `tslib` (vedi `PROBLEMI_NOTI.md`).
 - **(F10, prima di rendere pubblica la repo)** Attivare la protezione di `main` e fissare le GitHub Actions a SHA. Riverificare il nome Vernier (marchi `VERNIER…` in classe 9 negli USA, pacchetto npm `vernier` già esistente, domini `vernier.com`/`.dev` in uso); dove crea problemi si resta con Control Center.

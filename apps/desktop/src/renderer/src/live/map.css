@@ -117,6 +117,9 @@
 .lmap .react-flow__node-file {
   container-type: inline-size;
 }
+.lmap .react-flow__node-file .meta:has(> .lmap-error-note) {
+  flex: 0 1 auto;
+}
 /* Leave the name the available space in a short file cell. The state glyph remains visible. */
 @container (width < 178px) {
   .lmap .node .lmap-error-note,

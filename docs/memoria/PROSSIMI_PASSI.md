@@ -19,7 +19,7 @@ In ordine. Il riferimento tra parentesi è alla fase di `PIANO.md`. Le voci fatt
 - ✅ **[Codex] (5j.1, revisione)** `gpt-6.2-sol` · high e `gpt-6.2-astra` · high, commenti sulla PR #104 il 2026-12-01.
 - ✅ **[Claude] (6.0)** Unita con la [PR #105](https://github.com/boomer934/control-center/pull/105) (`007eec1`, ADR 0024). Client e servizio provati sull'Engine reale (Docker Desktop 29.7.2) il 2026-12-01.
 - ✅ **[Codex] (6.0, revisione)** Tre riesami sulla PR #105 (2026-12-01), tutti i rilievi corretti prima del merge.
-- ✅ **[Codex] (5j.5, implementazione)** Le otto voci di debito UI e i quattro rilievi 5g.2 sono corretti e coperti da test su `fix/5j5-ui-debt`. Mappa dei test in `FASE_5j.md`.
+- ✅ **[Codex] (5j.5, implementazione)** Le otto voci di debito UI e i quattro rilievi 5g.2 sono corretti e coperti da test su `fix/5j5-ui-debt`, riallineato a `main`. [Mappa dei test](FASE_5j.md#5j5--debito-ui-codex-in-parallelo-alla-5j1).
 - **[Claude] (5j.5, revisione)** `/code-review medium`, con controllo incrociato della lettura IPC del blocco worktree. Aggiornare le baseline visive della mappa dagli artifact della CI Windows con la nuova posizione della minimappa.
 
 **G3, prossimo:** **[Claude] (5j.2)** Opus 5.5 · high, `feat/5j2-design-foundation`; **[Codex] (6.1–6.3)** da `main` `007eec1` (la 6.0 è unita): 6.1 Docker `gpt-6.2-sol` · high, 6.2 porte e 6.3 GPU/Ollama `gpt-6.2-sol` · medium, con prova del pannello su Docker Desktop reale (installato per utente, va avviato).

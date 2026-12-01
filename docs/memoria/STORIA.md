@@ -1,5 +1,12 @@
 # Storia del progetto
 
+## 2026-12-01 — Verifica della 5j.5 dopo il riallineamento a main
+
+- **Fatto.** Riallineato `fix/5j5-ui-debt` a `85cb458`. Otto debiti UI e quattro rilievi 5g.2 hanno un test ciascuno, elencati in [FASE_5j.md](FASE_5j.md#5j5--debito-ui-codex-in-parallelo-alla-5j1).
+- **Decisioni.** Il controllo visivo nei temi chiaro e scuro ha mostrato una nota che spingeva il glifo d’errore fuori dal nodo. La nota ora si restringe e il test controlla che il glifo resti entro il bordo.
+- **Verifiche.** `pnpm verify`: 762 passati e 7 saltati. E2E funzionali sul branch riallineato: 92 passati e 2 prove opzionali con CLI reali saltate. Benchmark della mappa al 45,5% del thread principale (limite 50%). Dopo la rifinitura del nodo è passato anche il test E2E esteso. Rilevatore Impeccable senza rilievi.
+- **Problemi.** Nei due temi le immagini locali della mappa differiscono dalle baseline esistenti. Restano da acquisire quelle della CI Windows e da fare la revisione Claude prima del merge.
+
 ## 2026-12-01 — Debito UI 5j.5 e rilievi della 5g.2
 
 - **Fatto.** Corretti i dodici punti su `fix/5j5-ui-debt`, con test per ciascuno in [FASE_5j.md](FASE_5j.md#5j5--debito-ui-codex-in-parallelo-alla-5j1). Agents segue i confini reali del turno, tronca i comandi e annuncia attese ed errori. La minimappa è sopra la legenda e la mappa si reinquadra se cambia altezza. Open workspace compare una volta.

@@ -249,19 +249,19 @@ Ogni voce viene dalle revisioni o da "Quando capita" e ha il suo test:
 
 **Implementazione su `fix/5j5-ui-debt` (2026-12-01).** Gli otto interventi e i quattro rilievi della 5g.2 sono coperti dai seguenti test:
 
-| Intervento                                      | Verifica                                |
-| ----------------------------------------------- | --------------------------------------- |
-| Stato e timer dopo la fine del turno            | `replay.test.ts`                        |
-| Comando troncato e testo completo nel titolo    | `agents-debt.spec.ts`                   |
-| Un'unica azione «Open workspace»                | `ui.spec.ts`                            |
-| Minimappa a destra, sopra la legenda            | `map.spec.ts`                           |
-| Fit dopo la variazione di altezza della mappa   | `map.spec.ts`                           |
-| Badge d'errore nel nodo stretto                 | `map.spec.ts`                           |
-| Annunci di attese, errori e contatore           | `agents-debt.spec.ts`, `errors.spec.ts` |
-| URL di sviluppo con `#/live`                    | `dev.spec.ts`                           |
-| Replay archiviato della sessione chiusa         | `live-sessions.spec.ts`                 |
-| Scarto della selezione di una sessione cambiata | `timelineSelection.test.ts`             |
-| Play termina alla fine della sessione attiva    | `live-sessions.spec.ts`                 |
-| Blocco Git condiviso fra workspace omologhi     | `live-sessions.spec.ts`                 |
+| Intervento                                             | Verifica                                |
+| ------------------------------------------------------ | --------------------------------------- |
+| Stato e timer dopo la fine del turno                   | `replay.test.ts`                        |
+| Comando troncato e testo completo nel titolo           | `agents-debt.spec.ts`                   |
+| Un'unica azione «Open workspace»                       | `ui.spec.ts`                            |
+| Minimappa a destra, sopra la legenda                   | `map.spec.ts`                           |
+| Fit dopo la variazione di altezza della mappa          | `map.spec.ts`                           |
+| Badge nel nodo stretto e glifo nel nodo con nota lunga | `map.spec.ts`                           |
+| Annunci di attese, errori e contatore                  | `agents-debt.spec.ts`, `errors.spec.ts` |
+| URL di sviluppo con `#/live`                           | `dev.spec.ts`                           |
+| Replay archiviato della sessione chiusa                | `live-sessions.spec.ts`                 |
+| Scarto della selezione di una sessione cambiata        | `timelineSelection.test.ts`             |
+| Play termina alla fine della sessione attiva           | `live-sessions.spec.ts`                 |
+| Blocco Git condiviso fra workspace omologhi            | `live-sessions.spec.ts`                 |
 
 **Revisione:** Claude, `/code-review medium`.

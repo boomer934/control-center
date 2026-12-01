@@ -285,6 +285,17 @@ test.describe('map overlays and file details', () => {
     await expect(narrow).toHaveAttribute('title', 'docs/api.md · error · L2 TypeError');
     await expect(wide.locator('.lmap-error-note')).toBeVisible();
     await expect(wide).toHaveAttribute('title', 'test/cart.test.js · error · L2 TypeError');
+
+    await scene('error');
+    await expect(wide.locator('.lmap-error-note')).toHaveText('L10 AssertionError');
+    await expect
+      .poll(() =>
+        wide.evaluate((file) => {
+          const { right } = file.querySelector('.stg')!.getBoundingClientRect();
+          return right <= file.getBoundingClientRect().right;
+        }),
+      )
+      .toBe(true);
   });
 });
 

@@ -19,8 +19,12 @@ export const DOCKER_PIPE = '\\\\.\\pipe\\docker_engine';
 
 const MAX_JSON_BYTES = 1024 * 1024;
 const READ_TIMEOUT_MS = 4000;
-/** `stop` and `restart` give the container 10 s before the Engine kills it. */
-const ACTION_TIMEOUT_MS = 30_000;
+/**
+ * `stop` and `restart` give the container 10 s before the Engine kills it. The service answers the
+ * renderer after `ACTION_ANSWER_MS` (docker-service.ts) and keeps the action locked until the
+ * Engine answers; this is only the hard limit after which the request is dropped.
+ */
+const ACTION_TIMEOUT_MS = 300_000;
 const STOP_GRACE_S = 10;
 const MAX_CONTAINERS = 512;
 export const MAX_LOG_LINE = 4096;
@@ -151,6 +155,11 @@ function open(socketPath: string, call: Call): Promise<IncomingMessage> {
   const timer = setTimeout(() => timeout.abort(), call.timeoutMs);
   const signal = call.signal ? AbortSignal.any([call.signal, timeout.signal]) : timeout.signal;
   return new Promise((resolve, reject) => {
+    let answered = false;
+    const fail = (error: DockerError) => {
+      clearTimeout(timer);
+      reject(error);
+    };
     const req = request(
       {
         socketPath,
@@ -162,18 +171,28 @@ function open(socketPath: string, call: Call): Promise<IncomingMessage> {
         headers: { Host: 'docker', ...(call.method === 'POST' && { 'Content-Length': 0 }) },
       },
       (response) => {
+        answered = true;
         if (call.headersOnly) clearTimeout(timer);
         else response.once('close', () => clearTimeout(timer));
         resolve(response);
       },
     );
     req.once('error', (error) => {
-      clearTimeout(timer);
-      reject(
+      fail(
         isConnectionError(error) || signal.aborted
           ? new DockerError('unavailable', 'Docker Engine unavailable')
           : new DockerError('failed', 'Docker request failed'),
       );
+    });
+    // The Engine API never switches protocol: whatever answers that way is not the Engine.
+    req.once('upgrade', (_response, socket) => {
+      socket.destroy();
+      fail(new DockerError('failed', 'Docker answered with a protocol switch'));
+    });
+    // closed before any answer and without an error (Node does that in a few cases): the promise
+    // must still settle, or the caller keeps its slot forever
+    req.once('close', () => {
+      if (!answered) fail(new DockerError('unavailable', 'Docker Engine unavailable'));
     });
     req.end();
   });
@@ -196,6 +215,10 @@ function readBody(response: IncomingMessage, max: number): Promise<Buffer> {
       reject(new DockerError('unavailable', 'Docker Engine unavailable')),
     );
     response.once('end', () => resolve(Buffer.concat(chunks, size)));
+    // cut before its end (timeout, Engine gone): a no-op once `end` has resolved
+    response.once('close', () =>
+      reject(new DockerError('unavailable', 'Docker Engine unavailable')),
+    );
   });
 }
 

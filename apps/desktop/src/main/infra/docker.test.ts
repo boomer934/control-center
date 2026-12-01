@@ -1,3 +1,4 @@
+import { createServer, type Server } from 'node:net';
 import { afterEach, describe, expect, it } from 'vitest';
 import { DockerContainerSchema } from '@control-center/ipc-contract';
 import {
@@ -93,6 +94,50 @@ describe('Docker Engine client', () => {
     await expect(broken.engine.act(FAKE_WEB_ID, 'start')).rejects.toMatchObject({
       code: 'failed',
     });
+  });
+});
+
+describe('Docker Engine transport', () => {
+  let raw: Server | undefined;
+  afterEach(async () => {
+    await new Promise<void>((resolve) => (raw ? raw.close(() => resolve()) : resolve()));
+    raw = undefined;
+  });
+
+  /** Something on the pipe that answers each request with these raw bytes and keeps going. */
+  async function rawPipe(answer: string, then: 'keep' | 'end') {
+    const { path } = fakeDockerPath();
+    raw = createServer((socket) => {
+      socket.on('error', () => undefined);
+      socket.once('data', () => {
+        socket.write(answer);
+        if (then === 'end') socket.end();
+      });
+    });
+    await new Promise<void>((resolve) => raw?.listen(path, resolve));
+    return createDockerEngine(path);
+  }
+
+  it('settles a request answered with a protocol switch instead of hanging', async () => {
+    const engine = await rawPipe(
+      'HTTP/1.1 101 Switching Protocols\r\nUpgrade: tcp\r\nConnection: Upgrade\r\n\r\n',
+      'keep',
+    );
+    await expect(engine.act(FAKE_WEB_ID, 'restart')).rejects.toMatchObject({ code: 'failed' });
+    await expect(engine.list()).rejects.toBeInstanceOf(DockerError);
+  });
+
+  it('rejects a body cut before its end', async () => {
+    const engine = await rawPipe(
+      'HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 100\r\n\r\n[{"Id"',
+      'end',
+    );
+    await expect(engine.list()).rejects.toBeInstanceOf(DockerError);
+  });
+
+  it('settles a request closed before any answer', async () => {
+    const engine = await rawPipe('', 'end');
+    await expect(engine.list()).rejects.toBeInstanceOf(DockerError);
   });
 });
 

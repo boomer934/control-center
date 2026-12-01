@@ -13,16 +13,16 @@ Vincoli già decisi nel piano: nessuna dipendenza nuova (niente dockerode), Engi
 
 **Contratto (`packages/ipc-contract/src/infra.ts`, namespace `infra`).** `snapshot` resta il riepilogo della 5d. Si aggiungono:
 
-| Canale                          | Richiesta                   | Risposta                                                                          |
-| ------------------------------- | --------------------------- | --------------------------------------------------------------------------------- |
-| `infra:docker-containers`       | nessuna                     | `{ status: 'unavailable' }` oppure `{ status: 'ok', revision, containers[] }`     |
-| `infra:docker-action`           | `{ id, action }`            | `done`, `disabled`, `cancelled`, `busy`, `not-found`, `unavailable`, `failed`     |
-| `infra:docker-logs-subscribe`   | `{ id }`                    | `{ subscription }` oppure `not-found`, `unavailable`, `limit`                     |
-| `infra:docker-logs-unsubscribe` | `{ subscription }`          | booleano                                                                          |
-| `infra:get-settings`            | nessuna                     | `{ allowContainerActions }`                                                       |
-| `infra:set-settings`            | `{ allowContainerActions }` | booleano (salvato o no)                                                           |
-| evento `infra:changed`          | —                           | `{ revision }`: la lista è cambiata dopo un'azione, il renderer la rilegge        |
-| evento `infra:docker-logs`      | —                           | `{ subscription, lines[], dropped, ended }`, solo alla finestra che si è iscritta |
+| Canale                          | Richiesta                   | Risposta                                                                                 |
+| ------------------------------- | --------------------------- | ---------------------------------------------------------------------------------------- |
+| `infra:docker-containers`       | nessuna                     | `{ status: 'unavailable' }` oppure `{ status: 'ok', revision, containers[] }`            |
+| `infra:docker-action`           | `{ id, action }`            | `done`, `disabled`, `cancelled`, `busy`, `pending`, `not-found`, `unavailable`, `failed` |
+| `infra:docker-logs-subscribe`   | `{ id }`                    | `{ subscription }` oppure `not-found`, `unavailable`, `limit`                            |
+| `infra:docker-logs-unsubscribe` | `{ subscription }`          | booleano                                                                                 |
+| `infra:get-settings`            | nessuna                     | `{ allowContainerActions }`                                                              |
+| `infra:set-settings`            | `{ allowContainerActions }` | booleano (salvato o no; l'accensione chiede il dialogo nativo)                           |
+| evento `infra:changed`          | —                           | `{ revision }`: la lista è cambiata dopo un'azione, il renderer la rilegge               |
+| evento `infra:docker-logs`      | —                           | `{ subscription, lines[], dropped, ended }`, solo alla finestra che si è iscritta        |
 
 - Un container si nomina solo con l'id completo di 64 cifre esadecimali minuscole (`DockerContainerIdSchema`), preso dalla lista: niente nomi, prefissi, percorsi o endpoint. Le azioni sono un elenco chiuso (`start`, `stop`, `restart`).
 - Un container porta `id`, `name`, `image`, `state` (enum dell'Engine), `status`, `ports` (privata, pubblica, IP, protocollo), `composeProject` (solo l'etichetta `com.docker.compose.project`) e `created`. Le altre etichette, l'ambiente e la configurazione non escono dal main.
@@ -35,17 +35,18 @@ Vincoli già decisi nel piano: nessuna dipendenza nuova (niente dockerode), Engi
 - `POST /containers/{id}/start`, `/stop?t=10`, `/restart?t=10` (204 o 304 = fatto, 404 = `not-found`);
 - `GET /containers/{id}/logs?follow=1&stdout=1&stderr=1&tail=200`.
 
-Ogni risposta JSON ha un limite di 1 MiB e un timeout di 4 s (30 s per le azioni); per i log il timeout vale fino alle intestazioni, poi lo stream vive finché non si chiude o lo si interrompe. La lista si valida voce per voce: una voce fuori schema si scarta, non tutta la lista. Nomi, immagini e stati passano da `cleanLabel` (una riga, niente sequenze di escape né caratteri di controllo, cartelle personali a `~`, segreti redatti, lunghezza limitata). `DOCKER_HOST` e i context di Docker non si leggono: solo la pipe predefinita di Docker Desktop.
+Ogni risposta JSON ha un limite di 1 MiB e un timeout di 4 s (per le azioni vedi sotto); una richiesta chiusa prima della risposta o a metà corpo, o una risposta con cambio di protocollo, si chiude con un errore invece di restare in sospeso. Le letture concorrenti della lista condividono un solo `GET`; per i log il timeout vale fino alle intestazioni, poi lo stream vive finché non si chiude o lo si interrompe. La lista si valida voce per voce: una voce fuori schema si scarta, non tutta la lista. Nomi, immagini e stati passano da `cleanLabel` (una riga, niente sequenze di escape né caratteri di controllo, cartelle personali a `~`, segreti redatti, lunghezza limitata). `DOCKER_HOST` e i context di Docker non si leggono: solo la pipe predefinita di Docker Desktop.
 
 **Azioni (`infra/docker-service.ts`, `infra/settings.ts`, `ipc.ts`).** Un'azione parte solo se:
 
-1. Settings › Infra › "Allow container actions" è attivo (`userData/infra-settings.json`, zod, `v: 1`, 4 KiB, scrittura atomica; tutto ciò che non è valido vale spento);
+1. Settings › Infra › "Allow container actions" è attivo (`userData/infra-settings.json`, zod, `v: 1`, 4 KiB, scrittura atomica; tutto ciò che non è valido vale spento). Accenderla richiede il sì in un dialogo nativo del main (Cancel predefinito), quindi il renderer da solo non può farlo; spegnerla è immediato. La prima lettura del file e le scritture sono in coda, così una lettura iniziata prima di un salvataggio non rimette il valore vecchio;
 2. nessun'altra azione o conferma è aperta (`busy`);
 3. il container esiste (`inspect`);
 4. l'utente risponde sì al dialogo nativo del main sulla finestra proprietaria: nome, immagine, stato attuale e cosa succede. Cancel è il pulsante predefinito e la risposta a Esc, quindi Invio non avvia l'azione. Il renderer non può rispondere;
-5. l'impostazione è ancora attiva dopo il dialogo.
+5. l'impostazione è ancora attiva dopo il dialogo;
+6. la pagina che l'ha chiesta c'è ancora: l'azione porta il segnale del proprietario, che interrompe `inspect`, chiude il dialogo come Cancel e si ricontrolla subito prima del `POST` (`cancelled`).
 
-Dopo un'azione riuscita il main emette `infra:changed`.
+Dopo un'azione riuscita il main emette `infra:changed`. Se l'Engine non risponde entro 30 s l'esito è `pending`, non `unavailable`: Docker può ancora star eseguendo l'azione (un riavvio lento), quindi le azioni successive rispondono `busy` finché l'Engine non risponde, poi arriva `infra:changed`. Il trasporto lascia cadere la richiesta dopo 5 minuti, e lì il blocco si libera.
 
 **Log.** Una sottoscrizione appartiene a una finestra: al più 4 per finestra e 16 in tutto. Si chiude con `unsubscribe`, alla chiusura o alla navigazione della finestra e all'uscita dall'app. Il decoder legge i frame multiplexati (`[stream, 0, 0, 0, size]`) o lo stream grezzo con TTY, decodifica UTF-8 per stream anche a cavallo dei pezzi, toglie sequenze di escape e caratteri di controllo (resta il tab) e taglia le righe a 4096 caratteri. Al più un push ogni 100 ms con 200 righe: oltre, le righe si contano in `dropped`. Quando l'Engine chiude lo stream arriva `ended: 'stopped'`; se cade la connessione arriva `unavailable`. Dopo un `unsubscribe` non arriva più nulla.
 

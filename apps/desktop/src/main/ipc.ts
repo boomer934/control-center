@@ -46,7 +46,7 @@ import { createGitService } from './git/service';
 import { createDockerEngine } from './infra/docker';
 import { createDockerService, type ContainerActionRequest } from './infra/docker-service';
 import { createErrorExplainer } from './infra/explain-error';
-import { createInfraSettings } from './infra/settings';
+import { createInfraSettings, saveInfraSettings } from './infra/settings';
 import { createMachineSnapshotReader } from './infra/snapshot';
 import { coalesce, makeFailureRouter } from './ipc-events';
 import { createProjectService } from './project/service';
@@ -224,12 +224,12 @@ const ACTION_DETAIL = {
 async function confirmContainerAction(
   owner: number,
   request: ContainerActionRequest,
+  signal: AbortSignal,
 ): Promise<boolean> {
   const scripted = e2eConfirmContainerAction();
-  if (scripted !== undefined) return scripted;
-  const contents = webContents.fromId(owner);
-  const win = contents && !contents.isDestroyed() ? BrowserWindow.fromWebContents(contents) : null;
-  if (!win || win.isDestroyed() || !trustedWindowIds.has(win.id)) return false;
+  if (scripted !== undefined) return scripted && !signal.aborted;
+  const win = trustedWindowOf(owner);
+  if (!win || signal.aborted) return false;
   const verb = ACTION_VERB[request.action];
   const { response } = await dialog.showMessageBox(win, {
     type: 'warning',
@@ -240,8 +240,40 @@ async function confirmContainerAction(
     defaultId: 0,
     cancelId: 0,
     noLink: true,
+    // the page that asked is gone (closed, reloaded, navigated): the dialog closes as a Cancel
+    signal,
   });
-  return response === 1;
+  return response === 1 && !signal.aborted;
+}
+
+/**
+ * The native dialog before Settings › Infra turns container actions on (phase 6.0, ADR 0024): the
+ * renderer alone cannot turn them on. Cancel is the default button and the answer to Esc.
+ */
+async function confirmEnableContainerActions(owner: number, signal: AbortSignal): Promise<boolean> {
+  const scripted = e2eConfirmContainerAction();
+  if (scripted !== undefined) return scripted && !signal.aborted;
+  const win = trustedWindowOf(owner);
+  if (!win || signal.aborted) return false;
+  const { response } = await dialog.showMessageBox(win, {
+    type: 'warning',
+    title: 'Allow container actions',
+    message: 'Allow Control Center to start, stop and restart Docker containers?',
+    detail:
+      'Every action still asks you first, in a dialog like this one. You can turn this off again in Settings › Infra.',
+    buttons: ['Cancel', 'Allow container actions'],
+    defaultId: 0,
+    cancelId: 0,
+    noLink: true,
+    signal,
+  });
+  return response === 1 && !signal.aborted;
+}
+
+function trustedWindowOf(owner: number): BrowserWindow | null {
+  const contents = webContents.fromId(owner);
+  const win = contents && !contents.isDestroyed() ? BrowserWindow.fromWebContents(contents) : null;
+  return win && !win.isDestroyed() && trustedWindowIds.has(win.id) ? win : null;
 }
 
 /** At most one `capabilities:changed` every this many ms: a read and its save are one reload. */
@@ -468,16 +500,19 @@ export function registerIpc(
     },
   };
 
+  let enablingActions = false;
   let activeExplanation:
     | { senderId: number; requestId: string; controller: AbortController; signal: AbortSignal }
     | undefined;
   const infra: Handlers['infra'] = {
     snapshot: () => e2eMachineSnapshot() ?? machineSnapshot(),
     dockerContainers: () => docker.containers(),
-    dockerAction: (request, { senderId }) =>
-      senderId !== undefined && windowOwner(senderId)
-        ? docker.action(senderId, request)
-        : Promise.resolve('unavailable' as const),
+    dockerAction: (request, { senderId }) => {
+      const owner = senderId === undefined ? undefined : windowOwner(senderId);
+      return senderId !== undefined && owner
+        ? docker.action(senderId, request, owner.controller.signal)
+        : Promise.resolve('unavailable' as const);
+    },
     dockerLogsSubscribe: async ({ id }, { senderId }) => {
       if (senderId === undefined) return 'unavailable';
       const owner = windowOwner(senderId);
@@ -495,10 +530,22 @@ export function registerIpc(
     dockerLogsUnsubscribe: ({ subscription }, { senderId }) =>
       senderId !== undefined && docker.unsubscribeLogs(senderId, subscription),
     getSettings: () => infraSettings.get(),
-    setSettings: (settings, { senderId }) =>
-      senderId !== undefined && windowOwner(senderId)
-        ? infraSettings.set(settings)
-        : Promise.resolve(false),
+    setSettings: async (settings, { senderId }) => {
+      if (senderId === undefined) return false;
+      const owner = windowOwner(senderId);
+      if (!owner) return false;
+      const confirmEnable = () => confirmEnableContainerActions(senderId, owner.controller.signal);
+      if (!settings.allowContainerActions)
+        return saveInfraSettings(infraSettings, settings, confirmEnable);
+      // one consent dialog at a time; a second request to turn them on meanwhile is refused
+      if (enablingActions) return false;
+      enablingActions = true;
+      try {
+        return await saveInfraSettings(infraSettings, settings, confirmEnable);
+      } finally {
+        enablingActions = false;
+      }
+    },
     explainProjectError: async ({ requestId, workspaceId, error }, { senderId }) => {
       if (senderId === undefined) return 'unavailable';
       const owner = windowOwner(senderId);

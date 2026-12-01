@@ -29,10 +29,15 @@ export interface ContainerActionRequest {
 export interface DockerServiceOptions {
   engine: DockerEngine;
   settings: Pick<InfraSettingsStore, 'get'>;
-  /** The native dialog of the owner window; false when refused or when the window is gone. */
-  confirm(owner: number, request: ContainerActionRequest): Promise<boolean>;
+  /**
+   * The native dialog of the owner window; false when refused, when the window is gone or when
+   * `signal` aborts (the page that asked closed, reloaded or navigated away).
+   */
+  confirm(owner: number, request: ContainerActionRequest, signal: AbortSignal): Promise<boolean>;
   /** The container list changed (after an action): the renderer reloads it. */
   changed(revision: number): void;
+  /** Tests only: how long an action waits for the Engine before answering `pending`. */
+  answerMs?: number;
 }
 
 /** Subscriptions per window and in all. */
@@ -40,6 +45,8 @@ export const MAX_LOG_SUBSCRIPTIONS_PER_OWNER = 4;
 export const MAX_LOG_SUBSCRIPTIONS = 16;
 /** One push at most every this many ms per subscription. */
 export const LOG_FLUSH_MS = 100;
+/** How long an action waits for the Engine's answer before telling the renderer `pending`. */
+export const ACTION_ANSWER_MS = 30_000;
 /** Lines kept per flush window; the rest of a burst is counted in `dropped`. */
 export const LOG_LINES_PER_FLUSH = 200;
 
@@ -51,16 +58,25 @@ interface Subscription {
 const code = (error: unknown) => (error instanceof DockerError ? error.code : 'failed');
 
 export function createDockerService(options: DockerServiceOptions) {
-  const { engine, settings, confirm, changed } = options;
+  const { engine, settings, confirm, changed, answerMs = ACTION_ANSWER_MS } = options;
   let revision = 0;
   let lastList = '';
   let acting = false;
+  // one Engine read at a time: concurrent calls share it instead of opening a pipe each
+  let listing: Promise<DockerContainersResult> | undefined;
   const subscriptions = new Map<string, Subscription>();
 
   const ownedBy = (owner: number) =>
     [...subscriptions.values()].filter((s) => s.owner === owner).length;
 
-  async function containers(): Promise<DockerContainersResult> {
+  function containers(): Promise<DockerContainersResult> {
+    listing ??= readContainers().finally(() => {
+      listing = undefined;
+    });
+    return listing;
+  }
+
+  async function readContainers(): Promise<DockerContainersResult> {
     try {
       const list = await engine.list();
       const shape = JSON.stringify(list.map((c) => [c.id, c.state, c.status]));
@@ -75,33 +91,56 @@ export function createDockerService(options: DockerServiceOptions) {
     }
   }
 
-  async function action(owner: number, request: DockerActionRequest): Promise<DockerActionResult> {
+  async function action(
+    owner: number,
+    request: DockerActionRequest,
+    signal: AbortSignal,
+  ): Promise<DockerActionResult> {
     if (!(await settings.get()).allowContainerActions) return 'disabled';
     if (acting) return 'busy';
     acting = true;
+    // released here, unless the Engine is still working on a sent action (`pending` below)
+    let release = true;
     try {
       let target: DockerInspect;
       try {
-        target = await engine.inspect(request.id);
+        target = await engine.inspect(request.id, signal);
       } catch (error) {
-        return code(error);
+        return signal.aborted ? 'cancelled' : code(error);
       }
       const { name, image, state } = target;
-      if (!(await confirm(owner, { action: request.action, name, image, state })))
-        return 'cancelled';
+      const yes = await confirm(owner, { action: request.action, name, image, state }, signal);
+      if (!yes || signal.aborted) return 'cancelled';
       // the setting may have been turned off while the dialog was open
       if (!(await settings.get()).allowContainerActions) return 'disabled';
-      try {
-        await engine.act(request.id, request.action);
-      } catch (error) {
-        return code(error);
+      // the page that asked may have gone while the setting was read
+      if (signal.aborted) return 'cancelled';
+      const settled = engine.act(request.id, request.action).then(
+        () => {
+          revision += 1;
+          lastList = '';
+          changed(revision);
+          return 'done' as const;
+        },
+        (error: unknown) => code(error),
+      );
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const late = new Promise<'pending'>((resolve) => {
+        timer = setTimeout(() => resolve('pending'), answerMs);
+      });
+      const outcome = await Promise.race([settled, late]);
+      clearTimeout(timer);
+      if (outcome === 'pending') {
+        // The Engine keeps going after the client gives up (a slow restart): no other action
+        // starts until it answers, or until the transport's hard limit drops the request.
+        release = false;
+        void settled.finally(() => {
+          acting = false;
+        });
       }
-      revision += 1;
-      lastList = '';
-      changed(revision);
-      return 'done';
+      return outcome;
     } finally {
-      acting = false;
+      if (release) acting = false;
     }
   }
 

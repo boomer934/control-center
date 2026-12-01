@@ -17,7 +17,14 @@ const storedSchema = InfraSettingsSchema.extend({ v: z.literal(1) });
 export function createInfraSettings(dataDir: string) {
   const file = join(dataDir, INFRA_SETTINGS_FILE);
   let cached: InfraSettings | undefined;
-  let writing = Promise.resolve();
+  // The first read and every write run one after another: a read that started before a save can
+  // never put the older value back once the save has answered.
+  let queue: Promise<unknown> = Promise.resolve();
+  const enqueue = <T>(task: () => Promise<T>): Promise<T> => {
+    const run = queue.then(task);
+    queue = run.catch(() => undefined);
+    return run;
+  };
 
   async function read(): Promise<InfraSettings> {
     let handle: FileHandle | undefined;
@@ -36,20 +43,24 @@ export function createInfraSettings(dataDir: string) {
   }
 
   return {
-    async get(): Promise<InfraSettings> {
-      await writing;
-      return (cached ??= await read());
+    get(): Promise<InfraSettings> {
+      return enqueue(async () => (cached ??= await read()));
     },
     /** Saves a valid value; false when it is invalid or could not be written (the old one stays). */
     set(value: InfraSettings): Promise<boolean> {
       const parsed = InfraSettingsSchema.safeParse(value);
       if (!parsed.success) return Promise.resolve(false);
       const next = parsed.data;
-      const done = writing.then(async () => {
+      return enqueue(async () => {
         const temporary = `${file}.${randomUUID()}.tmp`;
         try {
           await mkdir(dirname(file), { recursive: true });
-          await writeFile(temporary, `${JSON.stringify({ v: 1, ...next })}\n`, { flag: 'wx' });
+          await writeFile(
+            temporary,
+            `${JSON.stringify({ v: 1, ...next })}
+`,
+            { flag: 'wx' },
+          );
           await rename(temporary, file);
           cached = next;
           return true;
@@ -58,10 +69,26 @@ export function createInfraSettings(dataDir: string) {
           return false;
         }
       });
-      writing = done.then(() => undefined);
-      return done;
     },
   };
+}
+
+/**
+ * The `infra:set-settings` rule (phase 6.0, ADR 0024): turning container actions on needs a yes in
+ * the native dialog of the main process, so a renderer cannot turn them on by itself; turning them
+ * off is immediate. A refusal leaves the saved value as it was.
+ */
+export async function saveInfraSettings(
+  store: Pick<InfraSettingsStore, 'get' | 'set'>,
+  value: InfraSettings,
+  confirmEnable: () => Promise<boolean>,
+): Promise<boolean> {
+  const parsed = InfraSettingsSchema.safeParse(value);
+  if (!parsed.success) return false;
+  if (parsed.data.allowContainerActions && !(await store.get()).allowContainerActions) {
+    if (!(await confirmEnable())) return false;
+  }
+  return store.set(parsed.data);
 }
 
 export type InfraSettingsStore = ReturnType<typeof createInfraSettings>;

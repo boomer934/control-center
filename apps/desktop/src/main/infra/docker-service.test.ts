@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { DockerLogsUpdate, InfraSettings } from '@control-center/ipc-contract';
-import { createDockerEngine } from './docker';
+import { createDockerEngine, type DockerEngine } from './docker';
 import {
   createDockerService,
   LOG_LINES_PER_FLUSH,
@@ -26,11 +26,17 @@ afterEach(async () => {
 });
 
 const OWNER = 7;
+/** The signal of a page that stays open. */
+const live = new AbortController().signal;
 
 async function setup(
   options: {
     allow?: boolean;
-    confirm?: (owner: number, request: ContainerActionRequest) => Promise<boolean>;
+    confirm?: (
+      owner: number,
+      request: ContainerActionRequest,
+      signal: AbortSignal,
+    ) => Promise<boolean>;
     running?: boolean;
     initialLogs?: Buffer;
   } = {},
@@ -63,6 +69,19 @@ describe('container list', () => {
     await expect(service.containers()).resolves.toEqual({ status: 'unavailable' });
   });
 
+  it('shares one Engine read between concurrent calls', async () => {
+    const { service, docker } = await setup();
+    const answers = await Promise.all([
+      service.containers(),
+      service.containers(),
+      service.containers(),
+    ]);
+    expect(new Set(answers).size).toBe(1);
+    expect(docker?.requests.filter((r) => r.url === '/containers/json?all=1')).toHaveLength(1);
+    await service.containers();
+    expect(docker?.requests.filter((r) => r.url === '/containers/json?all=1')).toHaveLength(2);
+  });
+
   it('bumps the revision only when the list changes', async () => {
     const { service, docker } = await setup();
     const first = await service.containers();
@@ -77,7 +96,7 @@ describe('container list', () => {
 describe('container actions', () => {
   it('are refused while Settings › Infra keeps them off, without touching the Engine', async () => {
     const { service, confirm, docker } = await setup();
-    await expect(service.action(OWNER, { id: FAKE_WEB_ID, action: 'stop' })).resolves.toBe(
+    await expect(service.action(OWNER, { id: FAKE_WEB_ID, action: 'stop' }, live)).resolves.toBe(
       'disabled',
     );
     expect(confirm).not.toHaveBeenCalled();
@@ -90,18 +109,19 @@ describe('container actions', () => {
       allow: true,
       confirm: async () => answers.shift() ?? false,
     });
-    await expect(service.action(OWNER, { id: FAKE_WEB_ID, action: 'stop' })).resolves.toBe(
+    await expect(service.action(OWNER, { id: FAKE_WEB_ID, action: 'stop' }, live)).resolves.toBe(
       'cancelled',
     );
     expect(docker?.requests.some((r) => r.method === 'POST')).toBe(false);
-    await expect(service.action(OWNER, { id: FAKE_WEB_ID, action: 'stop' })).resolves.toBe('done');
+    await expect(service.action(OWNER, { id: FAKE_WEB_ID, action: 'stop' }, live)).resolves.toBe(
+      'done',
+    );
     expect(confirm).toHaveBeenCalledTimes(2);
-    expect(confirm).toHaveBeenLastCalledWith(OWNER, {
-      action: 'stop',
-      name: 'shop-web-1',
-      image: 'node:22-alpine',
-      state: 'running',
-    });
+    expect(confirm).toHaveBeenLastCalledWith(
+      OWNER,
+      { action: 'stop', name: 'shop-web-1', image: 'node:22-alpine', state: 'running' },
+      live,
+    );
     expect(docker?.requests.filter((r) => r.method === 'POST')).toEqual([
       { method: 'POST', url: `/containers/${FAKE_WEB_ID}/stop?t=10` },
     ]);
@@ -121,7 +141,7 @@ describe('container actions', () => {
       },
     });
     holder.settings = settings;
-    await expect(service.action(OWNER, { id: FAKE_WEB_ID, action: 'restart' })).resolves.toBe(
+    await expect(service.action(OWNER, { id: FAKE_WEB_ID, action: 'restart' }, live)).resolves.toBe(
       'disabled',
     );
     expect(docker?.requests.some((r) => r.method === 'POST')).toBe(false);
@@ -133,22 +153,83 @@ describe('container actions', () => {
       allow: true,
       confirm: () => new Promise<boolean>((resolve) => (release = resolve)),
     });
-    const first = service.action(OWNER, { id: FAKE_WEB_ID, action: 'stop' });
+    const first = service.action(OWNER, { id: FAKE_WEB_ID, action: 'stop' }, live);
     await until(() => release !== undefined);
-    await expect(service.action(OWNER, { id: FAKE_DB_ID, action: 'start' })).resolves.toBe('busy');
+    await expect(service.action(OWNER, { id: FAKE_DB_ID, action: 'start' }, live)).resolves.toBe(
+      'busy',
+    );
     release?.(false);
     await expect(first).resolves.toBe('cancelled');
   });
 
+  it('cancel without a POST when the page that asked goes away during the dialog', async () => {
+    const page = new AbortController();
+    const { service, docker, confirm } = await setup({
+      allow: true,
+      // the yes arrives after the page went away: it must not count
+      confirm: async () => {
+        page.abort();
+        return true;
+      },
+    });
+    await expect(
+      service.action(OWNER, { id: FAKE_WEB_ID, action: 'stop' }, page.signal),
+    ).resolves.toBe('cancelled');
+    expect(confirm).toHaveBeenCalledOnce();
+    expect(docker?.requests.some((r) => r.method === 'POST')).toBe(false);
+  });
+
+  it('do not open the dialog for a page that is already gone', async () => {
+    const page = new AbortController();
+    page.abort();
+    const { service, docker, confirm } = await setup({ allow: true });
+    await expect(
+      service.action(OWNER, { id: FAKE_WEB_ID, action: 'stop' }, page.signal),
+    ).resolves.toBe('cancelled');
+    expect(confirm).not.toHaveBeenCalled();
+    expect(docker?.requests.some((r) => r.method === 'POST')).toBe(false);
+  });
+
+  it('answer pending when the Engine is slow and stay locked until it answers', async () => {
+    let finish: (() => void) | undefined;
+    const engine: DockerEngine = {
+      list: async () => [],
+      inspect: async (id) => ({ id, name: 'slow', image: 'img', state: 'running', tty: false }),
+      act: () => new Promise<void>((resolve) => (finish = resolve)),
+      logs: () => Promise.reject(new Error('unused')),
+    };
+    const changed = vi.fn();
+    const service = createDockerService({
+      engine,
+      settings: { get: async () => ({ allowContainerActions: true }) },
+      confirm: async () => true,
+      changed,
+      answerMs: 10,
+    });
+    services.push(service);
+    await expect(service.action(OWNER, { id: FAKE_WEB_ID, action: 'restart' }, live)).resolves.toBe(
+      'pending',
+    );
+    await expect(service.action(OWNER, { id: FAKE_WEB_ID, action: 'restart' }, live)).resolves.toBe(
+      'busy',
+    );
+    expect(changed).not.toHaveBeenCalled();
+    finish?.();
+    await until(() => changed.mock.calls.length === 1);
+    await expect(service.action(OWNER, { id: FAKE_DB_ID, action: 'start' }, live)).resolves.toBe(
+      'pending',
+    );
+  });
+
   it('report a missing container or Engine without a dialog', async () => {
     const { service, confirm } = await setup({ allow: true });
-    await expect(service.action(OWNER, { id: 'c'.repeat(64), action: 'start' })).resolves.toBe(
-      'not-found',
-    );
+    await expect(
+      service.action(OWNER, { id: 'c'.repeat(64), action: 'start' }, live),
+    ).resolves.toBe('not-found');
     const gone = await setup({ allow: true, running: false });
-    await expect(gone.service.action(OWNER, { id: FAKE_WEB_ID, action: 'start' })).resolves.toBe(
-      'unavailable',
-    );
+    await expect(
+      gone.service.action(OWNER, { id: FAKE_WEB_ID, action: 'start' }, live),
+    ).resolves.toBe('unavailable');
     expect(confirm).not.toHaveBeenCalled();
     expect(gone.confirm).not.toHaveBeenCalled();
   });

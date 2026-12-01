@@ -93,6 +93,8 @@ export type DockerActionRequest = z.infer<typeof DockerActionRequestSchema>;
  * - `disabled`: Settings › Infra › "Allow container actions" is off;
  * - `cancelled`: the native confirmation was refused;
  * - `busy`: another confirmation or action is still open;
+ * - `pending`: sent, but the Engine has not answered in time; it may still be doing it, so new
+ *   actions answer `busy` until it does, and `infra:changed` follows when it is done;
  * - `not-found`, `unavailable`, `failed`: the container, the Engine, the request.
  */
 export const DockerActionResultSchema = z.enum([
@@ -100,6 +102,7 @@ export const DockerActionResultSchema = z.enum([
   'disabled',
   'cancelled',
   'busy',
+  'pending',
   'not-found',
   'unavailable',
   'failed',

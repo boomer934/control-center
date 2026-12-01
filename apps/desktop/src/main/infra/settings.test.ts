@@ -1,8 +1,13 @@
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { createInfraSettings, DEFAULT_INFRA_SETTINGS, INFRA_SETTINGS_FILE } from './settings';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  createInfraSettings,
+  DEFAULT_INFRA_SETTINGS,
+  INFRA_SETTINGS_FILE,
+  saveInfraSettings,
+} from './settings';
 
 let dir: string;
 beforeEach(async () => {
@@ -49,5 +54,59 @@ describe('infra settings', () => {
       }),
     ).resolves.toBe(false);
     await expect(settings.get()).resolves.toEqual({ allowContainerActions: true });
+  });
+
+  it('never let a first read that started before a save put the old value back', async () => {
+    await writeFile(join(dir, INFRA_SETTINGS_FILE), '{"v":1,"allowContainerActions":true}');
+    const settings = createInfraSettings(dir);
+    const first = settings.get();
+    const saved = settings.set({ allowContainerActions: false });
+    await expect(first).resolves.toEqual({ allowContainerActions: true });
+    await expect(saved).resolves.toBe(true);
+    await expect(settings.get()).resolves.toEqual({ allowContainerActions: false });
+  });
+});
+
+describe('saveInfraSettings', () => {
+  it('turn container actions on only after a yes, and keep them off on a refusal', async () => {
+    const settings = createInfraSettings(dir);
+    const refuse = vi.fn(async () => false);
+    await expect(
+      saveInfraSettings(settings, { allowContainerActions: true }, refuse),
+    ).resolves.toBe(false);
+    expect(refuse).toHaveBeenCalledOnce();
+    await expect(createInfraSettings(dir).get()).resolves.toEqual(DEFAULT_INFRA_SETTINGS);
+
+    const accept = vi.fn(async () => true);
+    await expect(
+      saveInfraSettings(settings, { allowContainerActions: true }, accept),
+    ).resolves.toBe(true);
+    await expect(createInfraSettings(dir).get()).resolves.toEqual({ allowContainerActions: true });
+  });
+
+  it('turn them off, or keep them on, without asking', async () => {
+    const settings = createInfraSettings(dir);
+    await settings.set({ allowContainerActions: true });
+    const ask = vi.fn(async () => false);
+    await expect(saveInfraSettings(settings, { allowContainerActions: true }, ask)).resolves.toBe(
+      true,
+    );
+    await expect(saveInfraSettings(settings, { allowContainerActions: false }, ask)).resolves.toBe(
+      true,
+    );
+    expect(ask).not.toHaveBeenCalled();
+    await expect(createInfraSettings(dir).get()).resolves.toEqual(DEFAULT_INFRA_SETTINGS);
+  });
+
+  it('refuse an invalid value without asking', async () => {
+    const ask = vi.fn(async () => true);
+    await expect(
+      saveInfraSettings(
+        createInfraSettings(dir),
+        { allowContainerActions: 'yes' } as unknown as { allowContainerActions: boolean },
+        ask,
+      ),
+    ).resolves.toBe(false);
+    expect(ask).not.toHaveBeenCalled();
   });
 });

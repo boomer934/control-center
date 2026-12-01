@@ -1,7 +1,7 @@
 // Phase 6.0 (ADR 0024): the Docker channels against a simulated Engine on a named pipe. The E2E
 // build reads the pipe name from CC_E2E_DOCKER_PIPE and answers the native confirmation from
 // CC_E2E_CONFIRM; other builds always use the real `docker_engine` pipe and the real dialog.
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
@@ -20,8 +20,16 @@ test.skip(process.platform !== 'win32', 'the Docker channels use a Windows named
 async function withApp(
   env: Record<string, string>,
   run: (page: Page) => Promise<void>,
+  options: { allowContainerActions?: boolean } = {},
 ): Promise<void> {
   const userDataDir = await mkdtemp(join(tmpdir(), 'cc-infra-e2e-'));
+  // a value saved by an earlier run, as Settings › Infra writes it
+  if (options.allowContainerActions)
+    await writeFile(
+      join(userDataDir, 'infra-settings.json'),
+      `${JSON.stringify({ v: 1, allowContainerActions: true })}
+`,
+    );
   const { app, page } = await launchApp({ userDataDir, env });
   try {
     await run(page);
@@ -82,20 +90,34 @@ test('lists containers, keeps actions off until Settings › Infra allows them, 
   }
 });
 
+test('the renderer cannot turn container actions on without a yes in the native dialog', async () => {
+  await withApp({ CC_E2E_CONFIRM: 'cancel' }, async (page) => {
+    await expect(
+      page.evaluate(() => window.api.infra.setSettings({ allowContainerActions: true })),
+    ).resolves.toBe(false);
+    await expect(page.evaluate(() => window.api.infra.getSettings())).resolves.toEqual({
+      allowContainerActions: false,
+    });
+  });
+});
+
 test('a refused confirmation runs nothing', async () => {
   const { name, path } = fakeDockerPath();
   const docker = await startFakeDocker(path, FAKE_CONTAINERS);
   try {
-    await withApp({ CC_E2E_DOCKER_PIPE: name, CC_E2E_CONFIRM: 'cancel' }, async (page) => {
-      await page.evaluate(() => window.api.infra.setSettings({ allowContainerActions: true }));
-      await expect(
-        page.evaluate(
-          (id) => window.api.infra.dockerAction({ id, action: 'restart' }),
-          FAKE_WEB_ID,
-        ),
-      ).resolves.toBe('cancelled');
-      expect(docker.requests.filter((r) => r.method === 'POST')).toEqual([]);
-    });
+    await withApp(
+      { CC_E2E_DOCKER_PIPE: name, CC_E2E_CONFIRM: 'cancel' },
+      async (page) => {
+        await expect(
+          page.evaluate(
+            (id) => window.api.infra.dockerAction({ id, action: 'restart' }),
+            FAKE_WEB_ID,
+          ),
+        ).resolves.toBe('cancelled');
+        expect(docker.requests.filter((r) => r.method === 'POST')).toEqual([]);
+      },
+      { allowContainerActions: true },
+    );
   } finally {
     await docker.close();
   }

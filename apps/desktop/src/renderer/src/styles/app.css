@@ -469,3 +469,15 @@ body {
   scrollbar-width: thin;
   scrollbar-color: var(--line-2) transparent;
 }
+
+.gal-mark {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-3);
+  color: var(--fg-2);
+}
+
+/* Shapes and sigils alone must tell the agents apart (DESIGN.md, agent identity). */
+.gal-gray {
+  filter: grayscale(1);
+}

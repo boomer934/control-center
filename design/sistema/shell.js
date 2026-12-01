@@ -50,6 +50,7 @@
 <symbol id="a-claude" viewBox="0 0 12 12"><path d="M6 1.2 10.8 6 6 10.8 1.2 6Z" fill="currentColor" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/></symbol>
 <symbol id="a-sub" viewBox="0 0 12 12"><path d="M6 1.3 10.7 6 6 10.7 1.3 6Z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><rect x="4.9" y="4.9" width="2.2" height="2.2" rx=".4" fill="currentColor"/></symbol>
 <symbol id="a-local" viewBox="0 0 12 12"><rect x="2.5" y="2.5" width="7" height="7" rx="1.6" fill="currentColor"/><path d="M4 .5V2.5M8 .5V2.5M4 9.5V11.5M8 9.5V11.5M.5 4H2.5M.5 8H2.5M9.5 4H11.5M9.5 8H11.5" stroke="currentColor" stroke-width="1.1" stroke-linecap="round"/></symbol>
+<symbol id="a-codex" viewBox="0 0 12 12"><path d="M6.65 1.78L9.33 3.33M9.98 4.45L9.98 7.55M9.33 8.67L6.65 10.22M5.35 10.22L2.67 8.67M2.02 7.55L2.02 4.45M2.67 3.32L3.61 2.78" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></symbol>
 <symbol id="k-ground" viewBox="0 0 12 10"><path d="M6 0v4M1 4h10M3 6.5h6M4.8 9h2.4" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></symbol>
 <symbol id="k-uplink" viewBox="0 0 12 10"><path d="M6 9.5V5.2" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/><circle cx="6" cy="4.2" r="1.2" fill="currentColor"/><path d="M3.3 6.6a3.6 3.6 0 0 1 0-4.8M8.7 1.8a3.6 3.6 0 0 1 0 4.8M1.4 8.2a6.2 6.2 0 0 1 0-8M10.6.2a6.2 6.2 0 0 1 0 8" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linecap="round"/></symbol>
 <g id="icons" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round">
@@ -100,6 +101,9 @@
 <symbol id="i-gpu" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="1.25" stroke-linejoin="round"><rect x="1.5" y="4" width="13" height="8" rx="1.5"/><circle cx="10.5" cy="8" r="2"/><path d="M4 12V14M7 12V14M4 6.5H6.5"/></g></symbol>
 <symbol id="i-sparkle" viewBox="0 0 16 16"><path d="M8 1.5 9.4 6.6 14.5 8 9.4 9.4 8 14.5 6.6 9.4 1.5 8 6.6 6.6Z" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/></symbol>
 <symbol id="i-more" viewBox="0 0 16 16"><g fill="currentColor"><circle cx="3.5" cy="8" r="1.2"/><circle cx="8" cy="8" r="1.2"/><circle cx="12.5" cy="8" r="1.2"/></g></symbol>
+<symbol id="i-hand" viewBox="0 0 16 16"><path d="M5 8.5V3.8a1 1 0 0 1 2 0V7.5M7 7.5V2.8a1 1 0 0 1 2 0V7.5M9 7.5V3.8a1 1 0 0 1 2 0V8.5M11 8V6a1 1 0 0 1 2 0V9.8A4.7 4.7 0 0 1 8.3 14.5H7.7A4 4 0 0 1 4.3 12.6L2.5 9.9A1.1 1.1 0 0 1 4.3 8.6L5 9.6" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+<symbol id="i-edit-check" viewBox="0 0 16 16"><path d="M9.8 2.2 12.3 4.7 5.8 11.2 2.5 12 3.3 8.7ZM8.3 3.7 10.8 6.2M9 12.6 10.8 14.3 14 10.8" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+<symbol id="i-shield-off" viewBox="0 0 16 16"><path d="M8 1.8 13 3.6V7.5C13 10.8 10.8 13.2 8 14.3 5.2 13.2 3 10.8 3 7.5V3.6ZM2 2 14 14" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"/></symbol>
 </g>
 <pattern id="hatch" width="4" height="4" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="4" class="hatch-l"/></pattern>
 </defs></svg>`;

@@ -178,7 +178,7 @@ export function StateTag({ state, pulse }: { state: SemanticState; pulse?: boole
   );
 }
 
-export type AgentKind = 'claude' | 'sub' | 'local';
+export type AgentKind = 'claude' | 'codex' | 'sub' | 'local';
 
 /** Channel sigil: agent glyph, two-letter code and the cloud (uplink) or local (ground) mark. */
 export function Sigil({

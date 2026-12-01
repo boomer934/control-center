@@ -80,11 +80,53 @@ Dettaglio completo in [`architettura.md`](../../design/ricerca/architettura.md).
 
 ## Identità degli agenti
 
-Colore e glifo stabili per agente (Claude, subagent Claude, agente Ollama). Gli agenti locali e quelli cloud devono distinguersi a colpo d'occhio, anche in scala di grigi.
+Colore e glifo stabili per agente (Claude, Codex, subagent Claude, agente Ollama). Gli agenti locali e quelli cloud devono distinguersi a colpo d'occhio, anche in scala di grigi.
+
+**Provider (5j.2):** `ui/AgentMark.tsx` (`provider: 'claude' | 'codex'`, `turning`, `tone`).
+
+| Provider | Glifo                                                                       | Colore                                           | Sigla | Mentre lavora                                       |
+| -------- | --------------------------------------------------------------------------- | ------------------------------------------------ | ----- | --------------------------------------------------- |
+| Claude   | scintilla (`ui/Spark.tsx`): raggi arrotondati di lunghezza diversa          | `--ag-claude`                                    | `CL`  | ruota in continuo (`cycle-running` × 5)             |
+| Codex    | **Prisma**: anello esagonale di sei segmenti arrotondati, il sesto tagliato | `--ag-codex` (scuro `#2e7bff`, chiaro `#0a3d91`) | `EX`  | ruota a scatti di 60° (`steps(6)`, `cycle-running`) |
+
+- I due glifi sono originali, disegnati per l'app: non sono i loghi dei fornitori.
+- La rotazione sta sullo `<span>` HTML che contiene l'SVG (ADR 0019) e si ferma con il movimento ridotto.
+- Nel tema scuro `--ag-codex` colora glifi, bordi e rami (≥ 3:1), **mai testo funzionale**: il testo resta `--fg-*`. Distanze OKLab e contrasti in `FASE_5j.md`.
+- `--orch-blue` ha gli stessi valori: è il settimo colore dei rami, quello predefinito di Codex (la preferenza per provider arriva con la 5j.3).
+- Nello sprite c'è `a-codex` accanto a `a-claude`, `a-sub` e `a-local`; `AgentKind` di `ui/primitives.tsx` comprende `codex`. In scala di grigi i provider si distinguono per forma e sigla (sezione "Agent marks" della pagina componenti).
+- `tone="inherit"` lascia il colore del contesto: fondo pieno dell'attesa, rami, segmento non scelto di `ProviderSwitch`.
 
 ## Movimento
 
 Il movimento comunica stato, non decora. Durate 150-300 ms con curve dai token, `prefers-reduced-motion` rispettato, eventi accorpati per frame, nessuna animazione continua sui nodi inattivi. **L'unico impulso continuo è il segmento d'attesa nella barra di stato** (deciso in 1b): il blocco d'attesa in timeline resta fermo; `reading` fa un solo impulso per evento; la barra indeterminata di `running` è progresso, non impulso, e con movimento ridotto diventa statica.
+
+### Movimento dei controlli (5j.2, da applicare a tutta l'app nella 5j.4)
+
+Preset in `ui/motion.ts`: `EASE_OUT`, `EASE_IN`, `EASE_IO` e `DUR_1..3` letti da `design/tokens.json` (gli stessi valori di `--ease-*` e `--dur-*`); le molle `springSnappy` (420/34) e `springSoft` (380/30), che stanno solo lì perché non sono valori CSS; `popover(reduce)` e `indicator(reduce)`. Regole:
+
+- ogni animazione passa da `ui/motion.ts` o dai token CSS, mai da numeri scritti nel componente;
+- `useReducedMotion` e `prefers-reduced-motion` ovunque: con il movimento ridotto resta solo l'opacità e gli indicatori saltano;
+- sulla mappa niente animazioni di layout (ADR 0019);
+- si animano solo `transform` e `opacity`, tranne la larghezza della barra Sessioni.
+
+| Dove                                     | Movimento                                                                                                                                              |
+| ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Pulsanti, pillole, voci                  | hover: `bg` in `--dur-1`; pressione: `scale(.97)` in 100 ms; rilascio con `--ease-out`                                                                 |
+| Barra attività                           | indicatore attivo che scorre tra le voci (`layoutId`, snappy); icona `translateY(-1px)` all'hover                                                      |
+| Cambio di vista                          | dissolvenza in 150 ms e `y: 6→0` sul contenitore della vista; la Live entra con la sola opacità                                                        |
+| Dock Session e dock inferiore            | apertura e chiusura dai pulsanti: `flex-grow` in 200 ms `--ease-out`, con la classe `is-animating` solo durante il clic (mai durante il trascinamento) |
+| Barra Sessioni                           | larghezza in 200 ms; alla prima apertura voci sfalsate di 20 ms (massimo 8); una voce nuova entra con `x: -8→0` e opacità                              |
+| Popover, Select, menu                    | `scale .96→1` e opacità in 160 ms `--ease-out` dall'origine del trigger, uscita in 120 ms (`popover`); evidenziazione con `layoutId` e molla snappy    |
+| Segmented, ProviderSwitch                | indicatore con molla snappy (`indicator`); colore del glifo in `--dur-2`                                                                               |
+| Dialog e palette                         | scrim in 150 ms; pannello `scale .98→1` e `y: 4→0` con molla soft; uscita in 120 ms                                                                    |
+| Schede del dock inferiore e impostazioni | sottolineatura con `layoutId`                                                                                                                          |
+| Switch e Check                           | cursore con molla snappy; spunta disegnata con `pathLength` in 160 ms                                                                                  |
+| Barra di stato                           | i segmenti entrano ed escono con altezza e opacità in 150 ms; il segmento d'attesa tiene il suo unico impulso                                          |
+| Git, Capabilities, Problems              | righe nuove con `y: 4→0` e opacità (sfalsate solo sotto le 12 voci); il diff si apre in altezza `auto`, come le righe degli strumenti                  |
+| Toast e avvisi del composer              | entrano dal basso con molla soft; si chiudono in 120 ms                                                                                                |
+| AccessPicker su Full access              | il chip entra una volta con `scale .9→1`, senza ripetersi                                                                                              |
+
+Nella 5j.2 sono già animati Popover, Select, Segmented e ProviderSwitch; il resto della tabella è della 5j.4.
 
 ## Design system (Fase 1c) ✅
 
@@ -172,3 +214,24 @@ Decisa con l'utente: si **evolve** `precisione fluida`, senza cambiare mondo vis
 **Superfici del browser:** selezione e barre di scorrimento seguono la palette (`styles/app.css`).
 
 **Nuovi token:** `--ft-*` (13 tinte per tipo di file), `--orch-*` (6), `--shadow-raise`. Quest'ultima è la sola ombra fuori dagli overlay: orchestratore, nodo sotto il puntatore, permesso e composer.
+
+## Fondamenta della 5j (5j.2, 2026-12-01)
+
+**Altezza delle intestazioni:** `--tb-h` passa da 30 a **40 px** ed è l'unica altezza delle righe d'intestazione: toolbar delle viste, cella del workspace nella barra attività, intestazione della barra Sessioni e del dock Session. Nelle due densità `.act .ws` resta alto `--tb-h`, con dentro l'avatar di `--sz-ws` (28 px); l'allineamento dell'avatar è della 5j.3. `--sidebar-w` (264 px) è la larghezza della barra Sessioni aperta.
+
+**Regola del focus.** L'anello globale (2 px con offset 2 px) esce dal controllo e, nelle righe strette, copre le parole vicine. Quindi:
+
+- i controlli nelle righe strette (pillole, segmentati, select, avatar) non usano `outline` con offset positivo;
+- usano l'anello morbido del composer, `--ring-soft` in `componenti.css`: `box-shadow: 0 0 0 2px color-mix(in oklab, var(--orch-c) 55%, transparent)`, nel colore dei rami (fuori dalla mappa vale `--orch`). Basta la classe `ring-soft`; `.sel-trigger` e `.seg-opt` lo hanno già;
+- tra etichetta e controllo c'è sempre `--sp-4` (8 px);
+- l'outline globale con offset resta per gli elementi con almeno 4 px liberi attorno (pulsanti, campi, card).
+
+**Controlli nuovi** in `ui/`, senza dipendenze nuove, mostrati in tutti gli stati nella pagina componenti:
+
+- `Popover`: sotto il trigger, si capovolge sopra se manca spazio; un clic fuori o Esc lo chiudono, e con Esc il focus torna al trigger; `--shadow-overlay`. Va nel `body`, oppure nel dialog che contiene il trigger, così la trappola del focus e `inert` continuano a valere.
+- `Select`: listbox al posto del `<select>` nativo. Trigger a pillola alto `--sz-ctl` con un chevron che ruota; voci con spunta, riga secondaria facoltativa ed evidenziazione con `layoutId`. Tastiera di un select nativo: frecce senza giro, Home/End, ricerca per lettere, Invio/Spazio, Esc, e Tab che chiude. Altezza massima 280 px (`--sz-tab` × 10), poi scorre.
+- `Segmented`: gruppo di radio con un solo tab stop; frecce con giro, Home/End, segmenti disabilitati saltati; indicatore che scorre.
+- `ProviderSwitch`: `Segmented` con `AgentMark` e nome. Il segmento scelto prende il colore del provider nel fondo e nel glifo; il testo resta `--fg-1`. Durante un turno è disabilitato, con il title "Stop the turn to switch agent".
+- `AccessPicker`: `Select` dei livelli della 5j.1: Manual (mano, neutro), Accept edits (matita con spunta, contorno `--accent`), Full access (scudo barrato, contorno `--st-error`).
+
+La logica della tastiera è pura (`ui/listNav.ts`, con test unitari) e l'E2E `components.spec.ts` la prova nell'app. L'uso di questi controlli nel dock, nel composer e nelle impostazioni è della 5j.3.

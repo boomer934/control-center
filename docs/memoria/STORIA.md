@@ -3,9 +3,9 @@
 ## 2026-12-01 — 5j.5 riallineata dopo 6.0 e 5j.2
 
 - **Fatto.** Ribasati i due commit di `fix/5j5-ui-debt` su `8151b83` e risolti i conflitti nella memoria, mantenendo le voci su 6.0 e 5j.2. Gli otto debiti UI e i quattro rilievi della 5g.2 conservano la [copertura documentata](FASE_5j.md#5j5--debito-ui-codex-in-parallelo-alla-5j1).
-- **Decisioni.** Conservata la baseline precedente fino alla raccolta delle immagini dal runner Windows.
+- **Decisioni.** Aggiornate le 14 baseline della mappa nei due temi con le immagini della [CI Windows](https://github.com/boomer934/control-center/actions/runs/46752386360) della [PR #108](https://github.com/boomer934/control-center/pull/108).
 - **Verifiche.** `pnpm verify`: 866 passati, 7 saltati e zero errori di lint. Benchmark della mappa al 36,3% del thread principale. Impeccable senza rilievi nel codice esaminato. Controllate le immagini locali dello stato di errore nei due temi.
-- **Problemi.** I confronti visivi della mappa nei due temi divergono dalle baseline precedenti. Restano le immagini dalla CI Windows e la revisione Claude `/code-review medium`.
+- **Problemi.** Il primo giro di CI Windows ha passato 121 E2E e ne ha saltati 2. Sono falliti i soli confronti della mappa contro le baseline precedenti. Resta la revisione Claude `/code-review medium`.
 
 ## 2026-12-01 — Verifica della 5j.5 dopo il riallineamento a main
 

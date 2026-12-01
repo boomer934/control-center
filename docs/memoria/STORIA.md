@@ -9,7 +9,7 @@
   - Engine simulato su named pipe per Vitest ed E2E (`CC_E2E_DOCKER_PIPE`, solo build e2e).
 - **Decisioni.** Container nominati solo dall'id completo di 64 hex; `DOCKER_HOST` e context ignorati; lista validata voce per voce; log non redatti (come il terminale) e mai in app-log; impostazione riletta dopo il dialogo; un'azione alla volta.
 - **Problemi.** Un U+2028 letterale in una regex rompeva il parse di TypeScript: ora è un escape. Il server simulato non mandava le intestazioni dei log finché non scriveva (`flushHeaders`).
-- **Verifiche.** `pnpm verify` verde (792 test, 7 saltati, 0 errori di lint). E2E `infra` (4), `security` (18), `updates` ed `errors` verdi. Settings controllata a 960×600 nei due temi. Docker Desktop non installato su questa macchina: provato solo il caso `unavailable` reale. Suite E2E completa ed E2E del pacchetto non eseguiti.
+- **Verifiche.** `pnpm verify` verde (793 test, 7 saltati, 0 errori di lint), compreso il rifiuto dei mittenti non fidati su tutti i canali Docker. E2E `infra` (4), `security` (18), `updates` ed `errors` verdi. Settings controllata a 960×600 nei due temi. Docker Desktop non installato su questa macchina: provato solo il caso `unavailable` reale. Suite E2E completa ed E2E del pacchetto non eseguiti.
 - **Prossimo.** Push e PR, revisione incrociata di Codex, merge; poi 6.1–6.3 (Codex) su `main`.
 
 ## 2026-12-01 — 5j.1: livelli di accesso (Opus 5.5 · high)

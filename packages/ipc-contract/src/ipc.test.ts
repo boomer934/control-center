@@ -275,6 +275,50 @@ describe('registerIpcHandlers (main)', () => {
     );
   });
 
+  it('refuses every Docker channel from an untrusted sender before its handler runs', async () => {
+    const ipc = new FakeIpcMain();
+    const { handlers } = makeHandlers();
+    const spies = {
+      dockerContainers: vi.fn(handlers.infra.dockerContainers),
+      dockerAction: vi.fn(handlers.infra.dockerAction),
+      dockerLogsSubscribe: vi.fn(handlers.infra.dockerLogsSubscribe),
+      dockerLogsUnsubscribe: vi.fn(handlers.infra.dockerLogsUnsubscribe),
+      getSettings: vi.fn(handlers.infra.getSettings),
+      setSettings: vi.fn(handlers.infra.setSettings),
+    };
+    registerIpcHandlers(
+      ipc,
+      { ...handlers, infra: { ...handlers.infra, ...spies } },
+      { isTrustedSender },
+    );
+    const id = 'f'.repeat(64);
+    const calls: Array<[string, unknown]> = [
+      ['infra:docker-containers', undefined],
+      ['infra:docker-action', { id, action: 'stop' }],
+      ['infra:docker-logs-subscribe', { id }],
+      ['infra:docker-logs-unsubscribe', { subscription: '75e81e15-48a4-4c73-8800-d211abc90c7c' }],
+      ['infra:get-settings', undefined],
+      ['infra:set-settings', { allowContainerActions: true }],
+    ];
+    for (const sender of [
+      { senderFrame: { url: 'https://evil.example/' } },
+      { senderFrame: null },
+    ] as IpcSenderEvent[]) {
+      for (const [channel, payload] of calls) {
+        await expect(ipc.call(channel, sender, payload)).resolves.toMatchObject({
+          ok: false,
+          error: { code: 'untrusted-sender' },
+        });
+      }
+    }
+    for (const spy of Object.values(spies)) expect(spy).not.toHaveBeenCalled();
+    // the same calls from the app pass the gate
+    for (const [channel, payload] of calls) {
+      await expect(ipc.call(channel, trusted, payload)).resolves.toMatchObject({ ok: true });
+    }
+    for (const spy of Object.values(spies)) expect(spy).toHaveBeenCalledOnce();
+  });
+
   it('refuses the call when the sender check itself throws', async () => {
     const ipc = new FakeIpcMain();
     const { handlers, getInfo } = makeHandlers();

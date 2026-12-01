@@ -25,6 +25,8 @@ export interface ClaudeServiceDeps {
   onCapabilities?: ClaudeSessionOptions['onCapabilities'];
   open?: typeof openClaudeSession;
   prepareTurn?: AgentServiceDeps<Program>['prepareTurn'];
+  /** Which session changed which file (phase 5i.1), shared with the other provider. */
+  diffs?: AgentServiceDeps<Program>['diffs'];
   worktree?: AgentServiceDeps<Program>['worktree'];
   verifyRoot?: AgentServiceDeps<Program>['verifyRoot'];
   /** The access level new sessions start with (phase 5j.1). */
@@ -62,6 +64,7 @@ export function createClaudeService(deps: ClaudeServiceDeps) {
     maxSessions: MAX_CLAUDE_SESSIONS,
     env: deps.env,
     prepareTurn: deps.prepareTurn,
+    diffs: deps.diffs,
     worktree: deps.worktree,
     verifyRoot: deps.verifyRoot,
     preferences: deps.preferences,

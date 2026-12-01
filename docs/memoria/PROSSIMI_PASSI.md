@@ -21,7 +21,15 @@ In ordine. Il riferimento tra parentesi è alla fase di `PIANO.md`. Le voci fatt
 - ✅ **[Codex] (6.0, revisione)** Tre riesami sulla PR #105 (2026-12-01), tutti i rilievi corretti prima del merge.
 - **[Codex] (5j.5)** `gpt-6.2-sol` · medium, `fix/5j5-ui-debt`. Le otto voci di debito UI elencate in `FASE_5j.md`.
 
-**G3, prossimo:** **[Claude] (5j.2)** Opus 5.5 · high, `feat/5j2-design-foundation`; **[Codex] (6.1–6.3)** da `main` `007eec1` (la 6.0 è unita): 6.1 Docker `gpt-6.2-sol` · high, 6.2 porte e 6.3 GPU/Ollama `gpt-6.2-sol` · medium, con prova del pannello su Docker Desktop reale (installato per utente, va avviato).
+**G3:** ✅ **[Claude] (5j.2)** unita con la [PR #107](https://github.com/boomer934/control-center/pull/107) (`8151b83`).
+
+**G4–G5, Claude in anticipo:**
+
+- **[Claude] (5i.1, a + b)** Fatta su `feat/5i1a-diff-tests` (commit `bbe7568` e `c721152`, ADR 0025). Resta: push, PR, CI verde, merge dell'utente. Su scelta dell'utente comprende anche la 5i.1b, che Codex non deve più fare.
+- **[Codex] (5i.1, revisione)** ✅ fatta sulla [PR #109](https://github.com/boomer934/control-center/pull/109): 9 rilievi, corretti da Claude sullo stesso branch. Resta il merge dell'utente a CI verde.
+- **[Claude] (5j.3, revisione)** quando Codex apre la PR di `feat/5j3-ui-identity`; poi 5i.2a.
+
+**[Codex] (6.1–6.3)** da `main` `007eec1` (la 6.0 è unita): 6.1 Docker `gpt-6.2-sol` · high, 6.2 porte e 6.3 GPU/Ollama `gpt-6.2-sol` · medium, con prova del pannello su Docker Desktop reale (installato per utente, va avviato).
 
 **Dopo:** 5j.3 e 5j.4 (Codex); Fase 6 (Codex) e 5i (prima la parte "a" di Claude, poi la "b" di Codex) in parallelo; poi le Fasi 7, 8, 9 e 10, come da onde.
 

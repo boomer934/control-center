@@ -22,8 +22,27 @@ import {
 const checkpointPrefix = (workspace: string) => `refs/control-center/checkpoints/${workspace}/`;
 export const checkpointRef = (workspace: string, id: string) => checkpointPrefix(workspace) + id;
 const recoveryPrefix = (workspace: string) => `refs/control-center/recovery/${workspace}/`;
+/**
+ * The baselines of the turns after a session's first (phase 5i.1, ADR 0025): the tree a turn
+ * started from, kept so the diff of a file it wrote can be opened. Not listed in the Git panel.
+ */
+const turnPrefix = (workspace: string) => `refs/control-center/turns/${workspace}/`;
 const CHECKPOINT_LIMIT = 20;
 const RECOVERY_LIMIT = 30;
+const TURN_LIMIT = 60;
+
+/** Which list a saved snapshot belongs to. */
+export type SnapshotKind = 'checkpoint' | 'recovery' | 'turn';
+const PREFIX: Record<SnapshotKind, (workspace: string) => string> = {
+  checkpoint: checkpointPrefix,
+  recovery: recoveryPrefix,
+  turn: turnPrefix,
+};
+const LIMIT: Record<SnapshotKind, number> = {
+  checkpoint: CHECKPOINT_LIMIT,
+  recovery: RECOVERY_LIMIT,
+  turn: TURN_LIMIT,
+};
 
 export interface Trees {
   index: string;
@@ -91,7 +110,7 @@ export async function saveCheckpoint(
   git: RunGit,
   workspace: string,
   trees: Trees,
-  recovery = false,
+  kind: SnapshotKind = 'checkpoint',
 ): Promise<GitCheckpoint> {
   const id = randomUUID();
   const identity = [
@@ -116,10 +135,10 @@ export async function saveCheckpoint(
       `Checkpoint working tree ${at}`,
     ]),
   );
-  const prefix = recovery ? recoveryPrefix(workspace) : checkpointPrefix(workspace);
+  const prefix = PREFIX[kind](workspace);
   const ref = prefix + id;
   await git(['update-ref', ref, worktree, '0'.repeat(worktree.length)]);
-  const limit = recovery ? RECOVERY_LIMIT : CHECKPOINT_LIMIT;
+  const limit = LIMIT[kind];
   const older = (await checkpointRefs(git, prefix)).filter((entry) => entry.ref !== ref);
   for (const entry of older.slice(limit - 1)) {
     await git(['update-ref', '-d', entry.ref, entry.oid]);
@@ -158,15 +177,18 @@ export async function listRecovery(git: RunGit, workspace: string): Promise<GitC
     .map(({ checkpoint }) => checkpoint);
 }
 
-export async function readCheckpoint(git: RunGit, workspace: string, id: string): Promise<Trees> {
-  const ref = checkpointRef(workspace, id);
-  const commit =
-    (await git(['rev-parse', '--verify', '--quiet', ref], { allowOne: true })).trim() ||
-    (
-      await git(['rev-parse', '--verify', '--quiet', recoveryPrefix(workspace) + id], {
-        allowOne: true,
-      })
-    ).trim();
+export async function readCheckpoint(
+  git: RunGit,
+  workspace: string,
+  id: string,
+  kinds: readonly SnapshotKind[] = ['checkpoint', 'recovery'],
+): Promise<Trees> {
+  let commit = '';
+  for (const kind of kinds) {
+    const ref = PREFIX[kind](workspace) + id;
+    commit = (await git(['rev-parse', '--verify', '--quiet', ref], { allowOne: true })).trim();
+    if (commit) break;
+  }
   if (!commit) fail('stale');
   const worktree = oid(await git(['rev-parse', '--verify', `${oid(commit)}^{tree}`]));
   const index = oid(await git(['rev-parse', '--verify', `${commit}^1^{tree}`]));

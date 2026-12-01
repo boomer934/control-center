@@ -23,6 +23,7 @@ import { MachineInventory } from './MachineInventory';
 import { ProjectErrorActions } from './ProjectErrorActions';
 import { elapsedTime, ReplayActivity, type ReplayRecord, type TimelineMark } from './replay';
 import { resolveErrorPath } from './resolve';
+import { SessionFileActions } from './SessionFileActions';
 import type { Replay } from './useReplay';
 import './inspection.css';
 
@@ -127,6 +128,9 @@ function Inspector({
   workspaceId,
   errorPath,
   onDraft,
+  sessionId,
+  diffs,
+  runsFinished,
 }: {
   mark?: TimelineMark;
   view: ActivityView;
@@ -135,6 +139,12 @@ function Inspector({
   workspaceId?: string | undefined;
   errorPath: string | undefined;
   onDraft?: ((text: string) => void) | undefined;
+  /** The open session shown, when its files can be diffed and tested now (phase 5i.1). */
+  sessionId?: string | undefined;
+  /** The attribution the session last announced for each file (`file.diffAvailable`). */
+  diffs: ReadonlyMap<string, boolean>;
+  /** How many test runs of the session have ended (`test.finished`). */
+  runsFinished: number;
 }) {
   const [json, setJson] = useState(false);
   const [copyStatus, setCopyStatus] = useState('');
@@ -147,6 +157,7 @@ function Inspector({
   const agent = view.agents.find((item) => item.id === agentId);
   const error =
     event?.type === 'error.detected' || event?.type === 'terminal.error' ? event : undefined;
+  const filePath = mark?.nodeId?.startsWith('f:') ? mark.nodeId.slice(2) : undefined;
 
   function copy() {
     if (!raw.current) return;
@@ -224,6 +235,15 @@ function Inspector({
                 onDraft={onDraft}
               />
             )}
+            {sessionId && filePath && (
+              <SessionFileActions
+                key={`${sessionId}:${filePath}`}
+                sessionId={sessionId}
+                path={filePath}
+                attributable={diffs.get(filePath)}
+                runsFinished={runsFinished}
+              />
+            )}
           </div>
         )
       ) : (
@@ -241,6 +261,7 @@ export function LiveInspection({
   workspaceId,
   onDraft,
   pendingPermission,
+  sessionId,
   children,
 }: {
   records: readonly ReplayRecord[];
@@ -250,6 +271,8 @@ export function LiveInspection({
   workspaceId?: string | undefined;
   onDraft?: ((text: string) => void) | undefined;
   pendingPermission?: boolean;
+  /** The open session whose files can be diffed and tested (phase 5i.1). */
+  sessionId?: string | undefined;
   children(inspection: MapInspection): ReactNode;
 }) {
   const { timeline, at, selected, select } = replay;
@@ -330,6 +353,16 @@ export function LiveInspection({
     [mark, inspectNode, inspectAgent],
   );
   const hasActivity = Boolean(timeline && index.events.length);
+  /** The last attribution announced for each file of the session (phase 5i.1). */
+  const { diffs, runsFinished } = useMemo(() => {
+    const out = new Map<string, boolean>();
+    let finished = 0;
+    for (const { event } of index.events)
+      if (event.type === 'file.diffAvailable' && !event.file.external)
+        out.set(event.file.path, event.attributable);
+      else if (event.type === 'test.finished') finished++;
+    return { diffs: out, runsFinished: finished };
+  }, [index]);
 
   return (
     <div className="live-inspection-stack">
@@ -455,6 +488,9 @@ export function LiveInspection({
               workspaceId={workspaceId}
               errorPath={errorPath}
               onDraft={replay.archived ? undefined : onDraft}
+              sessionId={replay.archived || at !== undefined ? undefined : sessionId}
+              diffs={diffs}
+              runsFinished={runsFinished}
             />
           </aside>
         )}

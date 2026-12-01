@@ -40,4 +40,5 @@ export * from './capabilities';
 export * from './git';
 export * from './infra';
 export * from './project';
+export * from './tests';
 export { MAX_SOURCE_BYTES } from './workspace';

@@ -88,8 +88,9 @@ const DEFAULTS = { model: 'opus', effort: null };
 describe('Claude service', () => {
   it('waits for the first checkpoint and refuses sends while Git or Claude is busy', async () => {
     const checkpoint = { id: OTHER, at: '2026-11-18T00:00:00.000Z' };
-    let ready!: (value: typeof checkpoint) => void;
-    const gate = new Promise<typeof checkpoint>((resolve) => {
+    const start = { checkpoint, baseline: { kind: 'checkpoint' as const, id: OTHER } };
+    let ready!: (value: typeof start) => void;
+    const gate = new Promise<typeof start>((resolve) => {
       ready = resolve;
     });
     const prepare = vi.fn<NonNullable<Parameters<typeof createClaudeService>[0]['prepareTurn']>>();
@@ -102,7 +103,7 @@ describe('Claude service', () => {
     const sending = service.send(1, ID, 'first');
     expect(opened[0]?.send).not.toHaveBeenCalled();
     expect(await service.send(1, ID, 'concurrent')).toBe('busy');
-    ready(checkpoint);
+    ready(start);
     await expect(sending).resolves.toBe('started');
     expect(updates).toContainEqual({ kind: 'checkpoint', checkpoint, id: ID });
     await expect(service.send(1, ID, 'second')).resolves.toBe('started');

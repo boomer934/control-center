@@ -1,7 +1,14 @@
 // Custom React Flow nodes of the map (phase 5b), drawn with the classes of the design system
 // (.node, .ctr, .heat, .trail, .prog). A node reads its own state from the store, so an event
 // re-renders only the nodes it touches.
-import { createContext, memo, useContext, type KeyboardEvent, type ReactNode } from 'react';
+import {
+  createContext,
+  memo,
+  useContext,
+  type KeyboardEvent,
+  type MouseEvent,
+  type ReactNode,
+} from 'react';
 import type { MiniMapNodeProps, Node, NodeProps } from '@xyflow/react';
 import { Glyph } from '../ui/icons';
 import type { MapState, NodeActivity } from './activity';
@@ -103,6 +110,9 @@ export const FileNode = memo(function FileNode({ data }: NodeProps<ItemNode<'fil
       : undefined;
   // The note ("L2 TypeError") says which error: the name on the node may be cut short.
   const note = state === 'error' && a?.note ? a.note : undefined;
+  // The node's menu (phase 5i.1): the inspector, with the session's diff and tests of the file,
+  // even where a click opens the Git diff.
+  const inspect = a && inspectNode ? () => inspectNode(`f:${data.path}`, inspectError) : undefined;
   return (
     <div
       className={stateClass(state, a?.fresh) + (diff ? ' has-diff' : '')}
@@ -110,14 +120,24 @@ export const FileNode = memo(function FileNode({ data }: NodeProps<ItemNode<'fil
       data-state={state}
       title={`${data.path} · ${state}${note ? ` · ${note}` : ''}`}
       onClick={open}
+      {...(inspect && {
+        onContextMenu: (e: MouseEvent) => {
+          e.preventDefault();
+          inspect();
+        },
+      })}
       {...(open && {
         role: 'button',
         tabIndex: 0,
         'aria-label': `${data.path}, ${state}${note ? ` ${note}` : ''}, ${opensDiff ? 'open the diff' : 'inspect activity'}`,
+        ...(inspect && opensDiff ? { 'aria-keyshortcuts': 'Shift+F10' } : {}),
         onKeyDown: (e: KeyboardEvent) => {
           if (e.key === 'Enter' || e.key === ' ') {
             e.preventDefault();
             open();
+          } else if (inspect && (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10'))) {
+            e.preventDefault();
+            inspect();
           }
         },
       })}

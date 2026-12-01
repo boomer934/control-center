@@ -19,6 +19,10 @@ packageExtensions:
 # picomatch ReDoS (GHSA-fc5q-39xc-vjpf): only reachable through lint-staged (dev tool, matches our own
 # file names, never untrusted input, never shipped) and no patched version exists yet. Remove this
 # entry once picomatch has a fix. See docs/memoria/PROBLEMI_NOTI.md.
+# tar UnpackSync hang (GHSA-25mm-r35j-6hgm): only reachable through electron-builder's
+# app-builder-lib (build and packaging, never shipped); the fix is tar 8, a major version
+# app-builder-lib does not declare yet. Remove this entry once electron-builder moves to tar 8.
 auditConfig:
   ignoreGhsas:
     - GHSA-fc5q-39xc-vjpf
+    - GHSA-25mm-r35j-6hgm

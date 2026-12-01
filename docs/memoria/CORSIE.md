@@ -65,7 +65,9 @@ Piano esecutivo del 2026-12-01 (vedi [PIANO.md](PIANO.md#piano-esecutivo-dalla-5
 | Trasversale: fixture, bozze di test, documentazione | Codex  | `gpt-6-luna` · medium                         | nel branch della sotto-fase                                                 | verifica nel contesto della sotto-fase                      |
 | Memoria di fine sessione                            | Claude | Sonnet 5.5 · medium                           | `docs/…`                                                                    | —                                                           |
 
-**Numeri ADR provvisori**, da confermare dopo il rebase: 0023 livelli di accesso (5j.1), 0024 infrastruttura (6.0), 0025 schema v4 e test (5i.1a), 0026 `mcp-bridge` e SDK MCP (7.2), 0027 gateway MCP (8.3), 0028 font (10.1).
+> 2026-12-01: la 5i.1b l'ha fatta Claude insieme alla 5i.1a (stessa PR, `feat/5i1a-diff-tests`), perché il goal dell'utente la comprendeva. A Codex restano 5i.2b, 5i.3b e la revisione incrociata della 5i.1.
+
+**Numeri ADR provvisori**, da confermare dopo il rebase: 0023 livelli di accesso (5j.1), 0024 infrastruttura (6.0), 0025 schema v4, diff e test (5i.1, assegnato), 0026 `mcp-bridge` e SDK MCP (7.2), 0027 gateway MCP (8.3), 0028 font (10.1).
 
 **File caldi nella 5j:**
 

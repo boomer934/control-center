@@ -1,5 +1,12 @@
 # Storia del progetto
 
+## 2026-12-01 — 5i.1: diff per sessione e test nel worktree (Opus 5.5 · high)
+
+- **Fatto.** Branch `feat/5i1a-diff-tests` da `origin/main` `8151b83`, commit `bbe7568` (main, contratto, schema) e `c721152` (UI, E2E, documentazione), ADR 0025. Schema v4 con `test.started`, `test.finished`, `file.diffAvailable` e migrazione 3 → 4. Base Git a ogni turno, tracker condiviso dei file scritti, `git:session-diff`; namespace `tests` con conferma nativa e run nel worktree della sessione. Menu del nodo file → ispettore con `Show diff` e `Run tests`; esito sulla corsia.
+- **Decisioni.** Il goal dato dall'utente comprendeva la UI: Claude ha fatto anche la 5i.1b (corsia Codex), annotato in `CORSIE.md`. La conferma di una suite è l'hash di suite e comando esatto, salvata in `userData`. Il canale si chiama `tests:start` perché il contratto vieta "run" nei nomi. Il diff non attribuibile si annuncia anche a posteriori alla sessione che aveva scritto prima. Clic destro e Shift+F10 sul nodo aprono l'ispettore anche dove il clic apre il diff Git.
+- **Problemi.** Sui nodi con conteggi di diff (Codex) il clic apre il pannello Git: serviva il menu del nodo. Nell'E2E lo stato "started" spariva perché la rilettura delle suite lo azzerava (corretto). npm su Windows passa gli argomenti a `cmd.exe`: il file di una run è limitato a percorsi semplici ed esistenti.
+- **Verifiche.** `pnpm verify` verde (892 passati, 7 saltati); E2E `diff-tests` verde; `live-sessions`, `claude`, `codex`, `security`, `map` verdi tranne i visivi della mappa (sempre rossi in locale); ispettore controllato nei due temi. Non fatti: suite E2E completa, CLI reali, `e2e:packaged`, revisione Codex.
+
 ## 2026-12-01 — 6.0 unita: correzioni dei riesami della PR #105 (Opus 5.5 · high)
 
 - **Fatto.** PR #105 unita dall'utente (`007eec1`, squash) dopo tre riesami di Codex. Ultimi due commit: `1151d2c` e `c9e88c6`.

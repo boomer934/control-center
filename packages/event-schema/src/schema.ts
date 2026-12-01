@@ -5,7 +5,7 @@ import { fileRefSchema } from './path';
  * Version of the persisted event format. Bump it on any breaking change and add a migration, so
  * recorded sessions stay replayable (see docs/memoria/PIANO.md, "Versionamento", and ADR 0003).
  */
-export const SCHEMA_VERSION = 3 as const;
+export const SCHEMA_VERSION = 4 as const;
 
 export const providerSchema = z.enum(['claude', 'codex', 'ollama']);
 export type Provider = z.infer<typeof providerSchema>;
@@ -265,6 +265,52 @@ export const detectedErrorSchema = errorDetectedSchema.pick({
 });
 export type DetectedError = z.infer<typeof detectedErrorSchema>;
 
+/**
+ * How a test run ended (phase 5i.1): `passed` and `failed` from the exit code of the suite,
+ * `error` when it could not start or crashed, `cancelled` when the user or the app stopped it,
+ * `timeout` when it ran past the app's limit.
+ */
+export const testOutcomeSchema = z.enum(['passed', 'failed', 'error', 'cancelled', 'timeout']);
+export type TestOutcome = z.infer<typeof testOutcomeSchema>;
+
+/** The test run of a suite, identified across its start and end. */
+const testRun = {
+  runId: z.uuid(),
+  /** The suite as the user confirmed it: `package.json` script name or `pytest`. */
+  suite: z.string().min(1).max(120),
+  /** The worktree the suite ran in, as the chat names it (folder name, cleaned). */
+  worktree: z.string().min(1).max(260),
+  /** The one file the run was limited to, when it was. */
+  file: fileRefSchema.optional(),
+};
+
+/** A suite starts in the worktree of the session it belongs to (phase 5i.1, ADR 0025). */
+export const testStartedSchema = event('test.started', testRun);
+export const testFinishedSchema = event('test.finished', {
+  ...testRun,
+  outcome: testOutcomeSchema,
+  durationMs: nonNeg,
+  /** Counts the runner printed in its summary, when the app recognized it. */
+  counts: z
+    .strictObject({
+      passed: z.int().nonnegative(),
+      failed: z.int().nonnegative(),
+      skipped: z.int().nonnegative(),
+    })
+    .optional(),
+});
+
+/**
+ * A diff of `file` can be opened for this session (phase 5i.1): from the checkpoint at the start of
+ * the session's turn that wrote it to the file's contents now, in the session's worktree.
+ * `attributable: false` means another session wrote the same file in that worktree since that
+ * checkpoint, so the diff mixes changes of more than one session.
+ */
+export const fileDiffAvailableSchema = event('file.diffAvailable', {
+  file: fileRefSchema,
+  attributable: z.boolean(),
+});
+
 export const agentEventSchema = z.discriminatedUnion('type', [
   sessionStartedSchema,
   sessionConfigChangedSchema,
@@ -284,10 +330,21 @@ export const agentEventSchema = z.discriminatedUnion('type', [
   usageUpdatedSchema,
   notificationSchema,
   errorDetectedSchema,
+  testStartedSchema,
+  testFinishedSchema,
+  fileDiffAvailableSchema,
 ]);
 export type AgentEvent = z.infer<typeof agentEventSchema>;
 export type AgentEventType = AgentEvent['type'];
 export type EventOf<T extends AgentEventType> = Extract<AgentEvent, { type: T }>;
+
+/** The types of the events the app adds to a session itself (source `app`, phases 5e and 5i.1). */
+export type AppEventType =
+  'error.detected' | 'test.started' | 'test.finished' | 'file.diffAvailable';
+/** An app event without its envelope: the session's normalizer numbers and stamps it. */
+export type AppEventDraft = {
+  [T in AppEventType]: Omit<EventOf<T>, keyof EventEnvelope>;
+}[AppEventType];
 
 export const AGENT_EVENT_TYPES = agentEventSchema.options.map(
   (o) => o.shape.type.value,

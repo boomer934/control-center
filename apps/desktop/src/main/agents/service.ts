@@ -14,7 +14,12 @@
 import { randomUUID } from 'node:crypto';
 import { win32 } from 'node:path';
 import type { ErrorInput } from '@control-center/app-log';
-import { makeTextCleaner, type AgentEvent, type ErrorDraft } from '@control-center/event-schema';
+import {
+  makeTextCleaner,
+  type AgentEvent,
+  type AppEventDraft,
+  type ErrorDraft,
+} from '@control-center/event-schema';
 import {
   isConfigInCatalog,
   type AgentAccess,
@@ -23,7 +28,6 @@ import {
   type AgentConfig,
   type AgentConfigureResult,
   type AgentPreferences,
-  type GitCheckpoint,
   type GitError,
 } from '@control-center/ipc-contract';
 import {
@@ -37,6 +41,8 @@ import {
   type ClaudeWorktree,
 } from '@control-center/ipc-contract/claude';
 import { GitFailure } from '../git/repository';
+import type { TurnStart } from '../git/service';
+import type { DiffTracker } from './diff-tracker';
 import { createClaudeHistory } from '../claude/history';
 import { resolveWorkspaceRoot } from '../workspace/paths';
 import { describeWorktree, worktreeKey, type Worktree } from './worktree';
@@ -62,6 +68,8 @@ export interface AgentSession {
   send(text: string, config?: AgentConfig): 'started' | 'busy' | 'closed';
   respond(requestId: string, choice: ClaudePermissionChoice): boolean;
   reportErrors(errors: readonly ErrorDraft[], at: Date): void;
+  /** Adds events the app produced itself (test runs, diffs: phase 5i.1) to the session. */
+  reportAppEvents?(drafts: readonly AppEventDraft[], at: Date): void;
   interrupt(): boolean;
   /** Synchronous end of the running turn, for app quit. */
   terminate(): void;
@@ -130,7 +138,12 @@ export interface AgentServiceDeps<P> {
     active: () => boolean,
     create: boolean,
     worktreeKey: string,
-  ) => Promise<GitCheckpoint | null>;
+  ) => Promise<TurnStart | null>;
+  /**
+   * Which turn of which session changed which file (phase 5i.1), shared with the other provider:
+   * an attribution holds only across all the sessions of a worktree.
+   */
+  diffs?: DiffTracker;
   /**
    * The access level new sessions start with (phase 5j.1). Default: `manual`.
    */
@@ -179,6 +192,25 @@ interface Entry {
 }
 
 const NO_CONFIG: AgentConfig = { model: null, effort: null };
+
+/** A session as the test runs and the diffs of phase 5i.1 see it. */
+export interface AgentSessionTarget {
+  /** The session's key in the diff tracker, unique across providers. */
+  key: string;
+  provider: AgentProvider;
+  workspaceId: string;
+  /** The folder the session opened in: its events' paths are relative to it. */
+  root: string;
+  worktree: Worktree;
+  /** The worktree as the chat names it (folder name, cleaned). */
+  worktreeName: string;
+  /** Whether the root still resolves to the same canonical folder. */
+  verify(): Promise<boolean>;
+  /** Adds app events to the session; false when it is closed or not open yet. */
+  emit(drafts: readonly AppEventDraft[]): boolean;
+  /** Cleans free text for the session's events (root → `.`, home → `~`, secrets). */
+  clean(text: string): string;
+}
 const LABEL: Record<AgentProvider, string> = { claude: 'Claude', codex: 'Codex' };
 
 /** The session's worktree as the chat and the history see it: name and branch, cleaned. */
@@ -238,6 +270,7 @@ export function createAgentService<P>(deps: AgentServiceDeps<P>) {
     entry.publish({ kind: 'config', id, catalog: entry.catalog, ...(notice ? { notice } : {}) });
   };
 
+  const diffKey = (id: string) => `${provider}:${id}`;
   const owned = (owner: number | undefined, id: string) => {
     const entry = sessions.get(id);
     return entry && !entry.closed && entry.owner === owner ? entry : undefined;
@@ -255,6 +288,7 @@ export function createAgentService<P>(deps: AgentServiceDeps<P>) {
   };
   const dispose = (id: string, entry: Entry) => {
     entry.closed = true;
+    if (sessions.get(id) === entry) deps.diffs?.close(diffKey(id));
     return (entry.closing ??= (async () => {
       try {
         const session = entry.session ?? (await entry.opening?.catch(() => undefined));
@@ -365,10 +399,15 @@ export function createAgentService<P>(deps: AgentServiceDeps<P>) {
                     typeof value === 'string' ? clean(value) : value,
                   ),
                 ) as AgentEvent[];
+                deps.diffs?.events(diffKey(id), safe);
                 entry.record?.({ kind: 'events', events: safe });
               }
             },
-            onStatus: (status) => publish({ kind: 'status', id, status, hooks: hooksOn }),
+            onStatus: (status) => {
+              // the turn is over (or the session is): its files' diffs are announced now
+              if (status !== 'running' && !entry.closed) deps.diffs?.turnEnded(diffKey(id));
+              publish({ kind: 'status', id, status, hooks: hooksOn });
+            },
             onPermissions: (requests) => publish({ kind: 'permissions', id, requests }),
             onPartial: (text) => publish({ kind: 'partial', id, text }),
             onSessionId: (nativeId) => write({ kind: 'resume', id: nativeId }),
@@ -390,6 +429,12 @@ export function createAgentService<P>(deps: AgentServiceDeps<P>) {
           entry.catalog = withAccess(reported);
         }
         entry.session = session;
+        deps.diffs?.open(diffKey(id), {
+          root: cwd,
+          workspaceId,
+          worktreeKey: entry.worktree.key,
+          emit: (drafts) => session.reportAppEvents?.(drafts, new Date()),
+        });
         publish({ kind: 'status', id, status: 'idle', hooks: hooksOn });
         publish({
           kind: 'config',
@@ -442,12 +487,12 @@ export function createAgentService<P>(deps: AgentServiceDeps<P>) {
       if (isWorktreeBusy(entry.worktree.key) || othersBusy(entry.worktree.key)) return 'busy';
       const session = entry.session!;
       const active = () => !entry.closed;
-      let checkpoint: GitCheckpoint | null = null;
+      let turnStart: TurnStart | null = null;
       let checkpointWarning: GitError | undefined;
       if (deps.prepareTurn) {
         entry.preparing = true;
         try {
-          checkpoint = await deps.prepareTurn(
+          turnStart = await deps.prepareTurn(
             entry.root,
             entry.workspaceId,
             active,
@@ -479,13 +524,19 @@ export function createAgentService<P>(deps: AgentServiceDeps<P>) {
       const earlyRecords: ClaudeHistoryRecord[] = [];
       // The session may emit events synchronously before reporting whether it started the turn.
       entry.record = (event) => earlyRecords.push(event);
+      // the turn's window opens before the session can report a write of it
+      deps.diffs?.turnStarted(diffKey(id), turnStart?.baseline ?? null);
       let result: ClaudeSendResult;
       try {
         result = session.send(text, entry.catalog.current);
       } finally {
         entry.record = record;
       }
-      if (result !== 'started') return result;
+      if (result !== 'started') {
+        deps.diffs?.turnEnded(diffKey(id));
+        return result;
+      }
+      const checkpoint = turnStart?.checkpoint;
       entry.firstTurnStarted = true;
       record?.({
         kind: 'prompt',
@@ -504,6 +555,36 @@ export function createAgentService<P>(deps: AgentServiceDeps<P>) {
     },
 
     isWorktreeBusy,
+
+    /** The open session `id` of window `owner`, for its test runs and diffs (phase 5i.1). */
+    target(owner: number | undefined, id: string): AgentSessionTarget | undefined {
+      const entry = owned(owner, id);
+      const session = entry?.session;
+      if (!entry || !session) return undefined;
+      return {
+        key: diffKey(id),
+        provider,
+        workspaceId: entry.workspaceId,
+        root: entry.root,
+        worktree: entry.worktree,
+        worktreeName: worktreeRecord(entry).name,
+        // as before a turn: Git initialized in a parent folder (or a removed repository) moves
+        // the folder to another worktree, whose lock this session does not hold (5g.1)
+        verify: async () => {
+          const [rooted, current] = await Promise.all([
+            verifyRoot(entry.root).catch(() => false),
+            readWorktree(entry.root).catch(() => undefined),
+          ]);
+          return rooted && current?.key === entry.worktree.key;
+        },
+        emit: (drafts) => {
+          if (entry.closed || owned(owner, id) !== entry || !session.reportAppEvents) return false;
+          session.reportAppEvents(drafts, new Date());
+          return true;
+        },
+        clean: entry.clean,
+      };
+    },
 
     /**
      * Errors a terminal of `owner` found in `workspaceId` (phase 5e): they join the events of

@@ -21,9 +21,17 @@ In ordine. Il riferimento tra parentesi è alla fase di `PIANO.md`. Le voci fatt
 - ✅ **[Codex] (6.0, revisione)** Tre riesami sulla PR #105 (2026-12-01), tutti i rilievi corretti prima del merge.
 - ✅ **[Codex] (5j.5, implementazione)** Le otto voci di debito UI e i quattro rilievi 5g.2 sono corretti e coperti da test su `fix/5j5-ui-debt`, riallineato a `main`, nella [PR #108](https://github.com/boomer934/control-center/pull/108). [Mappa dei test](FASE_5j.md#5j5--debito-ui-codex-in-parallelo-alla-5j1).
 - ✅ **[Claude] (5j.5, revisione)** Completata su `d9337b4`, inclusa la lettura IPC del blocco Git introdotta dalla 5j.5. Nessun rilievo bloccante. I tre rilievi funzionali hanno copertura E2E nel follow-up Codex.
-- **[Codex] (5j.5, prima del merge)** Resta l'audit di `tar` (`GHSA-25mm-r35j-6hgm`), che fallisce anche sulla CI di `main` (`8151b83`).
+- ✅ **[Codex] (5j.5, audit)** `tar` aggiornato a 8.0.4 nella #108. Resta il merge della #108 dopo la CI Windows.
 
-**G3:** ✅ **[Claude] (5j.2)** unita con la [PR #107](https://github.com/boomer934/control-center/pull/107) (`8151b83`); **[Codex] (6.1–6.3)** da `main`: 6.1 Docker `gpt-6.2-sol` · high, 6.2 porte e 6.3 GPU/Ollama `gpt-6.2-sol` · medium, con prova del pannello su Docker Desktop reale (installato per utente, va avviato).
+**G3:** ✅ **[Claude] (5j.2)** unita con la [PR #107](https://github.com/boomer934/control-center/pull/107) (`8151b83`).
+
+**G4–G5, Claude in anticipo:**
+
+- **[Claude] (5i.1, a + b)** Unita con la [PR #109](https://github.com/boomer934/control-center/pull/109) (`9282793`, ADR 0025). Su scelta dell'utente comprende anche la 5i.1b, che Codex non deve più fare.
+- **[Codex] (5i.1, revisione)** ✅ fatta sulla [PR #109](https://github.com/boomer934/control-center/pull/109): 9 rilievi, corretti da Claude sullo stesso branch.
+- **[Claude] (5j.3, revisione)** quando Codex apre la PR di `feat/5j3-ui-identity`; poi 5i.2a.
+
+**[Codex] (6.1–6.3)** da `main`: 6.1 Docker `gpt-6.2-sol` · high, 6.2 porte e 6.3 GPU/Ollama `gpt-6.2-sol` · medium, con prova del pannello su Docker Desktop reale (installato per utente, va avviato).
 
 **Dopo:** 5j.3 e 5j.4 (Codex); Fase 6 (Codex) e 5i (prima la parte "a" di Claude, poi la "b" di Codex) in parallelo; poi le Fasi 7, 8, 9 e 10, come da onde.
 

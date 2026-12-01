@@ -122,6 +122,13 @@ function makeHandlers(overrides: Partial<{ getInfo: unknown; openExternal: unkno
       commit: () => ({ ok: false, error: 'workspace-unavailable' }),
       preview: () => ({ ok: false, error: 'workspace-unavailable' }),
       restore: () => ({ ok: false, error: 'workspace-unavailable' }),
+      sessionDiff: () => ({ ok: false, error: 'closed' }),
+    },
+    tests: {
+      list: () => ({ ok: false, error: 'closed' }),
+      confirm: () => 'closed',
+      start: () => ({ ok: false, error: 'closed' }),
+      cancel: () => false,
     },
     project: {
       open: () => ({ ok: false, error: 'workspace-unavailable' }),
@@ -203,6 +210,11 @@ describe('contract', () => {
       'git:commit',
       'git:preview',
       'git:restore',
+      'git:session-diff',
+      'tests:list',
+      'tests:confirm',
+      'tests:start',
+      'tests:cancel',
       'project:open',
       'project:updated',
       'infra:snapshot',
@@ -545,9 +557,11 @@ describe('createApi (preload)', () => {
       'agents',
       'capabilities',
       'git',
+      'tests',
       'project',
       'infra',
     ]);
+    expect(Object.keys(api.tests)).toEqual(['list', 'confirm', 'start', 'cancel']);
     expect(Object.keys(api.capabilities)).toEqual(['list', 'markSeen', 'onChanged']);
     expect(Object.keys(api.infra)).toEqual([
       'snapshot',
@@ -571,6 +585,7 @@ describe('createApi (preload)', () => {
       'commit',
       'preview',
       'restore',
+      'sessionDiff',
     ]);
     expect(Object.keys(api.app)).toEqual([
       'getInfo',

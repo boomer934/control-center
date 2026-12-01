@@ -76,6 +76,21 @@ const SAMPLES: Record<string, Record<string, unknown>> = {
     frames: [{ file: { path: 'src/lib/price.js', external: false }, line: 2, column: 21 }],
     toolUseId: 't1',
   },
+  'test.started': {
+    runId: '7f1c2a4e-1b2c-4d3e-8f90-0a1b2c3d4e5f',
+    suite: 'test',
+    worktree: 'control-center',
+  },
+  'test.finished': {
+    runId: '7f1c2a4e-1b2c-4d3e-8f90-0a1b2c3d4e5f',
+    suite: 'test',
+    worktree: 'control-center',
+    file: { path: 'src/lib/price.test.js', external: false },
+    outcome: 'failed',
+    durationMs: 4200,
+    counts: { passed: 12, failed: 1, skipped: 0 },
+  },
+  'file.diffAvailable': { file: { path: 'src/lib/price.js', external: false }, attributable: true },
 };
 
 describe('event envelope', () => {

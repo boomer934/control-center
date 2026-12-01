@@ -73,8 +73,14 @@ async function initialCommit() {
 }
 
 async function checkpoint() {
-  const result = await service.checkpoint(root, workspaceId, () => true, true);
+  const { checkpoint: result, baseline } = await service.checkpoint(
+    root,
+    workspaceId,
+    () => true,
+    true,
+  );
   if (!result) throw new Error('Expected a Git checkpoint');
+  expect(baseline).toEqual({ kind: 'checkpoint', id: result.id });
   return result;
 }
 
@@ -219,7 +225,10 @@ describe('Git workspace on temporary repositories', { timeout: 20_000 }, () => {
       ] as const) {
         const saved = [];
         for (let i = 0; i < count; i += 1) {
-          saved.push((await saveCheckpoint(run, workspaceId, trees, recovery)).id);
+          saved.push(
+            (await saveCheckpoint(run, workspaceId, trees, recovery ? 'recovery' : 'checkpoint'))
+              .id,
+          );
         }
         const prefix = `refs/control-center/${recovery ? 'recovery' : 'checkpoints'}/${workspaceId}/`;
         const actual = git('for-each-ref', '--format=%(refname)', prefix)
@@ -374,7 +383,12 @@ describe('Git workspace on temporary repositories', { timeout: 20_000 }, () => {
     git('worktree', 'add', '--detach', linked);
     const detached = { ...ctx(), root: await realpath(linked), workspaceId: 'b'.repeat(64) };
     expect(ok(await service.status(detached)).branch).toBeNull();
-    const saved = await service.checkpoint(detached.root, detached.workspaceId, () => true, true);
+    const { checkpoint: saved } = await service.checkpoint(
+      detached.root,
+      detached.workspaceId,
+      () => true,
+      true,
+    );
     expect(saved).toBeTruthy();
     expect(await service.preview(ctx(), saved!.id)).toEqual({ ok: false, error: 'stale' });
 
@@ -384,6 +398,78 @@ describe('Git workspace on temporary repositories', { timeout: 20_000 }, () => {
     expect(await service.status({ ...ctx(), root: fake })).toEqual({
       ok: false,
       error: 'unsupported',
+    });
+  });
+});
+
+describe('turn baselines and turn diffs (phase 5i.1)', () => {
+  const active = () => true;
+
+  it('diffs a file from the baseline of the turn that wrote it, created, edited or removed', async () => {
+    await initialCommit();
+    // the first turn's checkpoint is its baseline
+    const first = await service.checkpoint(root, workspaceId, active, true);
+    expect(first.baseline?.kind).toBe('checkpoint');
+    await write('tracked.txt', 'changed by the first turn');
+    await write('new.txt', 'created');
+    const edited = await service.turnDiff(
+      root,
+      workspaceId,
+      first.baseline!,
+      'tracked.txt',
+      active,
+    );
+    expect(edited.text).toContain('-original');
+    expect(edited.text).toContain('+changed by the first turn');
+    expect(edited.text).not.toContain('new.txt');
+    const created = await service.turnDiff(root, workspaceId, first.baseline!, 'new.txt', active);
+    expect(created.text).toContain('+created');
+
+    // a later turn gets its own baseline, kept apart from the checkpoints of the Git panel
+    const second = await service.checkpoint(root, workspaceId, active, false);
+    expect(second.checkpoint).toBeNull();
+    expect(second.baseline?.kind).toBe('turn');
+    expect(git('for-each-ref', '--format=%(refname)', 'refs/control-center/turns/')).toContain(
+      `refs/control-center/turns/${workspaceId}/${second.baseline!.id}`,
+    );
+    expect(ok(await service.status(ctx())).recovery).toEqual([]);
+    await rm(join(root, 'new.txt'));
+    const removed = await service.turnDiff(root, workspaceId, second.baseline!, 'new.txt', active);
+    expect(removed.text).toContain('-created');
+    // nothing changed since the second baseline: an empty diff
+    const same = await service.turnDiff(root, workspaceId, second.baseline!, 'tracked.txt', active);
+    expect(same.text).toBe('');
+    // the working tree and the real index are untouched
+    expect(git('status', '--porcelain')).toBe(' M tracked.txt');
+  });
+
+  it('refuses paths that leave the worktree and baselines of another kind or workspace', async () => {
+    await initialCommit();
+    const start = await service.checkpoint(root, workspaceId, active, true);
+    const baseline = start.baseline!;
+    await expect(
+      service.turnDiff(root, workspaceId, baseline, '../x.txt', active),
+    ).rejects.toThrow();
+    await expect(
+      service.turnDiff(root, workspaceId, baseline, '.git/config', active),
+    ).rejects.toThrow();
+    await expect(
+      service.turnDiff(root, workspaceId, { ...baseline, kind: 'turn' }, 'tracked.txt', active),
+    ).rejects.toMatchObject({ reason: 'stale' });
+    await expect(
+      service.turnDiff(root, 'b'.repeat(64), baseline, 'tracked.txt', active),
+    ).rejects.toMatchObject({ reason: 'stale' });
+    await expect(
+      service.turnDiff(root, workspaceId, baseline, 'tracked.txt', () => false),
+    ).rejects.toMatchObject({ reason: 'workspace-unavailable' });
+  });
+
+  it('leaves a turn without a baseline outside a repository and keeps the turn going', async () => {
+    const plain = join(directory, 'Plain');
+    await mkdir(plain);
+    expect(await service.checkpoint(plain, workspaceId, active, false)).toEqual({
+      checkpoint: null,
+      baseline: null,
     });
   });
 });

@@ -32,6 +32,50 @@ describe('event migrations', () => {
     if (parsed.success) expect(parsed.data.schemaVersion).toBe(SCHEMA_VERSION);
   });
 
+  it('brings a v3 event to v4 unchanged but for the version', () => {
+    const v3 = { ...v1, schemaVersion: 3 };
+    const parsed = parseAgentEvent(v3);
+    expect(parsed.success).toBe(true);
+    if (parsed.success) expect(parsed.data).toEqual({ ...v1, schemaVersion: 4 });
+    expect(v3.schemaVersion).toBe(3);
+  });
+
+  it('validates the v4 test and diff events', () => {
+    const { toolUseId: _t, tool: _tool, kind: _k, target: _target, ...envelope } = v1;
+    const run = {
+      ...envelope,
+      schemaVersion: 4,
+      source: 'app',
+      runId: '7f1c2a4e-1b2c-4d3e-8f90-0a1b2c3d4e5f',
+      suite: 'test',
+      worktree: 'control-center-codex',
+    };
+    expect(parseAgentEvent({ ...run, type: 'test.started' }).success).toBe(true);
+    const finished = { ...run, type: 'test.finished', outcome: 'failed', durationMs: 1200 };
+    expect(parseAgentEvent(finished).success).toBe(true);
+    expect(
+      parseAgentEvent({
+        ...finished,
+        file: { path: 'src/a.test.ts', external: false },
+        counts: { passed: 3, failed: 1, skipped: 0 },
+      }).success,
+    ).toBe(true);
+    expect(parseAgentEvent({ ...finished, outcome: 'green' }).success).toBe(false);
+    expect(parseAgentEvent({ ...finished, runId: 'r1' }).success).toBe(false);
+    const diff = {
+      ...envelope,
+      schemaVersion: 4,
+      source: 'app',
+      type: 'file.diffAvailable',
+      file: { path: 'src/a.ts', external: false },
+      attributable: false,
+    };
+    expect(parseAgentEvent(diff).success).toBe(true);
+    expect(parseAgentEvent({ ...diff, file: { path: '../a.ts', external: false } }).success).toBe(
+      false,
+    );
+  });
+
   it('validates session.configChanged and Codex events with the current schema', () => {
     const { toolUseId: _t, tool: _tool, kind: _k, target: _target, ...envelope } = v1;
     const changed = {

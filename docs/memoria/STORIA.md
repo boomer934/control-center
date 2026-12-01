@@ -1,5 +1,20 @@
 # Storia del progetto
 
+## 2026-12-01 — Audit delle dipendenze della PR #108
+
+- **Fatto.** Allineato `fix/5j5-ui-debt` a `main` dopo la #109, mantenendo i metodi IPC e i controlli dell’ispettore di entrambe le PR.
+- **Decisioni.** Override pnpm limitato all’intervallo di `tar` affetto da `GHSA-25mm-r35j-6hgm`, con `8.0.4` per le due dipendenze di compilazione. Rimossa l’eccezione temporanea introdotta dalla #109.
+- **Verifiche.** Installazione con lockfile congelato riuscita. `pnpm verify` con 903 test passati e 7 saltati. `pnpm audit --audit-level high` passa con quattro avvisi moderati.
+- **Problemi.** Il vecchio audit Windows falliva su `tar` 7.5.23. Il lockfile includeva lo stesso pacchetto sotto `app-builder-lib` e `node-gyp`.
+
+## 2026-12-01 — 5i.1: diff per sessione e test nel worktree (Opus 5.5 · high)
+
+- **Fatto.** Branch `feat/5i1a-diff-tests` da `origin/main` `8151b83`, commit `bbe7568` (main, contratto, schema) e `c721152` (UI, E2E, documentazione), ADR 0025. Schema v4 con `test.started`, `test.finished`, `file.diffAvailable` e migrazione 3 → 4. Base Git a ogni turno, tracker condiviso dei file scritti, `git:session-diff`; namespace `tests` con conferma nativa e run nel worktree della sessione. Menu del nodo file → ispettore con `Show diff` e `Run tests`; esito sulla corsia.
+- **Decisioni.** Il goal dato dall'utente comprendeva la UI: Claude ha fatto anche la 5i.1b (corsia Codex), annotato in `CORSIE.md`. La conferma di una suite è l'hash di suite e comando esatto, salvata in `userData`. Il canale si chiama `tests:start` perché il contratto vieta "run" nei nomi. Il diff non attribuibile si annuncia anche a posteriori alla sessione che aveva scritto prima. Clic destro e Shift+F10 sul nodo aprono l'ispettore anche dove il clic apre il diff Git.
+- **Problemi.** Sui nodi con conteggi di diff (Codex) il clic apre il pannello Git: serviva il menu del nodo. Nell'E2E lo stato "started" spariva perché la rilettura delle suite lo azzerava (corretto). npm su Windows passa gli argomenti a `cmd.exe`: il file di una run è limitato a percorsi semplici ed esistenti.
+- **Revisione di Codex (PR #109).** 9 rilievi, tutti corretti. Il più grave: npm rileggeva `package.json` dopo il controllo e aggiungeva gli script `pre`/`post`, quindi il comando approvato poteva non essere quello eseguito. Ora il comando confrontato con la conferma parte da solo con il `cmd.exe` di sistema, come lo esegue npm, e la conferma lega anche il percorso reale del runner. Corretti anche il contenimento (job terminato dopo l'uscita del principale, run ferma senza Job Object), l'ambiente (minimo, credenziali mascherate), i manifest (senza link), il worktree controllato prima dei test, il conflitto del diff (non più perso da un buffer), la UI e lo store. Prima, la CI su Windows falliva perché la cartella temporanea è un percorso breve 8.3: i test ora la risolvono con `realpath`.
+- **Verifiche.** `pnpm verify` verde (892 passati, 7 saltati); E2E `diff-tests` verde; `live-sessions`, `claude`, `codex`, `security`, `map` verdi tranne i visivi della mappa (sempre rossi in locale); ispettore controllato nei due temi. Non fatti: suite E2E completa, CLI reali, `e2e:packaged`, revisione Codex.
+
 ## 2026-12-01 — Seguito della revisione della PR #108
 
 - **Fatto.** Registrata la revisione Claude di `d9337b4`, compreso il canale IPC di sola lettura. Il blocco Git vale sia dalla radice sia dalla sottocartella dello stesso worktree e si aggiorna durante i turni avviati da un’altra finestra.

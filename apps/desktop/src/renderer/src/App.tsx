@@ -172,6 +172,7 @@ function LiveView({
         workspaceId={workspaceId}
         onDraft={onErrorDraft}
         pendingPermission={chat.permissions.length > 0}
+        sessionId={chat.id}
       >
         {(inspection) => (
           <div className="lmap-area">

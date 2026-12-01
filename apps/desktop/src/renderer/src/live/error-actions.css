@@ -96,3 +96,53 @@
   background: var(--accent);
   color: var(--bg-0);
 }
+
+/* Diff and tests of a file node of an open session (phase 5i.1) */
+.session-file-actions > * + * {
+  margin-block-start: var(--sp-3);
+}
+
+.session-file-diff pre {
+  max-block-size: 40vh;
+  overflow: auto;
+  margin: 0;
+  border: var(--sz-hair) solid var(--line);
+  border-radius: var(--r-1);
+  padding: var(--sp-3);
+  background: var(--bg-1);
+  color: var(--fg-1);
+  font: var(--fs-s) / var(--lh-base) var(--font-mono);
+  white-space: pre;
+}
+
+.session-file-diff pre:focus-visible {
+  outline: var(--sz-stroke) solid var(--accent);
+  outline-offset: var(--sz-hair);
+}
+
+.session-file-suites {
+  display: grid;
+  gap: var(--sp-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.session-file-suites li {
+  display: grid;
+  gap: var(--sp-2);
+}
+
+.session-file-suites [role='group'] {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+}
+
+.session-file-mixed {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  color: var(--st-waiting-text);
+  font-weight: 600;
+}

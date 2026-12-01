@@ -16,6 +16,10 @@ packageExtensions:
     dependencies:
       tslib: ^2.8.1
 
+# GHSA-25mm-r35j-6hgm: force the patched tar for build tools still on the affected range.
+overrides:
+  'tar@>=7.5.22 <8.0.0': 8.0.4
+
 # picomatch ReDoS (GHSA-fc5q-39xc-vjpf): only reachable through lint-staged (dev tool, matches our own
 # file names, never untrusted input, never shipped) and no patched version exists yet. Remove this
 # entry once picomatch has a fix. See docs/memoria/PROBLEMI_NOTI.md.

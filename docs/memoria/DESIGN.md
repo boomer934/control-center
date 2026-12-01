@@ -57,6 +57,7 @@ Dettaglio completo in [`architettura.md`](../../design/ricerca/architettura.md).
 
 - **Barra attività a sinistra:** workspace + 7 sezioni con `Ctrl+1…7`: Live, Infra, Local agents, MCP & Skills, Git, Telemetry, Settings.
 - **Area centrale:** la sezione attiva (default Live = mappa + timeline + colonna `Agents`/`Inspector`).
+  - **Menu del nodo (5i.1):** clic destro, Shift+F10 o il tasto Menu su un nodo file aprono l'ispettore anche dove il clic apre il diff Git. Per una sessione aperta l'ispettore offre `Show diff` (renderer `Patch` del pannello Git) e `Run tests` (suite del worktree, `Allow and run` la prima volta). Un diff non solo della sessione mostra, con il colore di `waiting`, "Changed by more than one session in this turn.". L'esito dei test è un segno sulla corsia della sessione: `done` se passano, `error` altrimenti.
 - **Dock destro "Session":** chat Claude, input del task, **dialog dei permessi**.
 - **Dock inferiore:** `Terminal`, `Logs`, `Problems` (Console Errori).
 - **Barra di stato:** segmenti a priorità. Il primo è `waiting-user` (solo quando c'è), poi errori, agenti, sessione, token, file modificati, VRAM, Docker.

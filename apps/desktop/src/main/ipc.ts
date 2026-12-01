@@ -218,7 +218,8 @@ const ACTION_DETAIL = {
 /**
  * The native dialog before every container action (phase 6.0, ADR 0024). It belongs to the main
  * process, so a renderer cannot answer it. Cancel is the default button and the answer to Esc, so
- * Enter never runs the action. The E2E build answers it from `CC_E2E_CONFIRM`.
+ * Enter never runs the action. The E2E build answers it from an environment switch (see
+ * errors/faults.ts); other builds have none.
  */
 async function confirmContainerAction(
   owner: number,

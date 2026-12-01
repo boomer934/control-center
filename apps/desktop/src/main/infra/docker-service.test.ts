@@ -13,6 +13,7 @@ import {
   MAX_LIST_CALLS_PER_OWNER,
   LOG_LINES_PER_FLUSH,
   MAX_LOG_SUBSCRIPTIONS_PER_OWNER,
+  hasTakenEffect,
   type ContainerActionRequest,
 } from './docker-service';
 import {
@@ -202,7 +203,14 @@ describe('container actions', () => {
     let finish: (() => void) | undefined;
     const engine: DockerEngine = {
       list: async () => [],
-      inspect: async (id) => ({ id, name: 'slow', image: 'img', state: 'running', tty: false }),
+      inspect: async (id) => ({
+        id,
+        name: 'slow',
+        image: 'img',
+        state: 'running',
+        startedAt: '',
+        tty: false,
+      }),
       act: () => new Promise<void>((resolve) => (finish = resolve)),
       logs: () => Promise.reject(new Error('unused')),
     };
@@ -243,20 +251,21 @@ describe('container actions', () => {
   });
 });
 
+const T0 = '2026-12-01T10:00:00.000000001Z';
+const T1 = '2026-12-01T10:00:12.000000001Z';
+
 /** A stub Engine whose answers the test releases one by one. */
 function stubEngine() {
   const lists: Array<(value: DockerContainer[]) => void> = [];
-  const states: string[] = [];
+  // what each inspect reads, in order; then running since T0
+  const states: Array<[DockerInspect['state'], string]> = [];
   let act: () => Promise<void> = async () => undefined;
   const engine: DockerEngine = {
     list: () => new Promise((resolve) => lists.push(resolve)),
-    inspect: async (id) => ({
-      id,
-      name: 'web',
-      image: 'img',
-      state: (states.shift() ?? 'running') as DockerInspect['state'],
-      tty: false,
-    }),
+    inspect: async (id) => {
+      const [state, startedAt] = states.shift() ?? ['running', T0];
+      return { id, name: 'web', image: 'img', state, startedAt, tty: false };
+    },
     act: () => act(),
     logs: () => Promise.reject(new Error('unused')),
   };
@@ -266,7 +275,7 @@ function stubEngine() {
     settings: { get: async () => ({ allowContainerActions: true }) },
     confirm: async () => true,
     changed,
-    timing: { answerMs: 1000, pollMs: 5, settleMs: 30, maxMs: 2000 },
+    timing: { answerMs: 1000, pollMs: 5, maxMs: 2000 },
   });
   services.push(service);
   return {
@@ -326,10 +335,11 @@ describe('container list limits', () => {
       revision: 2,
       containers: [{ state: 'exited' }],
     });
-    // the old read answers its own callers late, without moving the revision
+    // the old read answers its own callers late, with the revision it started from: lower than
+    // the one announced, so the renderer can drop it
     lists[0]?.([container('running')]);
     await expect(before).resolves.toMatchObject({
-      revision: 2,
+      revision: 0,
       containers: [{ state: 'running' }],
     });
     const next = service.containers(OWNER);
@@ -340,10 +350,15 @@ describe('container list limits', () => {
 });
 
 describe('container actions without an answer', () => {
-  it('answer pending at once when the answer is lost after the POST, and stay locked until the container settles', async () => {
+  it('answer pending at once when the answer is lost after the POST, and stay locked until the restart has started again', async () => {
     const { service, changed, states, setAct } = stubEngine();
-    // confirm-time inspect, then the reconciliation reads
-    states.push('running', 'restarting', 'running', 'running', 'running', 'running', 'running');
+    // confirm-time inspect, then the reconciliation reads: still stopping, then stopped between
+    // the two halves of the restart (as long as it likes), then started again
+    const stopped = Array.from({ length: 20 }, (): [DockerInspect['state'], string] => [
+      'exited',
+      T0,
+    ]);
+    states.push(['running', T0], ['running', T0], ...stopped);
     setAct(() => Promise.reject(new DockerError('unavailable', 'pipe closed', true)));
     const started = Date.now();
     await expect(service.action(OWNER, { id: FAKE_WEB_ID, action: 'restart' }, live)).resolves.toBe(
@@ -351,15 +366,30 @@ describe('container actions without an answer', () => {
     );
     expect(Date.now() - started).toBeLessThan(500);
     setAct(async () => undefined);
+    // two (and more) settled-looking reads are not enough: the start half has not happened
+    await until(() => states.length < 15);
     await expect(service.action(OWNER, { id: FAKE_WEB_ID, action: 'start' }, live)).resolves.toBe(
       'busy',
     );
     expect(changed).not.toHaveBeenCalled();
+    await until(() => states.length === 0);
+    states.push(['running', T1]);
     await until(() => changed.mock.calls.length === 1);
-    expect(Date.now() - started).toBeGreaterThanOrEqual(30);
     await expect(service.action(OWNER, { id: FAKE_WEB_ID, action: 'start' }, live)).resolves.toBe(
       'done',
     );
+  });
+
+  it('release the lock after the longest wait when the action never shows its effect', async () => {
+    const { service, changed, setAct } = stubEngine();
+    setAct(() => Promise.reject(new DockerError('failed', 'timed out', true)));
+    const started = Date.now();
+    // every read: running since T0, as before the restart
+    await expect(service.action(OWNER, { id: FAKE_WEB_ID, action: 'restart' }, live)).resolves.toBe(
+      'pending',
+    );
+    await vi.waitFor(() => expect(changed).toHaveBeenCalledOnce(), { timeout: 5000 });
+    expect(Date.now() - started).toBeGreaterThanOrEqual(2000);
   });
 
   it('release the lock at once when the request never reached the Engine', async () => {
@@ -373,6 +403,31 @@ describe('container actions without an answer', () => {
       'done',
     );
     expect(changed).toHaveBeenCalledOnce();
+  });
+});
+
+describe('the effect of an action', () => {
+  const before = { startedAt: T0 };
+  it.each([
+    ['start', 'running', T0, true],
+    ['start', 'exited', T1, true],
+    ['start', 'exited', T0, false],
+    ['stop', 'exited', T0, true],
+    ['stop', 'dead', T0, true],
+    ['stop', 'running', T0, false],
+    ['stop', 'paused', T0, false],
+    ['restart', 'exited', T0, false],
+    ['restart', 'running', T0, false],
+    ['restart', 'running', T1, true],
+    ['restart', 'exited', T1, true],
+    ['restart', 'restarting', T1, false],
+    ['start', 'removing', T1, false],
+  ] as const)('%s, then %s since %s: %s', (action, state, startedAt, expected) => {
+    expect(hasTakenEffect(action, before, { state, startedAt })).toBe(expected);
+  });
+
+  it('does not take an empty start time for a new one', () => {
+    expect(hasTakenEffect('restart', before, { state: 'running', startedAt: '' })).toBe(false);
   });
 });
 
@@ -470,7 +525,14 @@ function stubLogs() {
   const stream = new PassThrough();
   const engine: DockerEngine = {
     list: async () => [],
-    inspect: async (id) => ({ id, name: 'web', image: 'img', state: 'running', tty: false }),
+    inspect: async (id) => ({
+      id,
+      name: 'web',
+      image: 'img',
+      state: 'running',
+      startedAt: '',
+      tty: false,
+    }),
     act: async () => undefined,
     logs: async () => stream as unknown as IncomingMessage,
   };

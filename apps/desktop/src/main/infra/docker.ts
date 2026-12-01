@@ -78,7 +78,11 @@ const engineInspect = z.object({
   Id: DockerContainerIdSchema,
   Name: z.string().max(512),
   Config: z.object({ Image: z.string().max(1024), Tty: z.boolean() }),
-  State: z.object({ Status: z.enum(DOCKER_CONTAINER_STATES) }),
+  State: z.object({
+    Status: z.enum(DOCKER_CONTAINER_STATES),
+    // RFC 3339; the Engine writes it each time the container starts
+    StartedAt: z.string().max(64).nullish(),
+  }),
 });
 
 export interface DockerInspect {
@@ -86,6 +90,8 @@ export interface DockerInspect {
   name: string;
   image: string;
   state: DockerContainer['state'];
+  /** When the container last started, as the Engine wrote it ('' if never). */
+  startedAt: string;
   tty: boolean;
 }
 
@@ -285,6 +291,7 @@ export function createDockerEngine(socketPath: string = DOCKER_PIPE): DockerEngi
         name: cleanLabel(Name.replace(/^\//, '') || id.slice(0, 12)),
         image: cleanLabel(Config.Image),
         state: State.Status,
+        startedAt: State.StartedAt ?? '',
         tty: Config.Tty,
       };
     },

@@ -72,6 +72,9 @@ export type DockerContainer = z.infer<typeof DockerContainerSchema>;
 /**
  * `unavailable`: no Engine answers (an empty state, not an error); `busy`: this window already has
  * the most list calls open at once; `ok`: the list, with a revision that changes when it does.
+ * The revision never goes back for fresh data: a read that started before an action answers late
+ * with the revision it started from, lower than the one `infra:changed` announced. Keep the list
+ * with the highest revision seen and drop the others.
  */
 export const DockerContainersResultSchema = z.discriminatedUnion('status', [
   z.strictObject({ status: z.literal('unavailable') }),

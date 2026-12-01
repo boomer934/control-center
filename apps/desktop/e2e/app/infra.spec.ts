@@ -128,9 +128,11 @@ test('a refused confirmation runs nothing', async () => {
 
 /**
  * Presses Enter in the native dialog titled `title` that belongs to the app process `pid`, as a
- * user who confirms by reflex. The window is looked up by process and exact title, brought to the
- * front, and Enter is sent only if it really is the foreground window: a key never lands in
- * another app, and a dialog that never shows up fails the test instead of passing it. Windows only.
+ * user who confirms by reflex. The window is looked up by process and exact title, and Enter is
+ * posted to the control that has the keyboard focus inside that dialog's own thread: no global
+ * input (SendKeys) and no dependence on the foreground window, so the key cannot land in another
+ * app even if the focus moves meanwhile. A dialog that never shows up, or that has no focused
+ * control of its own, fails the test instead of passing it. Windows only.
  */
 async function pressEnterInDialog(pid: number, title: string): Promise<void> {
   const source = `
@@ -143,8 +145,26 @@ public static class CcDialog {
   [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint pid);
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr hwnd, StringBuilder text, int max);
   [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr hwnd);
-  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hwnd);
-  [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+  [DllImport("user32.dll")] static extern bool IsChild(IntPtr parent, IntPtr child);
+  [DllImport("user32.dll")] static extern bool PostMessage(IntPtr hwnd, uint msg, IntPtr wParam, IntPtr lParam);
+  [StructLayout(LayoutKind.Sequential)] struct Rect { public int L, T, R, B; }
+  [StructLayout(LayoutKind.Sequential)] struct GuiThreadInfo {
+    public int cbSize; public uint flags; public IntPtr hwndActive, hwndFocus, hwndCapture,
+      hwndMenuOwner, hwndMoveSize, hwndCaret; public Rect rcCaret;
+  }
+  [DllImport("user32.dll")] static extern bool GetGUIThreadInfo(uint thread, ref GuiThreadInfo info);
+  /** Posts Enter to the focused control of the dialog; false if the focus is not inside it. */
+  public static bool PostEnter(IntPtr dialog) {
+    uint pid; uint thread = GetWindowThreadProcessId(dialog, out pid);
+    var info = new GuiThreadInfo(); info.cbSize = Marshal.SizeOf(info);
+    if (!GetGUIThreadInfo(thread, ref info)) return false;
+    var target = info.hwndFocus;
+    if (target != dialog && !IsChild(dialog, target)) return false;
+    // VK_RETURN, scan code 0x1C; key up with the previous-state and transition bits set
+    PostMessage(target, 0x0100, (IntPtr)0x0D, (IntPtr)0x001C0001);
+    PostMessage(target, 0x0101, (IntPtr)0x0D, unchecked((IntPtr)(int)0xC01C0001));
+    return true;
+  }
   public static IntPtr Find(uint pid, string title) {
     IntPtr found = IntPtr.Zero;
     EnumWindows((hwnd, _) => {
@@ -173,15 +193,15 @@ public static class CcDialog {
 Add-Type -TypeDefinition @'
 ${source}
 '@
-Add-Type -AssemblyName System.Windows.Forms
 for ($i = 0; $i -lt 50; $i++) {
   $hwnd = [CcDialog]::Find($AppPid, $Title)
   if ($hwnd -ne [IntPtr]::Zero) {
-    [void][CcDialog]::SetForegroundWindow($hwnd)
-    Start-Sleep -Milliseconds 200
-    if ([CcDialog]::GetForegroundWindow() -ne $hwnd) { exit 2 }
-    [System.Windows.Forms.SendKeys]::SendWait('{ENTER}')
-    exit 0
+    # the dialog may not have focused its default button yet: give it a few tries
+    for ($j = 0; $j -lt 20; $j++) {
+      if ([CcDialog]::PostEnter($hwnd)) { exit 0 }
+      Start-Sleep -Milliseconds 100
+    }
+    exit 2
   }
   Start-Sleep -Milliseconds 100
 }

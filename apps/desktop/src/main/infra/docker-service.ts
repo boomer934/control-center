@@ -50,12 +50,11 @@ export const ACTION_TIMING = {
   answerMs: 30_000,
   /**
    * After a sent action lost its answer (pipe closed, hard timeout) the Engine may still be doing
-   * it: the container is inspected every `pollMs` until two reads in a row show a settled state
-   * and at least `settleMs` have passed since the POST (the 10 s stop grace plus a margin), or
-   * until `maxMs`. Only then can another action start.
+   * it: the container is inspected every `pollMs` until it shows the action has taken effect (see
+   * `hasTakenEffect`), or until `maxMs` since the POST. Only then can another action start. Time
+   * alone proves nothing: a restart is stopped, then started, and in between it reads `exited`.
    */
   pollMs: 1000,
-  settleMs: 15_000,
   maxMs: 300_000,
 };
 /** Container list calls one window may have open at once; more answer `busy`. */
@@ -71,6 +70,34 @@ interface Subscription {
 const code = (error: unknown) => (error instanceof DockerError ? error.code : 'failed');
 /** States in which the Engine is still moving the container. */
 const TRANSIENT_STATES = new Set<string>(['restarting', 'removing']);
+/** States a stop leaves behind (a stop on a paused container unpauses and kills it). */
+const STOPPED_STATES = new Set<string>(['created', 'exited', 'dead']);
+
+/**
+ * Whether `now` shows that `action`, sent when the container read `before`, has finished. Only
+ * evidence the action itself leaves counts:
+ * - start: running, or a new start time (it started, then exited on its own);
+ * - stop: a stopped state;
+ * - restart: a new start time. Moby restarts by stopping then starting the container, so a stopped
+ *   state is also what it shows halfway; only the start time written by the second half tells
+ *   the two apart.
+ */
+export function hasTakenEffect(
+  action: DockerAction,
+  before: Pick<DockerInspect, 'startedAt'>,
+  now: Pick<DockerInspect, 'state' | 'startedAt'>,
+): boolean {
+  if (TRANSIENT_STATES.has(now.state)) return false;
+  const restarted = now.startedAt !== '' && now.startedAt !== before.startedAt;
+  switch (action) {
+    case 'start':
+      return now.state === 'running' || restarted;
+    case 'stop':
+      return STOPPED_STATES.has(now.state);
+    case 'restart':
+      return restarted;
+  }
+}
 
 export function createDockerService(options: DockerServiceOptions) {
   const { engine, settings, confirm, changed } = options;
@@ -118,10 +145,13 @@ export function createDockerService(options: DockerServiceOptions) {
   }
 
   async function readContainers(startedAt: number): Promise<DockerContainersResult> {
+    // the revision this read belongs to, whatever happens to the list while it runs
+    const base = revision;
     try {
       const list = await engine.list();
-      // started before an action changed the list: answer it, but do not let it set the revision
-      if (startedAt !== generation) return { status: 'ok', revision, containers: list };
+      // started before an action changed the list: it answers with the revision it started from,
+      // lower than the one `changed` announced, so the renderer can tell it is stale and drop it
+      if (startedAt !== generation) return { status: 'ok', revision: base, containers: list };
       const shape = JSON.stringify(list.map((c) => [c.id, c.state, c.status]));
       if (shape !== lastList) {
         lastList = shape;
@@ -174,7 +204,7 @@ export function createDockerService(options: DockerServiceOptions) {
           // sent, then the answer was lost: the Engine may still be doing it (a slow restart
           // goes on after the client disconnects), so the container is watched until it settles
           markLost();
-          await reconcile(request.id, sentAt);
+          await reconcile(request.id, request.action, target, sentAt);
           containersChanged();
           return 'pending';
         },
@@ -198,19 +228,20 @@ export function createDockerService(options: DockerServiceOptions) {
     }
   }
 
-  /** Waits until the container looks settled after an action whose answer was lost. */
-  async function reconcile(id: string, sentAt: number): Promise<void> {
-    let steady = 0;
+  /** Waits until the container shows that an action whose answer was lost has taken effect. */
+  async function reconcile(
+    id: string,
+    action: DockerAction,
+    before: DockerInspect,
+    sentAt: number,
+  ): Promise<void> {
     while (Date.now() - sentAt < timing.maxMs) {
       await new Promise((resolve) => setTimeout(resolve, timing.pollMs));
-      let state: string | undefined;
       try {
-        state = (await engine.inspect(id)).state;
+        if (hasTakenEffect(action, before, await engine.inspect(id))) return;
       } catch (error) {
         if (code(error) === 'not-found') return;
       }
-      steady = state !== undefined && !TRANSIENT_STATES.has(state) ? steady + 1 : 0;
-      if (steady >= 2 && Date.now() - sentAt >= timing.settleMs) return;
     }
   }
 

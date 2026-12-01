@@ -63,6 +63,7 @@ describe('Docker Engine client', () => {
       name: 'shop-db-1',
       image: 'postgres:17',
       state: 'exited',
+      startedAt: '',
       tty: true,
     });
     await expect(engine.inspect('c'.repeat(64))).rejects.toMatchObject({ code: 'not-found' });

@@ -15,6 +15,8 @@ export interface FakeContainer {
   Labels?: Record<string, string>;
   Created: number;
   Tty?: boolean;
+  /** RFC 3339; written again on every start or restart. */
+  StartedAt?: string;
 }
 
 export interface FakeDockerRequest {
@@ -76,14 +78,17 @@ export async function startFakeDocker(
         Id: id,
         Name: `/${container.Names?.[0]?.replace(/^\//, '') ?? ''}`,
         Config: { Image: container.Image, Tty: container.Tty ?? false, Env: ['SECRET=never-read'] },
-        State: { Status: container.State },
+        State: { Status: container.State, StartedAt: container.StartedAt ?? '' },
       });
     }
     if (req.method === 'POST' && (verb === 'start' || verb === 'stop' || verb === 'restart')) {
       const status = options.actionStatus ?? 204;
       if (status === 204) {
         const next = verb === 'stop' ? 'exited' : 'running';
-        containers = containers.map((c) => (c.Id === id ? { ...c, State: next } : c));
+        const startedAt = verb === 'stop' ? container.StartedAt : new Date().toISOString();
+        containers = containers.map((c) =>
+          c.Id === id ? { ...c, State: next, StartedAt: startedAt } : c,
+        );
       }
       return send(status);
     }
@@ -154,6 +159,7 @@ export const FAKE_CONTAINERS: FakeContainer[] = [
     ],
     Labels: { 'com.docker.compose.project': 'shop', 'secret.token': 'ghp_never-sent' },
     Created: 1_764_590_000,
+    StartedAt: '2026-11-30T09:00:00.000000000Z',
   },
   {
     Id: FAKE_DB_ID,

@@ -11,8 +11,13 @@ import { launchApp } from '../launch';
 
 // Playwright loads specs as CommonJS: the fixtures package (ESM) is located by path instead.
 const FAKE_CLAUDE = resolve(__dirname, '../../../../packages/fixtures/bin/fake-claude.mjs');
-const test = base.extend<{ chatMode: 'normal' | 'permissions' | 'configuration' }>({
+const test = base.extend<{
+  chatMode: 'normal' | 'permissions' | 'configuration';
+  /** The E2E answer to the main's Full access dialog (phase 5j.1); empty: none. */
+  confirm: '' | 'accept' | 'cancel';
+}>({
   chatMode: ['normal', { option: true }],
+  confirm: ['', { option: true }],
 });
 
 let app: ElectronApplication;
@@ -21,7 +26,7 @@ let fixture: string;
 
 test.skip(process.platform !== 'win32', 'The Claude session targets Windows');
 
-test.beforeEach(async ({ chatMode }) => {
+test.beforeEach(async ({ chatMode, confirm }) => {
   fixture = await mkdtemp(join(tmpdir(), 'cc-claude-e2e-'));
   const bin = join(fixture, 'bin');
   const cli = join(bin, 'node_modules', '@anthropic-ai', 'claude-code');
@@ -47,6 +52,7 @@ test.beforeEach(async ({ chatMode }) => {
       FAKE_CLAUDE_FIXTURE: 'sessione-01',
       FAKE_CLAUDE_MODE: chatMode,
       FAKE_CLAUDE_ARGV_LOG: join(fixture, 'argv.jsonl'),
+      ...(confirm ? { CC_E2E_CONFIRM: confirm } : {}),
     },
   }));
   await app.evaluate(({ dialog }, folder) => {
@@ -278,6 +284,73 @@ test.describe('turn configuration', () => {
     expect(argv[1]).toContain('"--resume","fake-config-session"');
     expect(argv[2]).toContain('"--model","opus","--effort","high"');
     expect(argv[2]).toContain('"--resume","fake-config-session"');
+  });
+});
+
+test.describe('access levels', () => {
+  test.use({ chatMode: 'configuration' });
+  const modes = async () =>
+    (await readFile(join(fixture, 'argv.jsonl'), 'utf8'))
+      .split('\n')
+      .filter((line) => line.includes('"--include-partial-messages"'))
+      .map((line) => {
+        const args = JSON.parse(line) as string[];
+        return args[args.indexOf('--permission-mode') + 1];
+      });
+  const setUp = () => {
+    const dock = page.getByRole('complementary', { name: 'Session' });
+    const completed = page
+      .getByRole('region', { name: 'Session timeline' })
+      .getByRole('button', { name: 'Turn completed', exact: true });
+    return {
+      dock,
+      access: dock.getByRole('combobox', { name: 'Access' }),
+      send: async (text: string, count: number) => {
+        await dock.getByRole('textbox', { name: 'Message Claude' }).fill(text);
+        await dock.getByRole('button', { name: 'Send', exact: true }).click();
+        await expect(completed).toHaveCount(count);
+      },
+    };
+  };
+
+  test.describe('confirmed', () => {
+    test.use({ confirm: 'accept' });
+
+    test('applies each level from the next turn and never restores Full access', async () => {
+      const { dock, access, send } = setUp();
+      await dock.getByRole('button', { name: 'Configure Claude' }).click();
+      await expect(access).toHaveValue('manual');
+      await send('Manual turn', 1);
+      await access.selectOption('auto-edit');
+      await send('Accept edits turn', 2);
+      await access.selectOption('full');
+      await expect(access).toHaveValue('full');
+      await send('Full access turn', 3);
+      expect(await modes()).toEqual(['manual', 'acceptEdits', 'bypassPermissions']);
+
+      await dock.getByRole('button', { name: 'History', exact: true }).click();
+      await dock.getByRole('button', { name: /Manual turn/ }).click();
+      await dock.getByRole('button', { name: 'Resume session' }).click();
+      await expect(access).toHaveValue('manual');
+      await expect(dock.getByText('Full access is not restored. Choose it again.')).toBeVisible();
+      await send('Resumed turn', 4);
+      expect((await modes()).at(-1)).toBe('manual');
+    });
+  });
+
+  test.describe('cancelled', () => {
+    test.use({ confirm: 'cancel' });
+
+    test('keeps the level when the Full access dialog is cancelled', async () => {
+      const { dock, access, send } = setUp();
+      await dock.getByRole('button', { name: 'Configure Claude' }).click();
+      await access.selectOption('auto-edit');
+      await expect(access).toHaveValue('auto-edit');
+      await access.selectOption('full');
+      await expect(access).toHaveValue('auto-edit');
+      await send('Still Accept edits', 1);
+      expect(await modes()).toEqual(['acceptEdits']);
+    });
   });
 });
 

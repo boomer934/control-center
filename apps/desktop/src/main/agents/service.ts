@@ -7,15 +7,22 @@
 // canonical folder, so sessions on two worktrees run and answer side by side. Turns exclude each
 // other per Git worktree, across providers and windows. The provider only changes how a session
 // runs (`open`), what can be chosen (`catalog`) and where its history lives.
+//
+// The access level (phase 5j.1, ADR 0023) is the service's own: a new session starts at the
+// user's default (never `full`), a resumed one at its last level unless that was `full`, and
+// `full` passes only after the user confirms a native dialog of the main, every time.
 import { randomUUID } from 'node:crypto';
 import { win32 } from 'node:path';
 import type { ErrorInput } from '@control-center/app-log';
 import { makeTextCleaner, type AgentEvent, type ErrorDraft } from '@control-center/event-schema';
 import {
   isConfigInCatalog,
+  type AgentAccess,
+  type AgentAccessNotice,
   type AgentCatalog,
   type AgentConfig,
   type AgentConfigureResult,
+  type AgentPreferences,
   type GitCheckpoint,
   type GitError,
 } from '@control-center/ipc-contract';
@@ -85,6 +92,15 @@ export interface AgentOpenOptions {
   onPermissions: (requests: ClaudePermission[]) => void;
   onPartial: (text: string) => void;
   onSessionId: (id: string) => void;
+  /** The CLI did not apply the access level (phase 5j.1): the session drops to `manual`. */
+  onAccessRefused?: (notice: AgentAccessNotice) => void;
+}
+
+/** What the native dialog before `full` names (phase 5j.1). */
+export interface FullAccessRequest {
+  provider: AgentProvider;
+  /** The session's worktree, as the chat shows it. */
+  worktree: ClaudeWorktree;
 }
 
 export interface AgentServiceDeps<P> {
@@ -115,6 +131,15 @@ export interface AgentServiceDeps<P> {
     create: boolean,
     worktreeKey: string,
   ) => Promise<GitCheckpoint | null>;
+  /**
+   * The access level new sessions start with (phase 5j.1). Default: `manual`.
+   */
+  preferences?: () => Promise<AgentPreferences>;
+  /**
+   * Asks the user, in the main process, to let the session of window `owner` run at `full`
+   * (phase 5j.1). Absent: `full` is never applied.
+   */
+  confirmFullAccess?: (owner: number, request: FullAccessRequest) => Promise<boolean>;
   /** The worktree holding a session's root, read at every start and turn. Default: Git. */
   worktree?: (root: string) => Promise<Worktree>;
   /**
@@ -141,8 +166,12 @@ interface Entry {
   save?: (record: ClaudeHistoryRecord) => void;
   clean: (text: string) => string;
   publish: Publish;
-  /** Model and effort for the next turn, and what could be chosen. */
+  /** Model, effort and access level for the next turn, and what could be chosen. */
   catalog: AgentCatalog;
+  /** Counts `configure` calls: a confirmation answered after a newer choice is dropped. */
+  configSeq: number;
+  /** A `full` confirmation is open for this session. */
+  confirming?: boolean;
   session?: AgentSession;
   opening?: Promise<AgentSession>;
   closed: boolean;
@@ -160,8 +189,9 @@ function worktreeRecord(entry: Entry): ClaudeWorktree {
 }
 
 /**
- * The model and effort the user last chose in a saved session, from its `session.configChanged`
- * events: a resumed session keeps them (phase 5f). Undefined when the session never changed them.
+ * The model, effort and access level the user last chose in a saved session, from its
+ * `session.configChanged` events: a resumed session keeps them (phases 5f and 5j.1), except `full`
+ * (see `restoredAccess`). Undefined when the session never changed them.
  */
 export function lastChosenConfig(records: readonly ClaudeHistoryRecord[]): AgentConfig | undefined {
   let found: AgentConfig | undefined;
@@ -169,8 +199,24 @@ export function lastChosenConfig(records: readonly ClaudeHistoryRecord[]): Agent
     if (record.kind === 'events')
       for (const event of record.events)
         if (event.type === 'session.configChanged' && event.by === 'user')
-          found = { model: event.model ?? null, effort: event.effort ?? null };
+          found = {
+            model: event.model ?? null,
+            effort: event.effort ?? null,
+            access: event.access ?? 'manual',
+          };
   return found;
+}
+
+/**
+ * The access level a session opens with: the saved one when it resumes, else the user's default.
+ * `full` never comes back from a file: it falls to `manual`, with a notice for the composer.
+ */
+export function restoredAccess(
+  saved: AgentAccess | undefined,
+  fallback: AgentAccess,
+): { access: AgentAccess; notice?: AgentAccessNotice } {
+  if (saved === 'full') return { access: 'manual', notice: 'full-not-restored' };
+  return { access: saved ?? (fallback === 'full' ? 'manual' : fallback) };
 }
 
 export function createAgentService<P>(deps: AgentServiceDeps<P>) {
@@ -183,6 +229,14 @@ export function createAgentService<P>(deps: AgentServiceDeps<P>) {
   const ready = deps.beforeFirstStart ?? Promise.resolve();
   const readWorktree = deps.worktree ?? ((root: string) => describeWorktree(root));
   const verifyRoot = deps.verifyRoot ?? verifyCanonical;
+  const preferences = async (): Promise<AgentPreferences> =>
+    (await deps.preferences?.().catch(() => undefined)) ?? { defaultAccess: 'manual' };
+  /** Sets the session's access level and tells its window, with why when it is not the user's. */
+  const setAccess = (id: string, entry: Entry, access: AgentAccess, notice?: AgentAccessNotice) => {
+    entry.configSeq++;
+    entry.catalog = { ...entry.catalog, current: { ...entry.catalog.current, access } };
+    entry.publish({ kind: 'config', id, catalog: entry.catalog, ...(notice ? { notice } : {}) });
+  };
 
   const owned = (owner: number | undefined, id: string) => {
     const entry = sessions.get(id);
@@ -235,6 +289,7 @@ export function createAgentService<P>(deps: AgentServiceDeps<P>) {
         clean,
         publish,
         catalog: { models: [], defaults: NO_CONFIG, current: NO_CONFIG },
+        configSeq: 0,
         closed: false,
       };
       sessions.set(id, entry);
@@ -245,13 +300,32 @@ export function createAgentService<P>(deps: AgentServiceDeps<P>) {
           release(id, entry);
           return 'history-unavailable';
         }
-        const [program, worktree] = await Promise.all([deps.program(), readWorktree(cwd)]);
+        const [program, worktree, prefs] = await Promise.all([
+          deps.program(),
+          readWorktree(cwd),
+          preferences(),
+        ]);
         entry.worktree = worktree;
-        const saved = previous ? lastChosenConfig(previous.records) : undefined;
-        entry.catalog = await deps.catalog(saved);
+        const chosen = previous ? lastChosenConfig(previous.records) : undefined;
+        // The catalog judges the model and the effort; the access level is the service's own.
+        const saved = chosen && { model: chosen.model, effort: chosen.effort };
+        const opening = restoredAccess(chosen?.access, prefs.defaultAccess);
+        const withAccess = (catalog: AgentCatalog): AgentCatalog => ({
+          ...catalog,
+          defaults: { ...catalog.defaults, access: prefs.defaultAccess },
+          current: { ...catalog.current, access: opening.access },
+        });
+        const catalog = await deps.catalog(saved);
         // A saved choice the catalog no longer offers (or never did: an altered file) is dropped,
-        // and neither reaches the command line nor names itself in a later event.
-        const resumeConfig = saved && entry.catalog.current === saved ? saved : undefined;
+        // and neither reaches the command line nor names itself in a later event. The saved
+        // access (even `full`) is restored only as the last runs' level: the first run then
+        // reports the change to the level it really uses.
+        const resumeConfig =
+          chosen &&
+          (saved && catalog.current === saved
+            ? { ...saved, access: chosen.access }
+            : { model: null, effort: null, access: chosen.access });
+        entry.catalog = withAccess(catalog);
         if (entry.closed) return 'failed';
         if (program === undefined) {
           release(id, entry);
@@ -297,6 +371,9 @@ export function createAgentService<P>(deps: AgentServiceDeps<P>) {
             onPermissions: (requests) => publish({ kind: 'permissions', id, requests }),
             onPartial: (text) => publish({ kind: 'partial', id, text }),
             onSessionId: (nativeId) => write({ kind: 'resume', id: nativeId }),
+            onAccessRefused: (notice) => {
+              if (!entry.closed) setAccess(id, entry, 'manual', notice);
+            },
           },
           program,
         );
@@ -306,12 +383,19 @@ export function createAgentService<P>(deps: AgentServiceDeps<P>) {
         entry.opening = undefined;
         hooksOn = session.hooks;
         if (session.catalog) {
-          entry.catalog = session.catalog(saved);
-          if (saved && entry.catalog.current === saved) session.restoreConfig?.(saved);
+          const reported = session.catalog(saved);
+          if (saved && reported.current === saved)
+            session.restoreConfig?.({ ...saved, access: chosen?.access });
+          entry.catalog = withAccess(reported);
         }
         entry.session = session;
         publish({ kind: 'status', id, status: 'idle', hooks: hooksOn });
-        publish({ kind: 'config', id, catalog: entry.catalog });
+        publish({
+          kind: 'config',
+          id,
+          catalog: entry.catalog,
+          ...(opening.notice ? { notice: opening.notice } : {}),
+        });
         publish({ ...worktreeRecord(entry), id });
         return 'started';
       } catch (error) {
@@ -446,20 +530,49 @@ export function createAgentService<P>(deps: AgentServiceDeps<P>) {
     },
 
     /**
-     * Model and effort for the session's next turns (phase 5f). Only values of the catalog the
-     * session published pass; a turn already running keeps its own.
+     * Model, effort and access level for the session's next turns (phases 5f and 5j.1). Only
+     * values of the catalog the session published pass; a turn already running keeps its own.
+     * Moving to `full` needs the user's yes in the main's native dialog, asked every time: a
+     * renderer cannot turn it on by itself. While that dialog is open, nothing else changes the
+     * level and a second `full` request is cancelled.
      */
-    configure(
+    async configure(
       owner: number | undefined,
       request: { id: string } & AgentConfig,
-    ): AgentConfigureResult {
+    ): Promise<AgentConfigureResult> {
       const entry = owned(owner, request.id);
       // Only once the session is open: its catalog is final then, and nothing overwrites a choice.
-      if (!entry?.session) return 'closed';
-      const config: AgentConfig = { model: request.model, effort: request.effort };
-      if (!accepts(config, entry.catalog)) return 'invalid';
+      if (!entry?.session || owner === undefined) return 'closed';
       const current = entry.catalog.current;
-      if (current.model === config.model && current.effort === config.effort) return 'applied';
+      const config: AgentConfig = {
+        model: request.model,
+        effort: request.effort,
+        access: request.access ?? current.access ?? 'manual',
+      };
+      if (!accepts(config, entry.catalog)) return 'invalid';
+      if (entry.confirming) return 'cancelled';
+      if (
+        current.model === config.model &&
+        current.effort === config.effort &&
+        current.access === config.access
+      )
+        return 'applied';
+      const seq = ++entry.configSeq;
+      if (config.access === 'full' && current.access !== 'full') {
+        if (!deps.confirmFullAccess) return 'invalid';
+        entry.confirming = true;
+        const confirm = deps.confirmFullAccess;
+        // a dialog that fails counts as Cancel
+        const confirmed = await Promise.resolve()
+          .then(() => confirm(owner, { provider, worktree: worktreeRecord(entry) }))
+          .catch(() => false)
+          .finally(() => {
+            entry.confirming = false;
+          });
+        // The same session, still open, and no other choice in between.
+        if (owned(owner, request.id) !== entry) return 'closed';
+        if (!confirmed || entry.configSeq !== seq) return 'cancelled';
+      }
       entry.catalog = { ...entry.catalog, current: config };
       entry.publish({ kind: 'config', id: request.id, catalog: entry.catalog });
       return 'applied';

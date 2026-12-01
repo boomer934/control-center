@@ -80,18 +80,30 @@ describe('createCodexService', () => {
     );
     expect(h.opened[0]).toMatchObject({ codex: { command: 'codex.exe' }, cwd: 'C:\\ws' });
     expect(h.updates.find((u) => u.kind === 'config')).toMatchObject({
-      catalog: { models: MODELS, defaults: DEFAULTS, current: { model: null, effort: null } },
+      catalog: {
+        models: MODELS,
+        defaults: DEFAULTS,
+        current: { model: null, effort: null, access: 'manual' },
+      },
     });
     // the effort is checked on the configured model when none is chosen
-    expect(h.service.configure(1, { id: ID, model: null, effort: 'medium' })).toBe('invalid');
-    expect(h.service.configure(1, { id: ID, model: null, effort: 'ultra' })).toBe('applied');
-    expect(h.service.configure(1, { id: ID, model: 'gpt-6-luna', effort: 'ultra' })).toBe(
+    expect(await h.service.configure(1, { id: ID, model: null, effort: 'medium' })).toBe('invalid');
+    expect(await h.service.configure(1, { id: ID, model: null, effort: 'ultra' })).toBe('applied');
+    expect(await h.service.configure(1, { id: ID, model: 'gpt-6-luna', effort: 'ultra' })).toBe(
       'invalid',
     );
-    expect(h.service.configure(2, { id: ID, model: 'gpt-6-luna', effort: null })).toBe('closed');
-    expect(h.service.configure(1, { id: ID, model: 'gpt-6-luna', effort: null })).toBe('applied');
+    expect(await h.service.configure(2, { id: ID, model: 'gpt-6-luna', effort: null })).toBe(
+      'closed',
+    );
+    expect(await h.service.configure(1, { id: ID, model: 'gpt-6-luna', effort: null })).toBe(
+      'applied',
+    );
     expect(await h.service.send(1, ID, 'hi')).toBe('started');
-    expect(h.send).toHaveBeenCalledWith('hi', { model: 'gpt-6-luna', effort: null });
+    expect(h.send).toHaveBeenCalledWith('hi', {
+      model: 'gpt-6-luna',
+      effort: null,
+      access: 'manual',
+    });
   });
 
   it('says when codex is missing', async () => {
@@ -134,7 +146,7 @@ describe('createCodexService', () => {
   it('keeps its history apart from Claude and restores the last valid choice', async () => {
     const h = setup();
     await h.service.start(1, { id: ID, workspaceId: WS }, 'C:\\ws', h.publish);
-    h.service.configure(1, { id: ID, model: 'gpt-6-luna', effort: 'low' });
+    await h.service.configure(1, { id: ID, model: 'gpt-6-luna', effort: 'low' });
     await h.service.send(1, ID, 'hi');
     // the session reports its events and its thread id as Codex would
     const options = h.opened[0]!;
@@ -191,9 +203,13 @@ describe('createCodexService', () => {
       ),
     ).toBe('started');
     expect(again.opened[0]?.resume).toBe('01a21e97-6223-7a62-857e-ebdd926bb3d2');
-    expect(again.restoreConfig).toHaveBeenCalledWith({ model: 'gpt-6-luna', effort: 'low' });
+    expect(again.restoreConfig).toHaveBeenCalledWith({
+      model: 'gpt-6-luna',
+      effort: 'low',
+      access: 'manual',
+    });
     expect(again.updates.find((u) => u.kind === 'config')).toMatchObject({
-      catalog: { current: { model: 'gpt-6-luna', effort: 'low' } },
+      catalog: { current: { model: 'gpt-6-luna', effort: 'low', access: 'manual' } },
     });
   });
 });

@@ -117,6 +117,7 @@ test.describe('preload', () => {
         'terminal',
         'claude',
         'codex',
+        'agents',
         'capabilities',
         'git',
         'project',
@@ -156,6 +157,7 @@ test.describe('preload', () => {
           'close',
           'onUpdated',
         ],
+        agents: ['getPreferences', 'setPreferences'],
         capabilities: ['list', 'markSeen', 'onChanged'],
         git: ['status', 'diff', 'stage', 'commit', 'preview', 'restore'],
         project: ['open', 'onUpdated'],
@@ -193,6 +195,8 @@ test.describe('IPC gate', () => {
       const api = window.api as unknown as {
         shell: { openExternal: (...a: unknown[]) => Promise<unknown> };
         app: { getInfo: (...a: unknown[]) => Promise<unknown> };
+        agents: { setPreferences: (...a: unknown[]) => Promise<unknown> };
+        claude: { configure: (...a: unknown[]) => Promise<unknown> };
       };
       const msg = (p: Promise<unknown>) =>
         p.then(
@@ -204,6 +208,16 @@ test.describe('IPC gate', () => {
         await msg(api.shell.openExternal({ url: 'https://example.com', cmd: 'calc' })),
         await msg(api.shell.openExternal()),
         await msg(api.app.getInfo({ extra: true })),
+        // Full access is never a default, and an access level is one of three names (5j.1)
+        await msg(api.agents.setPreferences({ defaultAccess: 'full' })),
+        await msg(
+          api.claude.configure({
+            id: '0f8fad5b-d9cb-469f-a165-70867728950e',
+            model: null,
+            effort: null,
+            access: 'bypassPermissions',
+          }),
+        ),
       ];
     });
     for (const e of errors) expect(e).toContain('[invalid-request]');

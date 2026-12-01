@@ -2,7 +2,7 @@
 // CC_REAL_CLAUDE=1 (it uses the signed-in account; the CI never runs it). Run it when a new Claude
 // Code version comes out, then add the version to TESTED_CLAUDE_VERSIONS:
 //   CC_REAL_CLAUDE=1 npx vitest run apps/desktop/src/main/claude/real-claude.smoke.test.ts
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { ErrorInput } from '@control-center/app-log';
@@ -85,4 +85,63 @@ it.skipIf(process.env.CC_REAL_CLAUDE !== '1')(
     }
   },
   60_000,
+);
+
+it.skipIf(process.env.CC_REAL_CLAUDE !== '1')(
+  'a real claude applies the three access levels from the next run (phase 5j.1)',
+  async () => {
+    const claude = resolveClaude();
+    expect(claude, 'claude on PATH').toBeDefined();
+    if (!claude) return;
+    const ws = realpathSync.native(mkdtempSync(join(tmpdir(), 'cc-real-access-')));
+    const data = mkdtempSync(join(tmpdir(), 'cc-real-data-'));
+    try {
+      const asked: string[] = [];
+      const reports: ErrorInput[] = [];
+      let wake = () => {};
+      const session: Awaited<ReturnType<typeof openClaudeSession>> = await openClaudeSession({
+        cwd: ws,
+        dataDir: data,
+        claude,
+        report: (r) => reports.push(r),
+        onEvents: () => {},
+        onPartial: () => {},
+        // every prompt is denied: only what the level applies by itself reaches the disk
+        onPermissions: (requests) => {
+          for (const r of requests) {
+            asked.push(r.tool);
+            session.respond(r.requestId, 'deny');
+          }
+        },
+        onStatus: (s) => s === 'idle' && wake(),
+      });
+      const turn = async (access: 'manual' | 'auto-edit' | 'full') => {
+        asked.length = 0;
+        const idle = new Promise<void>((r) => (wake = r));
+        session.send(
+          `Do exactly these two steps and nothing else: 1) use the Write tool to create edit-${access}.txt containing "x"; 2) use the Bash tool to run: node -e "require('fs').writeFileSync('cmd-${access}.txt','x')". If a step is denied, do not retry it.`,
+          { model: 'haiku', effort: null, access },
+        );
+        await idle;
+        return {
+          asked: [...new Set(asked)].sort(),
+          edit: existsSync(join(ws, `edit-${access}.txt`)),
+          command: existsSync(join(ws, `cmd-${access}.txt`)),
+        };
+      };
+      expect(await turn('manual')).toEqual({
+        asked: ['Bash', 'Write'],
+        edit: false,
+        command: false,
+      });
+      expect(await turn('auto-edit')).toEqual({ asked: ['Bash'], edit: true, command: false });
+      expect(await turn('full')).toEqual({ asked: [], edit: true, command: true });
+      await session.close();
+      expect(reports.filter((r) => /Access|FullAccess/.test(r.name ?? ''))).toEqual([]);
+    } finally {
+      rmSync(ws, { recursive: true, force: true });
+      rmSync(data, { recursive: true, force: true });
+    }
+  },
+  600_000,
 );

@@ -15,7 +15,7 @@ In ordine. Il riferimento tra parentesi è alla fase di `PIANO.md`. Le voci fatt
 
 **G2, adesso (5g chiusa il 2026-12-01):**
 
-- **[Claude] (5j.1)** Opus 5.5 · high, `feat/5j1-access-levels`. Livelli di accesso, conferma nativa di Full access, `worktree` nell'elenco della cronologia, ADR 0023. Si parte dal passo 0 con le CLI vere.
+- **[Claude] (5j.1)** Opus 5.5 · high, `feat/5j1-access-levels`. Implementata e verificata il 2026-12-01 (ADR 0023, test, E2E e CLI reali verdi). Resta: commit, PR e revisione incrociata di Codex con `gpt-6.2-astra` high (sicurezza).
 - **[Claude] (6.0)** Opus 5.5 · high, `feat/6-infra-contract`. Namespace `infra`, Engine API sulla named pipe, ADR 0024.
 - **[Codex] (5j.5)** `gpt-6.2-sol` · medium, `fix/5j5-ui-debt`. Le otto voci di debito UI elencate in `FASE_5j.md`.
 

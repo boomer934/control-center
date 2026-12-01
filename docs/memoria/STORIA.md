@@ -1,5 +1,16 @@
 # Storia del progetto
 
+## 2026-12-01 — 5j.1: livelli di accesso (Opus 5.5 · high)
+
+- **Fatto.** Branch `feat/5j1-access-levels`, non ancora committato. Manual, Accept edits e Full access per Claude e Codex dal turno successivo (ADR 0023):
+  - Claude riceve sempre `--permission-mode` (`manual`/`acceptEdits`/`bypassPermissions`) e la riga `init` deve confermarlo;
+  - Codex ripete `approvalPolicy` e `sandboxPolicy` in ogni `turn/start`; in Accept edits il main accetta da sé solo le patch dentro la radice senza link (`resolveEditablePath`);
+  - Full access passa da un dialogo nativo del main a ogni attivazione e non si riprende dalla cronologia;
+  - preferenza `defaultAccess` (`agents:*`), `worktree` nell'elenco della cronologia, `--permission-mode` obbligatorio nella sonda, `sandboxPolicy` e `move_path` nella base del protocollo Codex, selettore minimo "Access" nel composer.
+- **Decisioni.** Passo 0 con le CLI vere: Codex 0.171 ha l'override per turno (niente `thread/resume`). Claude 2.1.326 elenca `manual`, non `default`, e con `disableBypassPermissionsMode` ripiega su `default` senza errore: lo si legge dalla riga `init`. Accept edits di Claude applica anche `echo > file` nella cartella; quello di Codex fa chiedere ogni comando.
+- **Verifiche.** `pnpm verify` verde (739 test, 7 saltati). E2E `claude`, `codex`, `security`, `live-sessions` verdi (35). Prove reali verdi: `CC_REAL_CLAUDE=1` e `CC_REAL_CODEX=1` con i tre livelli; E2E con le CLI reali (`CC_REAL_CODEX_UI`, `CC_REAL_LIVE_SESSIONS`). Sonda reale `probe.mjs`: Claude 2.1.326 e 2.1.332, Codex 0.172.0 `compatible`. E2E del pacchetto 11/11 con `CC_USE_PREBUILT_PTY=1`: ha trovato `CC_E2E_CONFIRM` in un commento del bundle, tolto.
+- **Prossimo.** Commit e PR, revisione incrociata di Codex e `gpt-6.2-astra` high; poi 6.0.
+
 ## 2026-12-01 — Revisione a posteriori della 5g.2 e chiusura della 5g
 
 - **Fatto.** L'utente ha unito la PR #102 (5g.2, `9ce1126`) prima della revisione di Claude. `/code-review high` sul diff: 4 rilievi minori, nessuno bloccante, assegnati alla 5j.5. Su `main`: `pnpm verify` verde (700 test) ed E2E `live-sessions`, `claude`, `codex`, `security` verdi (32). Riallineata la PR #103 del piano a `main` (conflitto in `STORIA.md`).

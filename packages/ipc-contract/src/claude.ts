@@ -4,7 +4,7 @@
 // runs (see apps/desktop/src/main/claude and ADR 0009).
 import { agentEventSchema } from '@control-center/event-schema';
 import { z } from 'zod';
-import { AgentCatalogSchema, AgentConfigSchema } from './agent-config';
+import { AgentAccessNoticeSchema, AgentCatalogSchema, AgentConfigSchema } from './agent-config';
 import { GitCheckpointSchema, GitErrorSchema } from './git';
 import { WorkspaceIdSchema } from './workspace';
 
@@ -44,7 +44,10 @@ export const ClaudeSendResultSchema = z.enum([
 ]);
 export type ClaudeSendResult = z.infer<typeof ClaudeSendResultSchema>;
 
-/** Model and effort for the next turns (phase 5f): checked in main against the session's catalog. */
+/**
+ * Model, effort and access level for the next turns (phases 5f and 5j.1): checked in main against
+ * the session's catalog; `full` also needs the user's answer to a native dialog of the main.
+ */
 export const ClaudeConfigureSchema = ClaudeTargetSchema.extend(AgentConfigSchema.shape);
 
 export const ClaudeStatusSchema = z.enum(['idle', 'running', 'closed']);
@@ -116,6 +119,8 @@ export const ClaudeHistoryListSchema = z
       id: z.uuid(),
       title: z.string().max(120),
       updatedAt: z.iso.datetime(),
+      /** The worktree of the session's first opening (phase 5j.1), when the history saved it. */
+      worktree: ClaudeWorktreeSchema.omit({ kind: true }).optional(),
     }),
   )
   .max(25);
@@ -154,6 +159,8 @@ export const ClaudeUpdateSchema = z.discriminatedUnion('kind', [
   ClaudeTargetSchema.extend({
     kind: z.literal('config'),
     catalog: AgentCatalogSchema,
+    /** Why the access level is not the user's last choice (phase 5j.1). */
+    notice: AgentAccessNoticeSchema.optional(),
   }),
 ]);
 export type ClaudeUpdate = z.infer<typeof ClaudeUpdateSchema>;

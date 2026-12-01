@@ -19,6 +19,15 @@ export function e2eMachineSnapshot(): MachineSnapshot | undefined {
   };
 }
 
+/**
+ * The answer to the native dialog before Full access (phase 5j.1), for the E2E tests only:
+ * `accept` or `cancel`; anything else shows the real dialog.
+ */
+export function e2eConfirmFullAccess(): boolean | undefined {
+  const answer = process.env.CC_E2E_CONFIRM;
+  return answer === 'accept' ? true : answer === 'cancel' ? false : undefined;
+}
+
 export function e2eOllamaPort(): number | undefined {
   const port = Number(process.env.CC_E2E_OLLAMA_PORT);
   return Number.isInteger(port) && port > 0 && port <= 65_535 ? port : undefined;

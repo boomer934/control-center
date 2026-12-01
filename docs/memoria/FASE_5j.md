@@ -69,6 +69,12 @@ Segnalazioni dell'utente del 2026-12-01, confermate nel codice:
   - `CC_REAL_CLAUDE=1` e `CC_REAL_CODEX=1` con i tre livelli;
   - `pnpm verify`.
 - **Revisione:** Codex, incrociata; `gpt-6.2-astra` high (sicurezza).
+- **Esito (2026-12-01, `feat/5j1-access-levels`, ADR 0023).** Scostamenti decisi al passo 0:
+  - Manual passa `--permission-mode manual`, la scelta elencata da `--help` (riportata come `default` nella riga `init`), non `default`;
+  - con `disableBypassPermissionsMode` Claude non rifiuta: ripiega su `default`, e il main lo legge dalla riga `init`;
+  - Codex usa l'override per turno (`approvalPolicy` + `sandboxPolicy`), ripetuto a ogni turno con la sandbox riportata dal thread;
+  - Accept edits di Codex controlla i percorsi sulla radice della sessione (il workspace), più stretta della radice del worktree;
+  - in attesa dell'`AccessPicker` (5j.2/5j.3) il composer ha un `<select>` "Access" minimo e l'avviso del livello.
 
 ## 5j.2 · Fondamenta di design (Claude)
 

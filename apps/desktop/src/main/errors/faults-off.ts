@@ -7,6 +7,10 @@ export function e2eMachineSnapshot(): undefined {
   return undefined;
 }
 
+export function e2eConfirmFullAccess(): undefined {
+  return undefined;
+}
+
 export function e2eOllamaPort(): undefined {
   return undefined;
 }

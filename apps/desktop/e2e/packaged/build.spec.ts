@@ -58,6 +58,8 @@ test('the production code has no E2E fault injectors', () => {
     expect(text, p).not.toContain('e2e main uncaught exception');
     expect(text, p).not.toContain('e2e renderer window error');
     expect(text, p).not.toContain('E2E_MARK');
+    // the E2E answer to the Full access dialog never reaches a packaged build (phase 5j.1)
+    expect(text, p).not.toContain('CC_E2E_CONFIRM');
   }
 });
 

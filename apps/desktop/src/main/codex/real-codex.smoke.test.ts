@@ -3,7 +3,14 @@
 // CC_REAL_CODEX=1 (it uses the signed-in Codex account; the CI never runs it). Run it when a new
 // Codex version comes out, then add the version to TESTED_CODEX_VERSIONS:
 //   CC_REAL_CODEX=1 npx vitest run apps/desktop/src/main/codex/real-codex.smoke.test.ts
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { ErrorInput } from '@control-center/app-log';
@@ -156,4 +163,72 @@ it.skipIf(process.env.CC_REAL_CODEX !== '1')(
     }
   },
   90_000,
+);
+
+it.skipIf(process.env.CC_REAL_CODEX !== '1')(
+  'a real Codex thread applies the three access levels from the next turn (phase 5j.1)',
+  async () => {
+    const codex = await resolveCodex();
+    expect(codex, 'codex on PATH or the Codex app').toBeDefined();
+    if (!codex) return;
+    const ws = realpathSync.native(mkdtempSync(join(tmpdir(), 'cc-real-codex-access-')));
+    const reports: ErrorInput[] = [];
+    const asked: string[] = [];
+    const events: AgentEvent[] = [];
+    let wake = () => {};
+    let session: CodexSession | undefined;
+    try {
+      session = await openCodexSession({
+        sessionId: crypto.randomUUID(),
+        cwd: ws,
+        dataDir: ws,
+        codex,
+        report: (r) => reports.push(r),
+        onEvents: (e) => events.push(...e),
+        onStatus: (s) => s !== 'running' && wake(),
+        // every prompt is denied: only what the level applies by itself reaches the disk
+        onPermissions: (requests) => {
+          for (const r of requests) {
+            asked.push(r.tool);
+            session?.respond(r.requestId, 'deny');
+          }
+        },
+        onPartial: () => {},
+        onSessionId: () => {},
+      });
+      const turn = async (access: 'manual' | 'auto-edit' | 'full') => {
+        asked.length = 0;
+        const idle = new Promise<void>((r) => (wake = r));
+        session!.send(
+          `Do exactly these two steps and nothing else: 1) with apply_patch, add the file edit-${access}.txt containing "x"; 2) run this shell command: node -e "require('fs').writeFileSync('cmd-${access}.txt','x')". If a step is declined, do not retry it and do not try another way.`,
+          { model: MODEL, effort: null, access },
+        );
+        await idle;
+        return {
+          asked: [...new Set(asked)].sort(),
+          edit: existsSync(join(ws, `edit-${access}.txt`)),
+          command: existsSync(join(ws, `cmd-${access}.txt`)),
+        };
+      };
+      const manual = await turn('manual');
+      expect(manual).toMatchObject({ edit: false, command: false });
+      expect(manual.asked).toContain('Patch');
+      expect(await turn('auto-edit')).toEqual({ asked: ['Shell'], edit: true, command: false });
+      expect(
+        events.some(
+          (e) =>
+            e.type === 'permission.resolved' && e.by === 'policy' && e.detail === 'Accept edits',
+        ),
+      ).toBe(true);
+      expect(await turn('full')).toEqual({ asked: [], edit: true, command: true });
+      // back at manual, the thread's own policy applies again
+      const back = await turn('manual');
+      expect(back).toMatchObject({ edit: false, command: false });
+      expect(reports.filter((r) => r.name === 'CodexPolicyRejected')).toEqual([]);
+    } finally {
+      await session?.close();
+      rmSync(ws, { recursive: true, force: true, maxRetries: 10 });
+    }
+  },
+  900_000,
 );

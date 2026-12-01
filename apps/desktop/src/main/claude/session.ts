@@ -14,7 +14,7 @@ import {
   type AgentEvent,
   type ErrorDraft,
 } from '@control-center/event-schema';
-import type { AgentConfig } from '@control-center/ipc-contract';
+import type { AgentAccessNotice, AgentConfig } from '@control-center/ipc-contract';
 import {
   MAX_CLAUDE_PARTIAL_CHARS,
   type ClaudePermission,
@@ -36,7 +36,12 @@ import { closePipesAfterExit } from '../agents/child-pipes';
 import { createProcessGroup, DRAIN_MS } from '../agents/process-group';
 import { ClaudeNativeSessionId } from './history';
 import { parseClaudeInitLine } from './catalog';
-import { claudeConfigArgs } from './models';
+import {
+  CLAUDE_PERMISSION_MODES,
+  claudeConfigArgs,
+  permissionModeRank,
+  samePermissionMode,
+} from './models';
 import { createClaudePermissions } from './permissions';
 import {
   createSessionDir,
@@ -75,6 +80,11 @@ export interface ClaudeSessionOptions {
    * 5h.2), for the capability inventory as an additive read.
    */
   onCapabilities?: (read: NonNullable<ReturnType<typeof parseClaudeInitLine>>) => void;
+  /**
+   * The run's `init` line reported another permission mode than the access level asked for
+   * (phase 5j.1): the session falls back to `manual`. A wider mode also stops the run.
+   */
+  onAccessRefused?: (notice: AgentAccessNotice) => void;
   testedVersions?: readonly string[];
   now?: () => Date;
 }
@@ -124,10 +134,11 @@ const CLOSE_WAIT_MS = 3000;
 
 const warnedVersions = new Set<string>();
 
-const DEFAULT_CONFIG: AgentConfig = { model: null, effort: null };
+const DEFAULT_CONFIG: AgentConfig = { model: null, effort: null, access: 'manual' };
 const runConfig = (config: AgentConfig) => ({
   model: config.model ?? undefined,
   effort: config.effort ?? undefined,
+  access: config.access,
 });
 
 /** One Console line for a batch of refused hook messages: codes and counts, nothing else. */
@@ -169,6 +180,9 @@ export async function openClaudeSession(options: ClaudeSessionOptions): Promise<
         buffer: string;
         discardingLine: boolean;
         stopping: boolean;
+        /** The permission mode the run was started with; checked against its `init` line. */
+        mode: string;
+        modeChecked: boolean;
         /** The run's one teardown, shared by interrupt, close and a failed stdin write. */
         teardown?: Teardown;
         done: Promise<void>;
@@ -330,6 +344,10 @@ export async function openClaudeSession(options: ClaudeSessionOptions): Promise<
         const read = parseClaudeInitLine(l);
         if (read) options.onCapabilities(read);
       }
+      if (run && !run.modeChecked) {
+        run.modeChecked = true;
+        checkPermissionMode(run, l.permissionMode);
+      }
       const version = typeof l.claude_code_version === 'string' ? l.claude_code_version : '';
       if (version && !tested.includes(version) && !warnedVersions.has(version)) {
         warnedVersions.add(version);
@@ -349,6 +367,32 @@ export async function openClaudeSession(options: ClaudeSessionOptions): Promise<
       permissions.clear();
       run?.child.stdin?.end(); // the turn is over: let the process exit
     }
+  };
+
+  /**
+   * The mode Claude Code reports is the one asked for. Claude falls back to `default` without an
+   * error when its settings forbid `bypassPermissions`: the session then drops to `manual` and
+   * says why. A mode wider than the one asked for (a setting or a CLI change the app does not
+   * know) stops the run before it can act. A line without the field cannot be checked.
+   */
+  const checkPermissionMode = (current: NonNullable<typeof run>, reported: unknown) => {
+    if (typeof reported !== 'string' || samePermissionMode(reported, current.mode)) return;
+    const wider = permissionModeRank(reported) > permissionModeRank(current.mode);
+    const shown = clean(reported).slice(0, 40);
+    if (wider) stopRun(current);
+    const notice: AgentAccessNotice =
+      !wider && current.mode === CLAUDE_PERMISSION_MODES.full
+        ? 'full-disabled'
+        : 'access-not-applied';
+    report({
+      kind: 'claude-setup',
+      name: notice === 'full-disabled' ? 'FullAccessDisabled' : 'AccessNotApplied',
+      message:
+        notice === 'full-disabled'
+          ? 'Full access is disabled by your Claude settings: the session is back to Manual'
+          : `Claude Code reported permission mode ${shown} instead of ${current.mode}: ${wider ? 'the turn was stopped and ' : ''}the session is back to Manual`,
+    });
+    options.onAccessRefused?.(notice);
   };
 
   const onStdout = (chunk: string) => {
@@ -389,7 +433,13 @@ export async function openClaudeSession(options: ClaudeSessionOptions): Promise<
       ...claudeConfigArgs(config),
     ];
     emit(live.startRun(now(), runConfig(config)));
-    const state = { buffer: '', discardingLine: false, stopping: false } as NonNullable<typeof run>;
+    const state = {
+      buffer: '',
+      discardingLine: false,
+      stopping: false,
+      mode: CLAUDE_PERMISSION_MODES[config.access ?? 'manual'],
+      modeChecked: false,
+    } as NonNullable<typeof run>;
     state.done = new Promise<void>((resolve) => {
       state.child = superviseChild({
         name: 'claude',

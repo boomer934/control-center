@@ -26,6 +26,10 @@ Usage: claude [options] [prompt]
   --settings <path-or-json>            Settings
   --verbose                            Enable verbose output
   --include-partial-messages           Include streaming chunks
+  --permission-mode <mode>             Permission mode to use for the session
+                                       (choices: "acceptEdits", "auto",
+                                       "bypassPermissions", "manual",
+                                       "dontAsk", "plan")
 `;
 
 const object = (properties = {}, required) => ({ type: 'object', properties, required });
@@ -93,6 +97,7 @@ describe('CLI compatibility probe', () => {
     expect(checkClaudeHelp(claudeHelp, true)).toEqual({
       status: 'compatible',
       missingFlags: [],
+      missingModes: [],
       efforts: ['low', 'medium', 'high', 'xhigh', 'max'],
       removedEfforts: [],
     });
@@ -100,6 +105,14 @@ describe('CLI compatibility probe', () => {
     expect(checkClaudeHelp(claudeHelp.replace('  --effort', '  --other'), true)).toMatchObject({
       status: 'broken',
       missingFlags: ['--effort'],
+    });
+    // the access levels need their three permission modes (phase 5j.1)
+    expect(
+      checkClaudeHelp(claudeHelp.replace('  --permission-mode', '  --other-mode'), true),
+    ).toMatchObject({ status: 'broken', missingFlags: ['--permission-mode'] });
+    expect(checkClaudeHelp(claudeHelp.replace('"bypassPermissions", ', ''), true)).toMatchObject({
+      status: 'broken',
+      missingModes: ['bypassPermissions'],
     });
     expect(checkClaudeHelp(claudeHelp.replace(', xhigh', ''), true)).toMatchObject({
       status: 'changed',

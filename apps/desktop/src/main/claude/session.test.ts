@@ -1,7 +1,7 @@
 // Integration tests of the Claude session: the fake `claude` replays a recording, runs the hook
 // commands of the session's settings, the real hook script delivers them over the named pipe,
 // and the session turns stream and hooks into AgentEvents.
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { connect } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -125,13 +125,15 @@ describe('Claude session with the fake claude', () => {
       .map((l) => JSON.parse(l) as string[]);
     expect(runs).toHaveLength(3);
     expect(runs[1]).not.toContain('--model');
-    expect(runs[2]?.slice(-6)).toEqual([
+    expect(runs[2]?.slice(-8)).toEqual([
       '--resume',
       claudeId,
       '--model',
       'opus',
       '--effort',
       'high',
+      '--permission-mode',
+      'manual',
     ]);
     expect(h.events.slice(thirdRun, thirdRun + 2)).toMatchObject([
       { type: 'session.configChanged', model: 'opus', effort: 'high', by: 'user' },
@@ -150,7 +152,7 @@ describe('Claude session with the fake claude', () => {
     // inline JSON with the hook command, never a file path
     expect(JSON.parse(runs[0]?.[7] ?? '')).toHaveProperty('hooks.PreToolUse');
     expect(runs[0]).not.toContain('--resume');
-    expect(runs[1]?.slice(-2)).toEqual(['--resume', claudeId]);
+    expect(runs[1]?.slice(-4)).toEqual(['--resume', claudeId, '--permission-mode', 'manual']);
     expect(h.events[firstRun]).toMatchObject({ type: 'session.started', seq: firstRun });
     checkTimeline(h.events);
   }, 60_000);
@@ -342,4 +344,88 @@ describe('Claude session with the fake claude', () => {
     expect(h.events.at(-1)).toMatchObject({ type: 'session.ended', ok: true });
     checkTimeline(h.events);
   }, 60_000);
+});
+
+describe('access levels (phase 5j.1)', () => {
+  const runArgs = (log: string) =>
+    readFileSync(log, 'utf8')
+      .trim()
+      .split('\n')
+      .map((l) => JSON.parse(l) as string[]);
+  const modeOf = (args: string[] | undefined) => args?.[args.indexOf('--permission-mode') + 1];
+
+  it('passes the permission mode of each level, from the next run', async () => {
+    const log = join(tempDir('cc-argv-'), 'argv.jsonl');
+    const h = await open('sessione-01', {
+      fakeEnv: { FAKE_CLAUDE_MODE: 'configuration', FAKE_CLAUDE_ARGV_LOG: log },
+    });
+    for (const access of ['manual', 'auto-edit', 'full'] as const) {
+      expect(h.session.send(access, { model: null, effort: null, access })).toBe('started');
+      await h.idle();
+    }
+    expect(runArgs(log).map(modeOf)).toEqual(['manual', 'acceptEdits', 'bypassPermissions']);
+    // the timeline records each change of level, with the one before
+    const changes = h.events.filter((e) => e.type === 'session.configChanged');
+    expect(changes).toMatchObject([
+      { access: 'auto-edit', by: 'user' },
+      { access: 'full', previousAccess: 'auto-edit', by: 'user' },
+    ]);
+    expect(h.events.filter((e) => e.type === 'session.started')).toMatchObject([
+      { permissionMode: 'default' },
+      { permissionMode: 'acceptEdits' },
+      { permissionMode: 'bypassPermissions' },
+    ]);
+  });
+
+  it('applies an edit inside the folder without asking under Accept edits', async () => {
+    const asked: unknown[] = [];
+    const cwd = tempDir('cc-ws-');
+    mkdirSync(join(cwd, 'src'));
+    const h = await open('sessione-01', {
+      cwd,
+      fakeEnv: { FAKE_CLAUDE_MODE: 'permissions' },
+      onPartial: () => {},
+      onPermissions: (requests) => asked.push(...requests),
+    });
+    const access = { model: null, effort: null, access: 'auto-edit' } as const;
+    expect(h.session.send('[worktree-write]', access)).toBe('started');
+    await h.idle();
+    expect(asked).toEqual([]);
+    expect(readFileSync(join(cwd, 'src', 'index.ts'), 'utf8')).toContain('Claude');
+  });
+
+  it('falls back to Manual when Claude settings forbid Full access', async () => {
+    const refused: string[] = [];
+    const h = await open('sessione-01', {
+      fakeEnv: { FAKE_CLAUDE_MODE: 'configuration', FAKE_CLAUDE_NO_BYPASS: '1' },
+      onAccessRefused: (notice) => refused.push(notice),
+    });
+    h.session.send('go', { model: null, effort: null, access: 'full' });
+    await h.idle();
+    expect(refused).toEqual(['full-disabled']);
+    expect(h.reports).toContainEqual(
+      expect.objectContaining({ kind: 'claude-setup', name: 'FullAccessDisabled' }),
+    );
+    // the run itself went on: Claude runs it at `default`, which asks
+    expect(h.events.at(-1)).toMatchObject({ type: 'session.ended', ok: true });
+  });
+
+  it('stops a run whose reported mode is wider than the level asked for', async () => {
+    const refused: string[] = [];
+    // a run that would wait for ever: only the app's stop ends it
+    const h = await open('sessione-02', {
+      fakeEnv: {
+        FAKE_CLAUDE_MODE: 'hang',
+        FAKE_CLAUDE_REPORTED_MODE: 'bypassPermissions',
+      },
+      onAccessRefused: (notice) => refused.push(notice),
+    });
+    h.session.send('go', { model: null, effort: null, access: 'manual' });
+    await h.idle();
+    expect(refused).toEqual(['access-not-applied']);
+    expect(h.reports).toContainEqual(
+      expect.objectContaining({ kind: 'claude-setup', name: 'AccessNotApplied' }),
+    );
+    expect(h.events.at(-1)).toMatchObject({ type: 'session.ended', reason: 'interrupted' });
+  }, 30_000);
 });

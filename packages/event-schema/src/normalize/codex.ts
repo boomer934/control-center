@@ -4,10 +4,16 @@
 // A session is a series of turns on one thread: each turn opens with `session.started` (on the
 // server's `turn/started`) and closes with `session.ended` (on `turn/completed`, or when the app
 // gives up on it), and `seq` keeps counting across turns, as in LiveClaudeSession.
-import { modelIdSchema, effortSchema, SCHEMA_VERSION, type AgentEvent } from '../schema';
+import {
+  agentAccessSchema,
+  modelIdSchema,
+  effortSchema,
+  SCHEMA_VERSION,
+  type AgentEvent,
+} from '../schema';
 import type { ErrorDraft } from '../stack';
 import { EPOCH, failingCount, isObj, makeTools, num, short, str, type Obj } from './common';
-import type { LiveSessionContext, RunConfig } from './live';
+import { runConfigChanged, type LiveSessionContext, type RunConfig } from './live';
 
 type Draft = AgentEvent extends infer E
   ? E extends AgentEvent
@@ -33,6 +39,7 @@ interface Turn {
 
 const validModel = (v: unknown) => modelIdSchema.safeParse(v).data;
 const validEffort = (v: unknown) => effortSchema.safeParse(v).data;
+const validAccess = (v: unknown) => agentAccessSchema.safeParse(v).success;
 const planStatuses = new Map([
   ['pending', 'Pending'],
   ['inProgress', 'In progress'],
@@ -95,7 +102,11 @@ export class LiveCodexSession {
 
   /** The choice of the session's earlier turns, when it resumes from the history. */
   restoreConfig(config: RunConfig): void {
-    this.config = { model: config.model, effort: config.effort };
+    this.config = {
+      model: config.model,
+      effort: config.effort,
+      access: config.access ?? this.config?.access,
+    };
   }
 
   /**
@@ -111,8 +122,8 @@ export class LiveCodexSession {
   ): AgentEvent[] {
     const out = this.turn ? this.endTurn(at) : [];
     this.turn = {
-      config: { model: config.model, effort: config.effort },
-      effective: { model: effective.model, effort: effective.effort },
+      config: { model: config.model, effort: config.effort, access: config.access },
+      effective: { model: effective.model, effort: effective.effort, access: config.access },
       cliVersion,
       started: false,
       ended: false,
@@ -207,13 +218,25 @@ export class LiveCodexSession {
     return out;
   }
 
-  /** The user answered an approval request (or the turn ended and the app cancelled it). */
+  /**
+   * The user answered an approval request (or the turn ended and the app cancelled it). `by:
+   * 'policy'`: the app decided by itself under the session's access level (phase 5j.1), and
+   * `detail` names the level.
+   */
   approvalResolved(
-    request: { toolUseId: string; tool: string; decision: 'allowed' | 'denied' },
+    request: {
+      toolUseId: string;
+      tool: string;
+      decision: 'allowed' | 'denied';
+      by?: 'user' | 'policy';
+      detail?: string;
+    },
     at: string,
   ): AgentEvent[] {
+    const turn = this.turn;
     const out: AgentEvent[] = [];
-    if (!this.turn || this.turn.ended) return out;
+    if (!turn || turn.ended) return out;
+    this.ensureStarted(turn, at, out);
     this.emit(
       {
         type: 'permission.resolved',
@@ -221,7 +244,8 @@ export class LiveCodexSession {
         toolUseId: request.toolUseId,
         tool: request.tool,
         decision: request.decision,
-        by: 'user',
+        by: request.by ?? 'user',
+        ...(request.detail ? { detail: request.detail } : {}),
       },
       out,
     );
@@ -276,10 +300,7 @@ export class LiveCodexSession {
   private applyConfig(turn: Turn, at: string, out: AgentEvent[]): void {
     const next = turn.config;
     const before = this.config;
-    const changed =
-      before === undefined
-        ? next.model !== undefined || next.effort !== undefined
-        : before.model !== next.model || before.effort !== next.effort;
+    const changed = runConfigChanged(before, next);
     this.config = next;
     if (!changed) return;
     const model = validModel(next.model);
@@ -292,8 +313,10 @@ export class LiveCodexSession {
         timestamp: at,
         ...(model ? { model } : {}),
         ...(effort ? { effort } : {}),
+        ...(validAccess(next.access) ? { access: next.access } : {}),
         ...(previousModel ? { previousModel } : {}),
         ...(previousEffort ? { previousEffort } : {}),
+        ...(validAccess(before?.access) ? { previousAccess: before?.access } : {}),
         by: 'user',
       },
       out,

@@ -1,0 +1,113 @@
+// What an agent may write without asking under Accept edits (phase 5j.1, ADR 0023): inside the
+// session's root, existing or not, reached without any link. Real folders, junctions and hard
+// links on the disk, as Codex would meet them.
+import {
+  linkSync,
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import { resolveEditablePath, type WorkspaceRoot } from './paths';
+
+const dirs: string[] = [];
+afterEach(() => {
+  for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true, maxRetries: 10 });
+});
+function tempRoot(): WorkspaceRoot {
+  const dir = realpathSync.native(mkdtempSync(join(tmpdir(), 'cc-edit-')));
+  dirs.push(dir);
+  return dir as WorkspaceRoot;
+}
+
+describe('resolveEditablePath', () => {
+  it('accepts new and existing regular files inside the root', async () => {
+    const root = tempRoot();
+    mkdirSync(join(root, 'src'));
+    writeFileSync(join(root, 'src', 'a.ts'), 'a');
+    await expect(resolveEditablePath(root, 'src/a.ts')).resolves.toBe(join(root, 'src', 'a.ts'));
+    await expect(resolveEditablePath(root, join(root, 'src', 'a.ts'))).resolves.toBe(
+      join(root, 'src', 'a.ts'),
+    );
+    // created by the edit, folders included
+    await expect(resolveEditablePath(root, 'src/new/b.ts')).resolves.toBe(
+      join(root, 'src', 'new', 'b.ts'),
+    );
+  });
+
+  it.each([
+    ['the root itself', '.'],
+    ['a parent', '../x.ts'],
+    ['a climb back out', 'src/../../x.ts'],
+    ['another drive', 'Z:\\x.ts'],
+    ['an alternate data stream', 'a.ts:hidden'],
+    ['a device name', 'src/con.ts'],
+    ['a trailing dot', 'src/a.ts.'],
+    ['a device path', '\\\\?\\C:\\x.ts'],
+  ])('refuses %s', async (_name, input) => {
+    const root = tempRoot();
+    mkdirSync(join(root, 'src'));
+    await expect(resolveEditablePath(root, input)).resolves.toBeNull();
+  });
+
+  it('refuses a path through a junction, even to a folder inside the root', async () => {
+    const root = tempRoot();
+    const outside = tempRoot();
+    mkdirSync(join(root, 'inner'));
+    symlinkSync(outside, join(root, 'out'), 'junction');
+    symlinkSync(join(root, 'inner'), join(root, 'alias'), 'junction');
+    await expect(resolveEditablePath(root, 'out/x.ts')).resolves.toBeNull();
+    await expect(resolveEditablePath(root, 'alias/x.ts')).resolves.toBeNull();
+    await expect(resolveEditablePath(root, 'out')).resolves.toBeNull();
+  });
+
+  it('refuses a file with another hard link, which may live outside the root', async () => {
+    const root = tempRoot();
+    const outside = tempRoot();
+    writeFileSync(join(outside, 'secret.txt'), 's');
+    linkSync(join(outside, 'secret.txt'), join(root, 'linked.txt'));
+    await expect(resolveEditablePath(root, 'linked.txt')).resolves.toBeNull();
+  });
+
+  it('refuses a folder where a file is expected, and a file in the middle of a path', async () => {
+    const root = tempRoot();
+    mkdirSync(join(root, 'dir'));
+    writeFileSync(join(root, 'file.ts'), 'f');
+    await expect(resolveEditablePath(root, 'dir')).resolves.toBeNull();
+    await expect(resolveEditablePath(root, 'file.ts/x.ts')).resolves.toBeNull();
+  });
+
+  it('refuses a symbolic link, and anything the file system will not tell', async () => {
+    const root = tempRoot();
+    const link = {
+      lstat: async () => ({
+        isSymbolicLink: () => true,
+        isDirectory: () => false,
+        isFile: () => true,
+        nlink: 1,
+      }),
+      realpath: async (p: string) => p,
+    };
+    await expect(resolveEditablePath(root, 'a.ts', link)).resolves.toBeNull();
+    const denied = {
+      lstat: async () => {
+        throw Object.assign(new Error('denied'), { code: 'EACCES' });
+      },
+      realpath: async (p: string) => p,
+    };
+    await expect(resolveEditablePath(root, 'a.ts', denied)).resolves.toBeNull();
+    // an alias the canonical path does not keep (8.3 name, other reparse point)
+    const aliased = {
+      lstat: async () => {
+        throw Object.assign(new Error('missing'), { code: 'ENOENT' });
+      },
+      realpath: async () => 'C:\\Elsewhere',
+    };
+    await expect(resolveEditablePath(root, 'a.ts', aliased)).resolves.toBeNull();
+  });
+});

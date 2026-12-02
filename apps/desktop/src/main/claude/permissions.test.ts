@@ -1,6 +1,7 @@
 import { makeTextCleaner } from '@control-center/event-schema';
 import {
   ClaudePermissionSchema,
+  MAX_CLAUDE_EDIT_CONFIRM_CHARS,
   MAX_CLAUDE_PERMISSION_DETAILS,
   type ClaudePermission,
 } from '@control-center/ipc-contract/claude';
@@ -330,6 +331,48 @@ describe('edited arguments (phase 5i.2)', () => {
     yes(true);
     expect(await answer).toBe('stale');
     expect(h.write).not.toHaveBeenCalled();
+  });
+
+  it('edits only what the dialog can show whole', async () => {
+    const h = harness();
+    const long = 'x'.repeat(MAX_CLAUDE_EDIT_CONFIRM_CHARS);
+    h.permissions.receive(toolCall('w', 'Write', { file_path: `${ROOT}\\a.ts`, content: long }));
+    expect(h.last()[0]).toMatchObject({ locked: 'too-large' });
+    h.permissions.receive(toolCall('b', 'Bash', { command: 'echo one' }));
+    const bash = h.last().find((item) => item.tool === 'Bash')!;
+    expect(
+      await h.permissions.respond(bash.requestId, 'approve', { kind: 'bash', command: long + '!' }),
+    ).toBe('invalid-edit');
+    expect(h.confirm).not.toHaveBeenCalled();
+  });
+
+  it('resolves the destination again after the dialog', async () => {
+    const links: string[] = [];
+    const h = harness(undefined, fakeFs(links));
+    h.permissions.receive(
+      toolCall('w', 'Write', { file_path: `${ROOT}\\src\\a.ts`, content: '1' }),
+    );
+    const id = h.last()[0]!.requestId;
+    // while the dialog is open, the folder becomes a junction out of the worktree
+    h.confirm.mockImplementationOnce(async () => {
+      links.push(`${ROOT}\\src`);
+      return true;
+    });
+    const edit = { kind: 'write' as const, path: 'src/a.ts', content: '2' };
+    expect(await h.permissions.respond(id, 'approve', edit)).toBe('invalid-edit');
+    expect(h.write).not.toHaveBeenCalled();
+    links.length = 0;
+    expect(await h.permissions.respond(id, 'approve', edit)).toBe('resolved');
+  });
+
+  it('names the file a request writes, for the inspector of the map', () => {
+    const h = harness(makeTextCleaner(ROOT));
+    h.permissions.receive(
+      toolCall('w', 'Write', { file_path: `${ROOT}\\src\\a.ts`, content: "import './b.ts'" }),
+    );
+    h.permissions.receive(toolCall('o', 'Write', { file_path: 'C:\\other\\a.ts', content: '' }));
+    h.permissions.receive(toolCall('b', 'Bash', { command: 'cat src/a.ts' }));
+    expect(h.last().map((item) => item.files)).toEqual([['src/a.ts'], undefined, undefined]);
   });
 
   it('cleans each value of the preview before it becomes JSON', () => {

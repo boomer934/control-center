@@ -245,6 +245,8 @@ describe('openCodexSession', () => {
     expect(request).toMatchObject({ tool: 'Patch' });
     expect(request.details).toContain('src/app.ts');
     expect(request.details).toContain('Edit the app');
+    // the inspector of the map finds the request from the file node by these (phase 5i.2)
+    expect(request.files).toEqual(['src/app.ts']);
     expect(h.session.respond(request.requestId, 'session')).toBe('resolved');
     await h.idle();
     expect(h.events.filter((e) => e.type === 'file.written')).toHaveLength(1);

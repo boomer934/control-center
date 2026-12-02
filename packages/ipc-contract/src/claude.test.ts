@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { ClaudeRespondSchema, MAX_CLAUDE_EDIT_CHARS } from './claude';
+import {
+  claudeEditSummary,
+  ClaudeRespondSchema,
+  MAX_CLAUDE_EDIT_CHARS,
+  MAX_CLAUDE_EDIT_CONFIRM_CHARS,
+} from './claude';
 import { CodexRespondSchema } from './codex';
 
 const base = {
@@ -29,6 +34,26 @@ describe('permission decisions with edited arguments (phase 5i.2)', () => {
       parse({ kind: 'edit', path: 'a.ts', oldString: '', newString: 'b', replaceAll: false }),
     ).toBe(false);
     expect(parse({ kind: 'multi-edit', path: 'a.ts', edits: [] })).toBe(false);
+  });
+
+  it('refuses edited arguments longer than the confirmation shows', () => {
+    const parse = (command: string) =>
+      ClaudeRespondSchema.safeParse({
+        ...base,
+        choice: 'approve',
+        edit: { kind: 'bash', command },
+      }).success;
+    expect(parse('x'.repeat(MAX_CLAUDE_EDIT_CONFIRM_CHARS))).toBe(true);
+    expect(parse('x'.repeat(MAX_CLAUDE_EDIT_CONFIRM_CHARS + 1))).toBe(false);
+    expect(
+      claudeEditSummary({
+        kind: 'edit',
+        path: 'a.ts',
+        oldString: 'a',
+        newString: 'b',
+        replaceAll: true,
+      }),
+    ).toBe('File: a.ts\n\nReplace every match of:\na\nWith:\nb');
   });
 
   it('never lets a Codex decision carry edited arguments', () => {

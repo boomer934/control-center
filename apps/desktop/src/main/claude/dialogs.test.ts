@@ -1,5 +1,6 @@
+import { MAX_CLAUDE_EDIT_CONFIRM_CHARS } from '@control-center/ipc-contract/claude';
 import { describe, expect, it } from 'vitest';
-import { CONFIRM_BUTTON, editDialog, MAX_SHOWN } from './dialogs';
+import { CONFIRM_BUTTON, editDialog } from './dialogs';
 
 const worktree = { kind: 'worktree' as const, name: 'ClaudeTree', branch: 'main' };
 
@@ -15,14 +16,14 @@ describe('editDialog (phase 5i.2)', () => {
     expect(options.buttons?.[CONFIRM_BUTTON]).toBe('Send edited');
   });
 
-  it('says how much of a long text it leaves out', () => {
-    const summary = 'x'.repeat(MAX_SHOWN + 10);
+  it('shows the longest arguments the contract allows whole', () => {
+    const summary = `${'x'.repeat(MAX_CLAUDE_EDIT_CONFIRM_CHARS - 1)}!`;
     const options = editDialog({
       tool: 'Write',
       summary,
       worktree: { kind: 'worktree', name: 'w', branch: null },
     });
-    expect(options.detail).toContain('… and 10 more characters');
+    expect(options.detail).toContain(summary);
     expect(options.message).toContain(' in w?');
   });
 });

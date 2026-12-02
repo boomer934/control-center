@@ -23,6 +23,7 @@ import type { AgentAccess, AgentConfig, AgentModel } from '@control-center/ipc-c
 import {
   MAX_CLAUDE_PARTIAL_CHARS,
   MAX_CLAUDE_PERMISSION_DETAILS,
+  MAX_CLAUDE_MULTI_EDITS,
   MAX_CLAUDE_PERMISSION_REQUESTS,
   type ClaudePermission,
   type ClaudePermissionChoice,
@@ -392,6 +393,14 @@ export async function openCodexSession(options: CodexSessionOptions): Promise<Co
     const files = (patchFiles.get(p.itemId) ?? []).map((f) =>
       f.to ? `${shown(f.path)} → ${shown(f.to)}` : shown(f.path),
     );
+    // the files of the root the patch writes, as the map names them: the Live inspector shows a
+    // file node's own request only (phase 5i.2)
+    const written = (patchFiles.get(p.itemId) ?? [])
+      .flatMap((f) => (f.to ? [f.path, f.to] : [f.path]))
+      .map((file) => toFileRef(options.cwd, file))
+      .filter((ref) => !ref.external && ref.path.length <= 1024 && clean(ref.path) === ref.path)
+      .map((ref) => ref.path)
+      .slice(0, MAX_CLAUDE_MULTI_EDITS);
     const net = p.networkApprovalContext;
     const requestId = randomUUID();
     // What an approval actually allows, so the prompt shows its whole scope: what runs (or the
@@ -414,6 +423,7 @@ export async function openCodexSession(options: CodexSessionOptions): Promise<Co
       canRemember,
       // Approve or deny only: the app-server takes no changed arguments (phase 5i.2).
       locked: 'provider',
+      ...(written.length > 0 && { files: written }),
     };
     pending.set(requestId, { rpcId, itemId: p.itemId, tool, canRemember, view });
     emit(live.approvalRequested({ toolUseId: p.itemId, tool, detail: view.details }, now()));

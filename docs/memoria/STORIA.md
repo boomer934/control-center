@@ -1,5 +1,11 @@
 # Storia del progetto
 
+## 2026-12-02 — 5i.2: secondo riesame di Codex (PR #114)
+
+- **Fatto.** Corretti 2 P1 e 1 P2 del riesame di `d33296a`. Gli argomenti modificati hanno un limite unico di 4000 caratteri (`MAX_CLAUDE_EDIT_CONFIRM_CHARS` su `claudeEditSummary`, nel contratto), applicato al gate IPC, nel main e nella UI: il dialog nativo li mostra sempre interi. Dopo il sì la destinazione si risolve di nuovo e deve essere lo stesso file. Il main pubblica `files` per ogni richiesta (Claude dal `file_path`, Codex dai file della patch) e l'ispettore riconosce la richiesta di un nodo solo da quelli.
+- **Decisioni.** Meglio una richiesta lunga in sola lettura (`too-large`) che una conferma su un testo tagliato. Il riconoscimento dai dettagli è stato tolto: il contenuto scritto può nominare altri file.
+- **Verifiche.** `pnpm verify` verde (928 passati); E2E con le CLI reali 39 passati, 1 instabile non legato (verde da solo). `e2e:packaged` eseguito da Codex: 11/11 con `CC_USE_PREBUILT_PTY=1`.
+
 ## 2026-12-02 — 5i.2: correzioni dopo la revisione di Codex (PR #114)
 
 - **Fatto.** Corretti i rilievi della revisione incrociata (`gpt-6.2-sol` · high, Astra · high, su `33f05b9`). Il file di ogni scrittura modificata passa sempre da `resolveEditablePath`. Gli argomenti finali si confermano in un dialog nativo del main (`claude/dialogs.ts`, `confirmEdit`, esito `cancelled`). L'ispettore mostra la richiesta del file selezionato (`live/requests.ts`). `MultiEdit` mantiene numero e campi delle voci. Gli esiti compaiono sotto la richiesta dove si è risposto. L'anteprima si ripulisce valore per valore.

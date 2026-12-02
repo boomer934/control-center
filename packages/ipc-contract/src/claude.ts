@@ -88,6 +88,29 @@ export const ClaudeEditableSchema = z.discriminatedUnion('kind', [
   }),
 ]);
 export type ClaudeEditable = z.infer<typeof ClaudeEditableSchema>;
+
+/**
+ * The longest text of edited arguments (`claudeEditSummary`): the main shows it whole in its
+ * native dialog before Claude receives it, so nothing the user confirms is cut. A request whose
+ * arguments are longer stays read-only (`too-large`); a longer edit is refused at the IPC gate.
+ */
+export const MAX_CLAUDE_EDIT_CONFIRM_CHARS = 4000;
+
+/** The edited arguments as the main's confirmation shows them: exactly what will run. */
+export function claudeEditSummary(edit: ClaudeEditable): string {
+  const pair = (item: { oldString: string; newString: string; replaceAll: boolean }) =>
+    `Replace${item.replaceAll ? ' every match of' : ''}:\n${item.oldString}\nWith:\n${item.newString}`;
+  switch (edit.kind) {
+    case 'bash':
+      return edit.command;
+    case 'write':
+      return `File: ${edit.path}\n\nContent:\n${edit.content}`;
+    case 'edit':
+      return `File: ${edit.path}\n\n${pair(edit)}`;
+    case 'multi-edit':
+      return [`File: ${edit.path}`, ...edit.edits.map(pair)].join('\n\n');
+  }
+}
 /**
  * Why the arguments of a pending request cannot be edited: `provider` (Codex: its app-server
  * takes no changed arguments), `redacted` (the preview hides secrets or personal paths, so the
@@ -103,10 +126,17 @@ const RespondBaseSchema = ClaudeTargetSchema.extend({
 /** `edit`: changed arguments, only with `approve` and only for an editable request. */
 export const ClaudeRespondSchema = RespondBaseSchema.extend({
   edit: ClaudeEditableSchema.optional(),
-}).refine((value) => value.edit === undefined || value.choice === 'approve', {
-  message: 'Edited arguments go only with approve',
-  path: ['edit'],
-});
+})
+  .refine((value) => value.edit === undefined || value.choice === 'approve', {
+    message: 'Edited arguments go only with approve',
+    path: ['edit'],
+  })
+  .refine(
+    (value) =>
+      value.edit === undefined ||
+      claudeEditSummary(value.edit).length <= MAX_CLAUDE_EDIT_CONFIRM_CHARS,
+    { message: 'Edited arguments too long to confirm', path: ['edit'] },
+  );
 /** Codex: approve, deny or session; never changed arguments (a strict object refuses `edit`). */
 export const CodexRespondBaseSchema = RespondBaseSchema;
 /**
@@ -135,6 +165,11 @@ export const ClaudePermissionSchema = z.strictObject({
   editable: ClaudeEditableSchema.optional(),
   /** Why the arguments are read-only, when a request of this tool could otherwise be edited. */
   locked: ClaudeEditLockSchema.optional(),
+  /**
+   * The files of the session's root the request writes, as the map names them (relative,
+   * `/`-separated): the Live inspector shows a file node's own request only (phase 5i.2).
+   */
+  files: z.array(EditPathSchema).max(MAX_CLAUDE_MULTI_EDITS).optional(),
 });
 export type ClaudePermission = z.infer<typeof ClaudePermissionSchema>;
 

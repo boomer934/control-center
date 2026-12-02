@@ -6,12 +6,14 @@
 // and in the Live inspector, opened from the waiting node of the map.
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { motion, useReducedMotion } from 'motion/react';
-import type {
-  ClaudeEditable,
-  ClaudeEditLock,
-  ClaudePermission,
-  ClaudePermissionChoice,
-  ClaudeRespondResult,
+import {
+  claudeEditSummary,
+  MAX_CLAUDE_EDIT_CONFIRM_CHARS,
+  type ClaudeEditable,
+  type ClaudeEditLock,
+  type ClaudePermission,
+  type ClaudePermissionChoice,
+  type ClaudeRespondResult,
 } from '@control-center/ipc-contract/claude';
 import { Glyph } from '../ui/icons';
 import { Button, Check, TextInput } from '../ui/primitives';
@@ -239,7 +241,10 @@ export function PermissionRequest({
     if (editing) focusFirst();
   }, [editing]);
   const changed = editing && JSON.stringify(draft) !== JSON.stringify(request.editable);
-  const canApprove = !editing || valid(draft);
+  // the main shows the edited arguments whole before sending them: past its limit, nothing goes
+  const length = editing ? claudeEditSummary(draft).length : 0;
+  const tooLong = length > MAX_CLAUDE_EDIT_CONFIRM_CHARS;
+  const canApprove = !editing || (valid(draft) && !tooLong);
 
   async function decide(choice: ClaudePermissionChoice) {
     setStatus('');
@@ -282,6 +287,13 @@ export function PermissionRequest({
             </p>
           )}
         </>
+      )}
+      {tooLong && (
+        <p className="permission-status">
+          Too long to confirm: keep the edited arguments under{' '}
+          {MAX_CLAUDE_EDIT_CONFIRM_CHARS.toLocaleString('en')} characters (now{' '}
+          {length.toLocaleString('en')}).
+        </p>
       )}
       {/* right under the form: a refused edit shows next to the fields it is about */}
       <p role="status" className="permission-status">

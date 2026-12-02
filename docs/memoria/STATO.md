@@ -64,7 +64,12 @@ Dal 2026-11-17 il lavoro va su due corsie parallele, Claude e Codex (ripartizion
   - P2: `MultiEdit` con lo stesso numero di modifiche e i campi in più conservati;
   - P3: ogni esito diverso da `resolved` compare sotto la richiesta, nel dock o nell'ispettore;
   - Astra: anteprima ripulita valore per valore prima di `JSON.stringify`.
-- **Verificato dopo le correzioni:** `pnpm verify` verde (924 passati, 8 saltati); E2E `intervention`, `security`, `claude`, `codex`, `live-sessions` con le CLI reali: 40 passati, 1 saltato; `CC_REAL_CLAUDE=1 -t "edited"` verde; impeccable senza rilievi. **Non fatti:** `e2e:packaged`, riesame di Codex sul nuovo commit.
+- **Verificato dopo le correzioni:** `pnpm verify` verde (924 passati, 8 saltati); E2E `intervention`, `security`, `claude`, `codex`, `live-sessions` con le CLI reali: 40 passati, 1 saltato; `CC_REAL_CLAUDE=1 -t "edited"` verde; impeccable senza rilievi.
+- **Secondo riesame Codex (`d33296a`): 2 P1 e 1 P2, corretti:**
+  - P1: il dialog troncava gli argomenti oltre 4000 caratteri → limite unico `MAX_CLAUDE_EDIT_CONFIRM_CHARS` (4000) su `claudeEditSummary`, nel contratto (gate IPC), nel main (`invalid-edit`, richiesta più lunga `too-large`) e nella UI (Approve disattivato con il conteggio); il dialog mostra sempre tutto;
+  - P1: la destinazione si risolve di nuovo dopo il dialog e deve essere lo stesso file;
+  - P2: l'ispettore cercava il file anche nei dettagli (che contengono il testo scritto) → il main pubblica `files` dagli argomenti (Claude `file_path`, Codex file della patch) e l'ispettore usa solo quelli.
+- **Verificato dopo il secondo riesame:** `pnpm verify` verde (928 passati, 8 saltati); E2E `intervention`, `security`, `claude`, `codex`, `live-sessions` con le CLI reali: 39 passati, 1 saltato, 1 instabile ("shows and reloads a checkpoint warning", verde rilanciato da solo, non tocca i permessi). Codex ha eseguito `e2e:packaged` (11/11 con `CC_USE_PREBUILT_PTY=1`; il comando standard si ferma su node-pty per le librerie Spectre mancanti, MSB8040). **Da fare:** riesame di Codex sul nuovo commit.
 
 - **5i.1 diff e test (2026-12-01, Opus 5.5 · high, unita con la [PR #109](https://github.com/boomer934/control-center/pull/109) (`9282793`) il 2026-12-02, ADR 0025):**
   - schema v4: `test.started`, `test.finished`, `file.diffAvailable`, migrazione 3 → 4 (solo il numero di versione); `appEvents` nei normalizzatori Claude e Codex;

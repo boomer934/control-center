@@ -1,8 +1,11 @@
 import { createHash, randomUUID } from 'node:crypto';
 import path from 'node:path';
+import { toFileRef } from '@control-center/event-schema';
 import {
+  claudeEditSummary,
   ClaudeEditableSchema,
   MAX_CLAUDE_EDIT_CHARS,
+  MAX_CLAUDE_EDIT_CONFIRM_CHARS,
   MAX_CLAUDE_EDIT_PATH_CHARS,
   MAX_CLAUDE_MULTI_EDITS,
   MAX_CLAUDE_PERMISSION_DETAILS,
@@ -168,7 +171,28 @@ export function editableView(
   }
   if (lock) return { locked: lock };
   const parsed = ClaudeEditableSchema.safeParse(candidate);
-  return parsed.success ? { editable: parsed.data } : undefined;
+  if (!parsed.success) return undefined;
+  // the main's dialog shows the arguments whole: longer ones cannot be confirmed, so not edited
+  if (claudeEditSummary(parsed.data).length > MAX_CLAUDE_EDIT_CONFIRM_CHARS)
+    return { locked: 'too-large' };
+  return { editable: parsed.data };
+}
+
+const fileArgument = z.looseObject({ file_path: z.string() });
+
+/**
+ * The file of the session's root a request writes, as the map names it (`toFileRef`), so the
+ * Live inspector can show a file node's own request: never guessed from the details, where the
+ * text being written may name other files. Absent for a file outside the root, or one the
+ * cleaner would change.
+ */
+function requestFiles(tool: ToolRequest, root: string, clean: (text: string) => string) {
+  const input = fileArgument.safeParse(tool.input);
+  if (!input.success) return undefined;
+  const ref = toFileRef(root, input.data.file_path);
+  if (ref.external || ref.path.length > MAX_CLAUDE_EDIT_PATH_CHARS || clean(ref.path) !== ref.path)
+    return undefined;
+  return [ref.path];
 }
 
 const toWire = (edit: { oldString: string; newString: string; replaceAll: boolean }) => ({
@@ -226,21 +250,6 @@ export interface ClaudeEditConfirmation {
 }
 /** Asks the user, in the main process, to send edited arguments; false: they stay unsent. */
 export type ConfirmEdit = (request: ClaudeEditConfirmation) => Promise<boolean>;
-
-function editSummary(edit: ClaudeEditable): string {
-  const pair = (item: { oldString: string; newString: string; replaceAll: boolean }) =>
-    `Replace${item.replaceAll ? ' every match of' : ''}:\n${item.oldString}\nWith:\n${item.newString}`;
-  switch (edit.kind) {
-    case 'bash':
-      return edit.command;
-    case 'write':
-      return `File: ${edit.path}\n\nContent:\n${edit.content}`;
-    case 'edit':
-      return `File: ${edit.path}\n\n${pair(edit)}`;
-    case 'multi-edit':
-      return [`File: ${edit.path}`, ...edit.edits.map(pair)].join('\n\n');
-  }
-}
 
 export interface ClaudePermissionsOptions {
   /** The session's root, already verified: edited paths must resolve inside it. */
@@ -318,11 +327,13 @@ export function createClaudePermissions({
         return true;
       }
       const requestId = randomUUID();
+      const files = requestFiles(tool, root, clean);
       const view = {
         requestId,
         tool: displayTool,
         ...displayDetails(clean(JSON.stringify(cleanValues(tool.input, clean), null, 2))),
         ...editableView(tool, root, clean),
+        ...(files && { files }),
       };
       pending.set(requestId, { wireId, tool, fingerprint, view });
       update();
@@ -330,8 +341,9 @@ export function createClaudePermissions({
     },
     /**
      * The user's decision. `edit` (only with `approve`): the arguments the user changed, checked
-     * again here (schema, kind of the request, path inside the root), then shown in the main's
-     * native dialog (`confirm`): the renderer alone can neither choose nor approve what runs. A
+     * again here (schema, kind of the request, path inside the root), then shown whole in the
+     * main's native dialog (`confirm`), and the path resolved once more after it: the renderer
+     * alone can neither choose nor approve what runs. A
      * dialog cancelled leaves the request open (`cancelled`); no `confirm`, no edit (`failed`).
      * A request answered, cancelled or ended meanwhile is `stale`, even while a path was being
      * checked or the dialog was open: a late decision never reaches the CLI.
@@ -349,15 +361,22 @@ export function createClaudePermissions({
       if (edit) {
         if (choice !== 'approve') return 'invalid-edit';
         if (!confirm) return 'failed';
-        const edited = await editedInput(request, edit, root as WorkspaceRoot, editableFs);
+        const summary = claudeEditSummary(edit);
+        // shown whole in the dialog, or not sent: the IPC gate refuses longer ones already
+        if (summary.length > MAX_CLAUDE_EDIT_CONFIRM_CHARS) return 'invalid-edit';
+        const checkedRoot = root as WorkspaceRoot;
+        const edited = await editedInput(request, edit, checkedRoot, editableFs);
         if (pending.get(requestId) !== request) return 'stale';
         if (!edited) return 'invalid-edit';
-        const yes = await confirm({ tool: request.view.tool, summary: editSummary(edit) }).catch(
-          () => false,
-        );
+        const yes = await confirm({ tool: request.view.tool, summary }).catch(() => false);
         if (pending.get(requestId) !== request) return 'stale';
         if (!yes) return 'cancelled';
-        input = edited;
+        // The dialog may stay open for minutes: the destination is resolved again, and must be
+        // the same file, before Claude receives it (a folder replaced by a junction meanwhile).
+        const again = await editedInput(request, edit, checkedRoot, editableFs);
+        if (pending.get(requestId) !== request) return 'stale';
+        if (!again || again.file_path !== edited.file_path) return 'invalid-edit';
+        input = again;
       }
       if (!decide(request.wireId, choice === 'deny' ? deny('Denied by the user') : allow(input)))
         return 'failed';

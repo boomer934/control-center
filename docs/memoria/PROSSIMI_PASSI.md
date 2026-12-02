@@ -29,8 +29,8 @@ In ordine. Il riferimento tra parentesi è alla fase di `PIANO.md`. Le voci fatt
 
 - **[Claude] (5i.1, a + b)** ✅ unita con la [PR #109](https://github.com/boomer934/control-center/pull/109) (`9282793`), ADR 0025. Comprende anche la 5i.1b, che Codex non deve più fare.
 - **[Codex] (5i.1, revisione)** ✅ fatta sulla [PR #109](https://github.com/boomer934/control-center/pull/109): 9 rilievi, corretti da Claude sullo stesso branch prima del merge.
-- **[Claude] (5i.2, a + b)** fatta su `feat/5i2a-intervention` (`66ade9f`, ADR 0026). Comprende anche la 5i.2b, che Codex non deve più fare. Provata con le due CLI reali su Windows; resta da aprire la PR.
-- **[Codex] (5i.2, revisione)** `gpt-6.2-sol` · high sulla PR, più seconda opinione `gpt-6.2-astra` · high sui punti di rischio (rivalidazione del percorso, risposte tardive, redazione del testo modificabile).
+- **[Claude] (5i.2, a + b)** fatta su `feat/5i2a-intervention` (`66ade9f`, ADR 0026). Comprende anche la 5i.2b, che Codex non deve più fare. [PR #114](https://github.com/boomer934/control-center/pull/114), provata con le due CLI reali su Windows. Rilievi della revisione Codex corretti sullo stesso branch; resta il riesame e la CI.
+- **[Codex] (5i.2, revisione)** ✅ prima passata su `33f05b9` (`gpt-6.2-sol` · high + Astra · high). Da fare: riesame del commit con le correzioni (dialog nativo, destinazione sempre ricontrollata, richiesta del nodo selezionato, `MultiEdit`, esiti nell'ispettore, anteprima).
 - **[Claude] (5j.3, revisione)** quando Codex apre la PR di `feat/5j3-ui-identity`; poi 5i.3a.
 
 **[Codex] (6.1–6.3)** da `main`: 6.1 Docker `gpt-6.2-sol` · high, 6.2 porte e 6.3 GPU/Ollama `gpt-6.2-sol` · medium, con prova del pannello su Docker Desktop reale (installato per utente, va avviato).

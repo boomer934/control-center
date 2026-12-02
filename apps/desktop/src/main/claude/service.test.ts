@@ -197,7 +197,25 @@ describe('Claude service', () => {
     expect(opened[0]?.respond).not.toHaveBeenCalled();
     root.ok = true;
     expect(await service.respond(1, decision)).toBe('resolved');
-    expect(opened[0]?.respond).toHaveBeenCalledWith(OTHER, 'approve', undefined);
+    // no native dialog in this service: an edit would never be confirmed
+    expect(opened[0]?.respond).toHaveBeenCalledWith(OTHER, 'approve', undefined, undefined);
+  });
+
+  it('confirms edited arguments in the dialog of the window that owns the session', async () => {
+    const confirmEdit = vi.fn(async () => true);
+    const { service, opened, publish } = setup(undefined, undefined, undefined, { confirmEdit });
+    await service.start(1, { id: ID, workspaceId: WS }, 'C:\\ws', publish);
+    const edit = { kind: 'bash' as const, command: 'echo two' };
+    await service.respond(1, { id: ID, requestId: OTHER, choice: 'approve', edit });
+    const call = opened[0]!.respond.mock.calls[0]!;
+    expect(call.slice(0, 3)).toEqual([OTHER, 'approve', edit]);
+    // the session asks with the final arguments; the service adds the owner and the worktree
+    await call[3]({ tool: 'Bash', summary: 'echo two' });
+    expect(confirmEdit).toHaveBeenCalledWith(1, {
+      tool: 'Bash',
+      summary: 'echo two',
+      worktree: expect.objectContaining({ kind: 'worktree' }),
+    });
   });
 
   it('refuses a reused id, too many sessions and a missing claude', async () => {

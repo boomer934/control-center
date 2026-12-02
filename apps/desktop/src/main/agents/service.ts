@@ -42,6 +42,7 @@ import {
   type ClaudeUpdate,
   type ClaudeWorktree,
 } from '@control-center/ipc-contract/claude';
+import type { ClaudeEditConfirmation, ConfirmEdit } from '../claude/permissions';
 import { GitFailure } from '../git/repository';
 import type { TurnStart } from '../git/service';
 import type { DiffTracker } from './diff-tracker';
@@ -73,6 +74,7 @@ export interface AgentSession {
     requestId: string,
     choice: ClaudePermissionChoice,
     edit?: ClaudeEditable,
+    confirm?: ConfirmEdit,
   ): Promise<ClaudeRespondResult> | ClaudeRespondResult;
   reportErrors(errors: readonly ErrorDraft[], at: Date): void;
   /** Adds events the app produced itself (test runs, diffs: phase 5i.1) to the session. */
@@ -114,6 +116,12 @@ export interface AgentOpenOptions {
 /** What the native dialog before `full` names (phase 5j.1). */
 export interface FullAccessRequest {
   provider: AgentProvider;
+  /** The session's worktree, as the chat shows it. */
+  worktree: ClaudeWorktree;
+}
+
+/** The native dialog before edited arguments reach the agent (phase 5i.2, ADR 0026). */
+export interface EditConfirmRequest extends ClaudeEditConfirmation {
   /** The session's worktree, as the chat shows it. */
   worktree: ClaudeWorktree;
 }
@@ -160,6 +168,11 @@ export interface AgentServiceDeps<P> {
    * (phase 5j.1). Absent: `full` is never applied.
    */
   confirmFullAccess?: (owner: number, request: FullAccessRequest) => Promise<boolean>;
+  /**
+   * Asks the user, in the main process, to send the arguments they edited for a request of the
+   * session of window `owner` (phase 5i.2). Absent: edited arguments never reach the agent.
+   */
+  confirmEdit?: (owner: number, request: EditConfirmRequest) => Promise<boolean>;
   /** The worktree holding a session's root, read at every start and turn. Default: Git. */
   worktree?: (root: string) => Promise<Worktree>;
   /**
@@ -621,7 +634,12 @@ export function createAgentService<P>(deps: AgentServiceDeps<P>) {
       if (!(await verifyRoot(entry.root).catch(() => false))) return 'failed';
       // The same session, still open: not one closed and reopened under the same id meanwhile.
       if (owned(owner, request.id) !== entry) return 'stale';
-      return entry.session.respond(request.requestId, request.choice, request.edit);
+      const confirmEdit = deps.confirmEdit;
+      const confirm: ConfirmEdit | undefined =
+        confirmEdit && owner !== undefined
+          ? (edit) => confirmEdit(owner, { ...edit, worktree: worktreeRecord(entry) })
+          : undefined;
+      return entry.session.respond(request.requestId, request.choice, request.edit, confirm);
     },
 
     /**

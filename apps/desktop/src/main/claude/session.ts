@@ -47,7 +47,7 @@ import {
   samePermissionMode,
 } from './models';
 import type { EditableFs } from '../workspace/paths';
-import { createClaudePermissions } from './permissions';
+import { createClaudePermissions, type ConfirmEdit } from './permissions';
 import {
   createSessionDir,
   hookCommand,
@@ -110,11 +110,15 @@ export interface ClaudeSession {
    * model and effort of this run (already checked against the catalog); absent, the CLI decides.
    */
   send(text: string, config?: AgentConfig): SendResult;
-  /** A permission decision; `edit`: arguments the user changed (phase 5i.2), approve only. */
+  /**
+   * A permission decision; `edit`: arguments the user changed (phase 5i.2), approve only, sent
+   * only after `confirm` (the main's native dialog) says yes.
+   */
   respond(
     requestId: string,
     choice: ClaudePermissionChoice,
     edit?: ClaudeEditable,
+    confirm?: ConfirmEdit,
   ): Promise<ClaudeRespondResult>;
   /** Adds errors the app found in the workspace's output (phase 5e) to the session's events. */
   reportErrors(errors: readonly ErrorDraft[], at: Date): void;

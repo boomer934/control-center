@@ -6,7 +6,7 @@ import {
 } from '@control-center/ipc-contract/claude';
 import { describe, expect, it, vi } from 'vitest';
 import type { EditableFs } from '../workspace/paths';
-import { createClaudePermissions as create } from './permissions';
+import { createClaudePermissions as create, type ConfirmEdit } from './permissions';
 
 const ROOT = 'C:\\ws';
 const createClaudePermissions = (
@@ -48,9 +48,18 @@ const toolCall = (requestId: string, tool_name: string, input: Record<string, un
 function harness(clean: (text: string) => string = (text) => text, fs = fakeFs()) {
   const write = vi.fn<(line: string) => boolean>(() => true);
   const publish = vi.fn<(requests: ClaudePermission[]) => void>();
-  const permissions = create({ root: ROOT, clean, write, publish, editableFs: fs });
+  const inner = create({ root: ROOT, clean, write, publish, editableFs: fs });
+  // the main's native dialog: yes unless a test says otherwise
+  const confirm = vi.fn<ConfirmEdit>(async () => true);
+  const permissions = {
+    ...inner,
+    respond: (...args: Parameters<typeof inner.respond>) =>
+      inner.respond(args[0], args[1], args[2], args[3] ?? confirm),
+  };
   return {
     permissions,
+    inner,
+    confirm,
     write,
     last: () => publish.mock.lastCall?.[0] ?? [],
     sent: () => JSON.parse(write.mock.lastCall?.[0] ?? '{}').response?.response,
@@ -221,6 +230,115 @@ describe('edited arguments (phase 5i.2)', () => {
     expect(
       await h.permissions.respond(bash.requestId, 'deny', { kind: 'bash', command: 'pwd' }),
     ).toBe('invalid-edit');
+  });
+
+  it('checks the file of a write even when only its text changed', async () => {
+    const h = harness(undefined, fakeFs([`${ROOT}\\linked`]));
+    // shown as inside the folder, but reached through a link (a junction out of the worktree)
+    h.permissions.receive(
+      toolCall('w', 'Write', { file_path: `${ROOT}\\linked\\a.ts`, content: 'one' }),
+    );
+    const linked = h.last()[0]!;
+    expect(linked.editable).toMatchObject({ path: 'linked/a.ts' });
+    expect(
+      await h.permissions.respond(linked.requestId, 'approve', {
+        kind: 'write',
+        path: 'linked/a.ts',
+        content: 'two',
+      }),
+    ).toBe('invalid-edit');
+    h.permissions.receive(
+      toolCall('g', 'Edit', {
+        file_path: `${ROOT}\\.git\\config`,
+        old_string: 'a',
+        new_string: 'b',
+      }),
+    );
+    const git = h.last().find((item) => item.requestId !== linked.requestId)!;
+    expect(
+      await h.permissions.respond(git.requestId, 'approve', {
+        kind: 'edit',
+        path: '.git/config',
+        oldString: 'a',
+        newString: 'c',
+        replaceAll: false,
+      }),
+    ).toBe('invalid-edit');
+    expect(h.confirm).not.toHaveBeenCalled();
+    expect(h.write).not.toHaveBeenCalled();
+    // the originals can still be approved or denied as Claude asked them
+    expect(await h.permissions.respond(git.requestId, 'deny')).toBe('resolved');
+  });
+
+  it('keeps the number of MultiEdit changes and their other fields', async () => {
+    const h = harness();
+    h.permissions.receive(
+      toolCall('m', 'MultiEdit', {
+        file_path: `${ROOT}\\a.ts`,
+        edits: [
+          { old_string: 'x', new_string: 'y', note: 'kept' },
+          { old_string: 'p', new_string: 'q' },
+        ],
+      }),
+    );
+    const id = h.last()[0]!.requestId;
+    const change = { oldString: 'x', newString: 'z', replaceAll: false };
+    for (const edits of [[change], [change, change, change]])
+      expect(
+        await h.permissions.respond(id, 'approve', { kind: 'multi-edit', path: 'a.ts', edits }),
+      ).toBe('invalid-edit');
+    expect(
+      await h.permissions.respond(id, 'approve', {
+        kind: 'multi-edit',
+        path: 'a.ts',
+        edits: [change, { oldString: 'p', newString: 'r', replaceAll: true }],
+      }),
+    ).toBe('resolved');
+    expect(h.sent().updatedInput.edits).toEqual([
+      { old_string: 'x', new_string: 'z', replace_all: false, note: 'kept' },
+      { old_string: 'p', new_string: 'r', replace_all: true },
+    ]);
+  });
+
+  it('sends edited arguments only after the main confirms them', async () => {
+    const h = harness();
+    h.permissions.receive(toolCall('w', 'Bash', { command: 'echo one' }));
+    const id = h.last()[0]!.requestId;
+    const edit = { kind: 'bash' as const, command: 'echo two' };
+    // no dialog to ask: the edit never reaches Claude
+    expect(await h.inner.respond(id, 'approve', edit)).toBe('failed');
+    h.confirm.mockResolvedValueOnce(false);
+    expect(await h.permissions.respond(id, 'approve', edit)).toBe('cancelled');
+    expect(h.confirm).toHaveBeenLastCalledWith({ tool: 'Bash', summary: 'echo two' });
+    h.confirm.mockRejectedValueOnce(new Error('no window'));
+    expect(await h.permissions.respond(id, 'approve', edit)).toBe('cancelled');
+    expect(h.write).not.toHaveBeenCalled();
+    // the request stayed open through all of it
+    expect(await h.permissions.respond(id, 'approve', edit)).toBe('resolved');
+    expect(h.sent().updatedInput).toEqual({ command: 'echo two' });
+  });
+
+  it('drops a decision whose request closed while the dialog was open', async () => {
+    const h = harness();
+    h.permissions.receive(toolCall('w', 'Bash', { command: 'echo one' }));
+    const id = h.last()[0]!.requestId;
+    let yes!: (value: boolean) => void;
+    h.confirm.mockReturnValueOnce(new Promise<boolean>((resolve) => (yes = resolve)));
+    const answer = h.permissions.respond(id, 'approve', { kind: 'bash', command: 'echo two' });
+    await vi.waitFor(() => expect(h.confirm).toHaveBeenCalled());
+    h.permissions.clear();
+    yes(true);
+    expect(await answer).toBe('stale');
+    expect(h.write).not.toHaveBeenCalled();
+  });
+
+  it('cleans each value of the preview before it becomes JSON', () => {
+    const h = harness(makeTextCleaner(ROOT));
+    // in the JSON text the backslashes are doubled: the root would no longer be recognised
+    h.permissions.receive(toolCall('w', 'Bash', { command: `type ${ROOT}\\notes.txt` }));
+    const [request] = h.last();
+    expect(request!.locked).toBe('redacted');
+    expect(request!.details).not.toContain('ws');
   });
 
   it('drops a decision whose request closed while its path was checked', async () => {

@@ -186,8 +186,9 @@ it.skipIf(process.env.CC_REAL_CLAUDE !== '1')(
                       command: `node -e "require('fs').writeFileSync('cmd-edited.txt','x')"`,
                     }
                   : undefined;
+            // the yes of the main's native dialog, which this test stands in for
             void session
-              .respond(r.requestId, edit ? 'approve' : 'deny', edit)
+              .respond(r.requestId, edit ? 'approve' : 'deny', edit, async () => true)
               .then((result) => answers.push(`${r.tool}:${result}`));
           }
         },

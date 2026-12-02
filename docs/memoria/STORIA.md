@@ -1,5 +1,12 @@
 # Storia del progetto
 
+## 2026-12-02 — 5i.2: correzioni dopo la revisione di Codex (PR #114)
+
+- **Fatto.** Corretti i rilievi della revisione incrociata (`gpt-6.2-sol` · high, Astra · high, su `33f05b9`). Il file di ogni scrittura modificata passa sempre da `resolveEditablePath`. Gli argomenti finali si confermano in un dialog nativo del main (`claude/dialogs.ts`, `confirmEdit`, esito `cancelled`). L'ispettore mostra la richiesta del file selezionato (`live/requests.ts`). `MultiEdit` mantiene numero e campi delle voci. Gli esiti compaiono sotto la richiesta dove si è risposto. L'anteprima si ripulisce valore per valore.
+- **Decisioni.** La conferma vive nel main, legata alla finestra proprietaria e al worktree: un renderer compromesso non può più far eseguire a Claude un comando scelto da lui. Il dialog mostra gli argomenti esatti fino a 4000 caratteri e dice quanti ne restano. Senza conferma disponibile, una modifica non parte.
+- **Problemi.** La corrispondenza tra file e dettagli in sola lettura trovava `index.ts` dentro `./src/index.ts`: ora il percorso deve iniziare dopo un separatore o `./`. Nel testo JSON dell'anteprima la radice Windows ha i backslash raddoppiati e il cleaner non la riconosceva (lacuna preesistente).
+- **Verifiche.** `pnpm verify` verde (924 passati, 8 saltati); 40 E2E passati con le CLI reali (`intervention`, `security`, `claude`, `codex`, `live-sessions`); prova reale Claude Code 2.1.326 verde; impeccable pulito.
+
 ## 2026-12-02 — 5i.2: intervento sulle richieste pendenti (Opus 5.5 · high)
 
 - **Fatto.** Branch `feat/5i2a-intervention` da `main` `8db1a6d`, commit `66ade9f`, ADR 0026. Una richiesta pendente si apre nell'ispettore Live dal nodo in attesa, dall'orchestratore o dalla riga dell'agente, con lo stesso componente del dock (`PermissionRequest.tsx`). Per Claude si modificano il comando di `Bash` e percorso e testo di `Write`, `Edit`, `MultiEdit`; il main rivalida tipo, schema e percorso prima del `control_response`. Codex resta in sola lettura. `respond` restituisce `resolved | stale | invalid-edit | failed`.

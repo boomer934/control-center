@@ -1,8 +1,8 @@
 // A pending permission request (phases 4.3 and 5i.2): what the agent asks to run, with Approve,
 // Deny and "Always in this session". For the Claude tools whose arguments the main lets the user
 // change (the Bash command; the path and text of Write, Edit and MultiEdit), "Edit arguments"
-// opens a form; Approve then sends the changed arguments, which the main checks again before
-// Claude receives them. Codex requests stay read-only. The same component shows in the chat dock
+// opens a form; Approve then sends the changed arguments, which the main checks again and shows
+// in a native dialog before Claude receives them. Codex requests stay read-only. The same component shows in the chat dock
 // and in the Live inspector, opened from the waiting node of the map.
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { motion, useReducedMotion } from 'motion/react';
@@ -28,6 +28,30 @@ const LOCKED: Record<ClaudeEditLock, string> = {
 
 const REFUSED =
   "The edited arguments were refused. A path must stay inside this session's folder, without links or protected folders such as .git.";
+
+/** What an answer other than `resolved` means, shown under the request the user answered. */
+function outcome(
+  result: ClaudeRespondResult | undefined,
+  choice: ClaudePermissionChoice,
+  request: ClaudePermission,
+): string {
+  switch (result) {
+    case 'resolved':
+      return '';
+    case 'invalid-edit':
+      return REFUSED;
+    case 'cancelled':
+      return 'Not sent: the edited arguments were not confirmed. The request is still open.';
+    case 'stale':
+      return 'This request is no longer open.';
+    case 'failed':
+      return choice === 'session' && !request.canRemember
+        ? 'This session has reached its approval limit. Choose Approve or Deny.'
+        : 'Could not submit the decision. Try again.';
+    case undefined:
+      return 'Not sent: wait for the current action to finish, then try again.';
+  }
+}
 
 type StringEdit = { oldString: string; newString: string; replaceAll: boolean };
 
@@ -219,11 +243,11 @@ export function PermissionRequest({
 
   async function decide(choice: ClaudePermissionChoice) {
     setStatus('');
-    const result = await respond(choice, choice === 'approve' && changed ? draft : undefined);
-    if (result === 'invalid-edit') {
-      setStatus(REFUSED);
-      focusFirst();
-    }
+    const result = await respond(choice, choice === 'approve' && changed ? draft : undefined).catch(
+      () => 'failed' as const,
+    );
+    setStatus(outcome(result, choice, request));
+    if (result === 'invalid-edit' || result === 'cancelled') focusFirst();
   }
 
   return (
@@ -312,7 +336,8 @@ export function PermissionRequest({
       )}
       {changed && (
         <p className="shell-muted">
-          Claude runs the edited arguments once. The original request is not remembered.
+          You confirm the final arguments in a dialog, then Claude runs them once. The original
+          request is not remembered.
         </p>
       )}
     </motion.section>

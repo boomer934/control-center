@@ -62,6 +62,8 @@ async function fakeEnv(root: string) {
     USERPROFILE: home,
     FAKE_CLAUDE_FIXTURE: 'sessione-01',
     FAKE_CLAUDE_MODE: 'permissions',
+    // answers the main's native dialog before edited arguments are sent
+    CC_E2E_CONFIRM: 'accept',
   };
 }
 
@@ -232,7 +234,10 @@ test('edits and answers requests from the map with the signed-in CLIs', async ()
   root = await realpath(await mkdtemp(join(tmpdir(), 'cc-intervention-real-')));
   const { claude, codex } = await setup(root);
   let page: Page;
-  ({ app, page } = await launchApp({ userDataDir: join(root, 'user-data') }));
+  ({ app, page } = await launchApp({
+    userDataDir: join(root, 'user-data'),
+    env: { CC_E2E_CONFIRM: 'accept' },
+  }));
   const ids: { session?: string; request?: string } = {};
   await page.exposeFunction('captureClaudePermission', (session: string, request: string) => {
     Object.assign(ids, { session, request });

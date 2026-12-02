@@ -63,6 +63,23 @@ const allow = (input: ToolRequest['input']): Decision => ({
   updatedInput: input,
 });
 
+const MAX_PREVIEW_DEPTH = 32;
+
+/**
+ * The input with every key and string value cleaned one by one, before it becomes JSON: in the
+ * JSON text a Windows path or a secret is escaped (`C:\\Users\\…`, `\"`), and the cleaner would
+ * no longer recognise it.
+ */
+function cleanValues(value: unknown, clean: (text: string) => string, depth = 0): unknown {
+  if (typeof value === 'string') return clean(value);
+  if (typeof value !== 'object' || value === null) return value;
+  if (depth >= MAX_PREVIEW_DEPTH) return '…';
+  if (Array.isArray(value)) return value.map((item) => cleanValues(item, clean, depth + 1));
+  return Object.fromEntries(
+    Object.entries(value).map(([key, item]) => [clean(key), cleanValues(item, clean, depth + 1)]),
+  );
+}
+
 function displayDetails(details: string): Pick<ClaudePermission, 'details' | 'truncated'> {
   if (details.length <= MAX_CLAUDE_PERMISSION_DETAILS) return { details, truncated: false };
   const marker = `… (truncated, ${details.length} chars)`;
@@ -162,8 +179,10 @@ const toWire = (edit: { oldString: string; newString: string; replaceAll: boolea
 
 /**
  * The input Claude receives for an approval with edited arguments: the original input with only
- * the editable fields replaced. A changed path must resolve inside the session's root without a
- * link or a protected name (`resolveEditablePath`); an unchanged one stays as Claude sent it.
+ * the editable fields replaced. The file of a write, changed or not, must resolve inside the
+ * session's root without a link or a protected name (`resolveEditablePath`): a path shown as
+ * inside the folder may still lead out of it through a junction. A `MultiEdit` keeps its number
+ * of changes, and each change keeps its other fields.
  * Null: the edit does not fit the request, or its path is refused.
  */
 async function editedInput(
@@ -180,11 +199,9 @@ async function editedInput(
   const input = { ...pending.tool.input };
   if (value.kind === 'bash') return { ...input, command: value.command };
   if (original.kind === 'bash') return null;
-  if (value.path !== original.path) {
-    const resolved = await resolveEditablePath(root, value.path, fs);
-    if (resolved === null) return null;
-    input.file_path = resolved;
-  }
+  const resolved = await resolveEditablePath(root, value.path, fs);
+  if (resolved === null) return null;
+  input.file_path = resolved;
   switch (value.kind) {
     case 'write':
       return { ...input, content: value.content };
@@ -192,8 +209,36 @@ async function editedInput(
       const { oldString, newString, replaceAll } = value;
       return { ...input, ...toWire({ oldString, newString, replaceAll }) };
     }
+    case 'multi-edit': {
+      const entries = multiEditInput.safeParse(pending.tool.input);
+      if (!entries.success || entries.data.edits.length !== value.edits.length) return null;
+      const from = entries.data.edits;
+      return { ...input, edits: value.edits.map((item, at) => ({ ...from[at], ...toWire(item) })) };
+    }
+  }
+}
+
+/** What the native dialog shows before edited arguments reach Claude: exactly what will run. */
+export interface ClaudeEditConfirmation {
+  tool: string;
+  /** The final arguments as text: the command, or the file (relative to the root) and its text. */
+  summary: string;
+}
+/** Asks the user, in the main process, to send edited arguments; false: they stay unsent. */
+export type ConfirmEdit = (request: ClaudeEditConfirmation) => Promise<boolean>;
+
+function editSummary(edit: ClaudeEditable): string {
+  const pair = (item: { oldString: string; newString: string; replaceAll: boolean }) =>
+    `Replace${item.replaceAll ? ' every match of' : ''}:\n${item.oldString}\nWith:\n${item.newString}`;
+  switch (edit.kind) {
+    case 'bash':
+      return edit.command;
+    case 'write':
+      return `File: ${edit.path}\n\nContent:\n${edit.content}`;
+    case 'edit':
+      return `File: ${edit.path}\n\n${pair(edit)}`;
     case 'multi-edit':
-      return { ...input, edits: value.edits.map(toWire) };
+      return [`File: ${edit.path}`, ...edit.edits.map(pair)].join('\n\n');
   }
 }
 
@@ -276,7 +321,7 @@ export function createClaudePermissions({
       const view = {
         requestId,
         tool: displayTool,
-        ...displayDetails(clean(JSON.stringify(tool.input, null, 2))),
+        ...displayDetails(clean(JSON.stringify(cleanValues(tool.input, clean), null, 2))),
         ...editableView(tool, root, clean),
       };
       pending.set(requestId, { wireId, tool, fingerprint, view });
@@ -285,14 +330,17 @@ export function createClaudePermissions({
     },
     /**
      * The user's decision. `edit` (only with `approve`): the arguments the user changed, checked
-     * again here (schema, kind of the request, path inside the root) before they reach Claude.
+     * again here (schema, kind of the request, path inside the root), then shown in the main's
+     * native dialog (`confirm`): the renderer alone can neither choose nor approve what runs. A
+     * dialog cancelled leaves the request open (`cancelled`); no `confirm`, no edit (`failed`).
      * A request answered, cancelled or ended meanwhile is `stale`, even while a path was being
-     * checked: a late decision never reaches the CLI.
+     * checked or the dialog was open: a late decision never reaches the CLI.
      */
     async respond(
       requestId: string,
       choice: ClaudePermissionChoice,
       edit?: ClaudeEditable,
+      confirm?: ConfirmEdit,
     ): Promise<ClaudeRespondResult> {
       const request = pending.get(requestId);
       if (!request) return 'stale';
@@ -300,9 +348,15 @@ export function createClaudePermissions({
       let input = request.tool.input;
       if (edit) {
         if (choice !== 'approve') return 'invalid-edit';
+        if (!confirm) return 'failed';
         const edited = await editedInput(request, edit, root as WorkspaceRoot, editableFs);
         if (pending.get(requestId) !== request) return 'stale';
         if (!edited) return 'invalid-edit';
+        const yes = await confirm({ tool: request.view.tool, summary: editSummary(edit) }).catch(
+          () => false,
+        );
+        if (pending.get(requestId) !== request) return 'stale';
+        if (!yes) return 'cancelled';
         input = edited;
       }
       if (!decide(request.wireId, choice === 'deny' ? deny('Denied by the user') : allow(input)))

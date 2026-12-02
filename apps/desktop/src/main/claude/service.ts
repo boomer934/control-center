@@ -33,6 +33,8 @@ export interface ClaudeServiceDeps {
   preferences?: AgentServiceDeps<Program>['preferences'];
   /** The native dialog before `full` (phase 5j.1); absent, `full` is never applied. */
   confirmFullAccess?: AgentServiceDeps<Program>['confirmFullAccess'];
+  /** The native dialog before edited arguments (phase 5i.2); absent, edits are never sent. */
+  confirmEdit?: AgentServiceDeps<Program>['confirmEdit'];
 }
 
 const NO_CONFIG: AgentConfig = { model: null, effort: null };
@@ -69,6 +71,7 @@ export function createClaudeService(deps: ClaudeServiceDeps) {
     verifyRoot: deps.verifyRoot,
     preferences: deps.preferences,
     confirmFullAccess: deps.confirmFullAccess,
+    confirmEdit: deps.confirmEdit,
     beforeFirstStart: cleaned,
     program: async () => {
       const found = await deps.programs();

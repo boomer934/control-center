@@ -172,13 +172,15 @@ function LiveView({
         workspaceId={workspaceId}
         onDraft={onErrorDraft}
         pendingPermission={chat.permissions.length > 0}
-        request={
-          chat.permissions[0] && {
-            request: chat.permissions[0],
-            provider: chat.provider,
-            pending: chat.pending,
-            respond: (choice, edit) => chat.respond(chat.permissions[0]!.requestId, choice, edit),
-          }
+        requests={
+          chat.permissions.length > 0
+            ? {
+                requests: chat.permissions,
+                provider: chat.provider,
+                pending: chat.pending,
+                respond: chat.respond,
+              }
+            : undefined
         }
         sessionId={chat.id}
       >

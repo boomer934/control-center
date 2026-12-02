@@ -113,9 +113,16 @@ export const CodexRespondBaseSchema = RespondBaseSchema;
  * `resolved`: the CLI has the decision. `stale`: the request is no longer open (answered,
  * cancelled, or its turn ended): a late decision is dropped. `invalid-edit`: the edited
  * arguments failed the main's checks (a path outside the worktree, a request that cannot be
- * edited); the request stays open. `failed`: the decision could not be delivered.
+ * edited); the request stays open. `cancelled`: the user did not confirm the edited arguments in
+ * the main's native dialog; the request stays open. `failed`: the decision could not be delivered.
  */
-export const ClaudeRespondResultSchema = z.enum(['resolved', 'stale', 'invalid-edit', 'failed']);
+export const ClaudeRespondResultSchema = z.enum([
+  'resolved',
+  'stale',
+  'invalid-edit',
+  'cancelled',
+  'failed',
+]);
 export type ClaudeRespondResult = z.infer<typeof ClaudeRespondResultSchema>;
 
 export const ClaudePermissionSchema = z.strictObject({

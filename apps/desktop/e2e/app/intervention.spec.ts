@@ -225,3 +225,101 @@ test('inspects, edits and answers pending requests from the map', async () => {
   );
   expect(lateBash).toBe('stale');
 });
+
+test('edits and answers requests from the map with the signed-in CLIs', async () => {
+  test.skip(process.env.CC_REAL_LIVE_SESSIONS !== '1', 'Uses the local Claude and Codex accounts');
+  test.setTimeout(300_000);
+  root = await realpath(await mkdtemp(join(tmpdir(), 'cc-intervention-real-')));
+  const { claude, codex } = await setup(root);
+  let page: Page;
+  ({ app, page } = await launchApp({ userDataDir: join(root, 'user-data') }));
+  const ids: { session?: string; request?: string } = {};
+  await page.exposeFunction('captureClaudePermission', (session: string, request: string) => {
+    Object.assign(ids, { session, request });
+  });
+  await page.evaluate(() => {
+    const capture = (
+      window as unknown as {
+        captureClaudePermission(session: string, request: string): Promise<void>;
+      }
+    ).captureClaudePermission;
+    window.api.claude.onUpdated((event) => {
+      if (event.kind === 'permissions' && event.requests[0])
+        void capture(event.id, event.requests[0].requestId);
+    });
+  });
+  const dock = sessionDock(page);
+  const completed = (label: string) =>
+    lane(page, label).getByRole('button', { name: 'Turn completed' });
+
+  // ── Codex asks to write in its worktree and waits
+  await openFolder(app, page, codex, 'CodexTree');
+  await dock.getByRole('combobox', { name: 'Agent' }).selectOption('codex');
+  await dock.getByRole('button', { name: 'Configure Codex' }).click();
+  await dock
+    .getByRole('combobox', { name: 'Model' })
+    .selectOption(process.env.CC_REAL_CODEX_MODEL ?? 'gpt-6-luna', { timeout: 30_000 });
+  await dock.getByRole('combobox', { name: 'Effort' }).selectOption('low');
+  await send(
+    page,
+    'Codex',
+    'Use a PowerShell command to overwrite only src/index.ts with this single line: export const writer = "Codex"; Then reply DONE.',
+  );
+  await expect(dock.getByRole('button', { name: 'Approve', exact: true })).toBeVisible({
+    timeout: 60_000,
+  });
+
+  // ── Claude asks to run a command: the orchestrator opens it and the user edits the command
+  await openFolder(app, page, claude, 'ClaudeTree');
+  await send(
+    page,
+    'Claude',
+    `Use the Bash tool to run exactly: node -e "require('fs').writeFileSync('original.txt','x')" — then reply DONE. Whatever the result, do not run anything else and do not retry.`,
+  );
+  await expect(dock.getByRole('region', { name: 'Allow Bash?' })).toBeVisible({
+    timeout: 60_000,
+  });
+  await expect.poll(() => ids.request).toBeTruthy();
+  const waiting = { ...ids };
+  await page
+    .getByRole('button', { name: /^Inspect Claude/ })
+    .first()
+    .click();
+  const bash = inspector(page).getByRole('region', { name: 'Allow Bash?' });
+  await expect(bash).toBeVisible();
+  await bash.getByRole('button', { name: 'Edit arguments' }).click();
+  await bash
+    .getByRole('textbox', { name: 'Command' })
+    .fill(`node -e "require('fs').writeFileSync('edited.txt','x')"`);
+  await bash.getByRole('button', { name: 'Approve edited' }).click();
+  await expect(completed(claudeLabel)).toHaveCount(1, { timeout: 90_000 });
+  // what ran is the edited command, not Claude's
+  expect(existsSync(join(claude, 'edited.txt'))).toBe(true);
+  expect(existsSync(join(claude, 'original.txt'))).toBe(false);
+  expect(await readFile(join(codex, 'src', 'index.ts'), 'utf8')).toBe(initial);
+  const late = await page.evaluate(
+    ({ session, request }) =>
+      window.api.claude.respond({ id: session!, requestId: request!, choice: 'approve' }),
+    waiting,
+  );
+  expect(late).toBe('stale');
+
+  // ── Codex still waits: its request opens from the map, read-only, and is approved there
+  const codexSession = timeline(page).getByRole('button', { name: codexLabel, exact: true });
+  await expect(codexSession).toContainText('Approval needed');
+  await codexSession.click();
+  await page
+    .getByRole('button', { name: /^Inspect Codex/ })
+    .first()
+    .click();
+  const request = inspector(page).getByTestId('permission-request');
+  await expect(request).toBeVisible();
+  await expect(request).toContainText('Codex takes no changed arguments');
+  await expect(request.getByRole('button', { name: 'Edit arguments' })).toHaveCount(0);
+  await request.getByRole('button', { name: 'Approve', exact: true }).click();
+  await expect(completed(codexLabel)).toHaveCount(1, { timeout: 90_000 });
+  expect((await readFile(join(codex, 'src', 'index.ts'), 'utf8')).trim()).toBe(
+    'export const writer = "Codex";',
+  );
+  expect(await readFile(join(claude, 'src', 'index.ts'), 'utf8')).toBe(initial);
+});

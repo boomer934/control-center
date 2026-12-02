@@ -27,8 +27,8 @@ In ordine. Il riferimento tra parentesi è alla fase di `PIANO.md`. Le voci fatt
 
 **G4–G5, Claude in anticipo:**
 
-- **[Claude] (5i.1, a + b)** Unita con la [PR #109](https://github.com/boomer934/control-center/pull/109) (`9282793`, ADR 0025). Su scelta dell'utente comprende anche la 5i.1b, che Codex non deve più fare.
-- **[Codex] (5i.1, revisione)** ✅ fatta sulla [PR #109](https://github.com/boomer934/control-center/pull/109): 9 rilievi, corretti da Claude sullo stesso branch.
+- **[Claude] (5i.1, a + b)** ✅ unita con la [PR #109](https://github.com/boomer934/control-center/pull/109) (`9282793`), ADR 0025. Comprende anche la 5i.1b, che Codex non deve più fare.
+- **[Codex] (5i.1, revisione)** ✅ fatta sulla [PR #109](https://github.com/boomer934/control-center/pull/109): 9 rilievi, corretti da Claude sullo stesso branch prima del merge.
 - **[Claude] (5j.3, revisione)** quando Codex apre la PR di `feat/5j3-ui-identity`; poi 5i.2a.
 
 **[Codex] (6.1–6.3)** da `main`: 6.1 Docker `gpt-6.2-sol` · high, 6.2 porte e 6.3 GPU/Ollama `gpt-6.2-sol` · medium, con prova del pannello su Docker Desktop reale (installato per utente, va avviato).

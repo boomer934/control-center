@@ -17,6 +17,8 @@ import type {
   DockerLogsUpdate,
 } from '@control-center/ipc-contract';
 import { DockerError, createLogDecoder, type DockerEngine, type DockerInspect } from './docker';
+import { createTerminalErrorScanner } from '../terminal/errors';
+import type { ErrorDraft } from '@control-center/event-schema';
 import type { InfraSettingsStore } from './settings';
 
 export interface ContainerActionRequest {
@@ -36,6 +38,7 @@ export interface DockerServiceOptions {
   confirm(owner: number, request: ContainerActionRequest, signal: AbortSignal): Promise<boolean>;
   /** The container list changed (after an action): the renderer reloads it. */
   changed(revision: number): void;
+  scanLogs?: { cwd: string; report(error: ErrorDraft, at: Date): void };
   /** Tests only: shorter waits than `ACTION_TIMING`. */
   timing?: Partial<typeof ACTION_TIMING>;
 }
@@ -299,6 +302,16 @@ export function createDockerService(options: DockerServiceOptions) {
     }
 
     const decoder = createLogDecoder(target.tty);
+    const scanning = options.scanLogs;
+    const scanner =
+      scanning &&
+      createTerminalErrorScanner(
+        scanning.cwd,
+        (errors, at) => {
+          for (const error of errors) scanning.report(error, at);
+        },
+        { origin: 'docker' },
+      );
     let pending: DockerLogLine[] = [];
     let dropped = 0;
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -315,8 +328,11 @@ export function createDockerService(options: DockerServiceOptions) {
       pending = [];
       dropped = 0;
       lastPushAt = Date.now();
+      if (update.lines.length)
+        scanner?.push(update.lines.map(({ text }) => text).join('\n') + '\n');
       emit(update);
       if (end !== null) {
+        scanner?.flush();
         subscriptions.delete(subscription);
         controller.abort();
       }
@@ -332,6 +348,7 @@ export function createDockerService(options: DockerServiceOptions) {
     const discard = () => {
       if (timer) clearTimeout(timer);
       timer = undefined;
+      scanner?.dispose();
       subscriptions.delete(subscription);
     };
     const finish = (reason: NonNullable<DockerLogsUpdate['ended']>) => {

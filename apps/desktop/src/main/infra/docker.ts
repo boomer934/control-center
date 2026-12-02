@@ -10,6 +10,7 @@ import {
   type DockerAction,
   type DockerContainer,
   type DockerLogLine,
+  type DockerStats,
 } from '@control-center/ipc-contract';
 import { makeTextCleaner } from '@control-center/event-schema';
 import { z } from 'zod';
@@ -265,6 +266,77 @@ async function getJson(socketPath: string, path: string, signal?: AbortSignal): 
 }
 
 const containerPath = (id: string) => `/containers/${DockerContainerIdSchema.parse(id)}`;
+
+const counter = z.int().nonnegative();
+// Linux CPU counters are nanoseconds and can exceed JS's safe-integer range on long uptimes.
+const cpuCounter = z.number().nonnegative();
+const cpuSample = z.object({
+  cpu_usage: z
+    .object({ total_usage: cpuCounter, percpu_usage: z.array(cpuCounter).optional() })
+    .optional(),
+  system_cpu_usage: cpuCounter.optional(),
+  online_cpus: counter.optional(),
+});
+const engineStats = z.object({
+  id: DockerContainerIdSchema,
+  read: z.string().optional(),
+  preread: z.string().optional(),
+  num_procs: counter.optional(),
+  cpu_stats: cpuSample,
+  precpu_stats: cpuSample,
+  memory_stats: z.object({
+    usage: counter.optional(),
+    privateworkingset: counter.optional(),
+    stats: z
+      .object({ total_inactive_file: counter.optional(), inactive_file: counter.optional() })
+      .optional(),
+  }),
+});
+
+export async function readDockerStats(
+  socketPath: string,
+  id: string,
+  signal: AbortSignal,
+): Promise<DockerStats | null> {
+  const parsed = engineStats.safeParse(
+    await getJson(socketPath, `${containerPath(id)}/stats?stream=false`, signal),
+  );
+  if (!parsed.success || parsed.data.id !== id) return null;
+  const {
+    cpu_stats: cpu,
+    precpu_stats: previous,
+    memory_stats: memory,
+    num_procs,
+    read,
+    preread,
+  } = parsed.data;
+  const used = cpu.cpu_usage?.total_usage;
+  const before = previous.cpu_usage?.total_usage;
+  const cpus = cpu.online_cpus || cpu.cpu_usage?.percpu_usage?.length || 0;
+  const system = cpu.system_cpu_usage;
+  const previousSystem = previous.system_cpu_usage;
+  let cpuPercent: number | null = null;
+  if (used !== undefined && before !== undefined && used >= before) {
+    if (system !== undefined && previousSystem && system > previousSystem && cpus > 0) {
+      cpuPercent = ((used - before) / (system - previousSystem)) * cpus * 100;
+    } else if (num_procs && read && preread && !preread.startsWith('0001-')) {
+      const intervals = (Date.parse(read) - Date.parse(preread)) * 10_000 * num_procs;
+      if (intervals > 0) cpuPercent = ((used - before) / intervals) * 100;
+    }
+  }
+  const inactive = memory.stats?.total_inactive_file ?? memory.stats?.inactive_file;
+  const memoryBytes =
+    memory.privateworkingset ??
+    (memory.usage === undefined
+      ? null
+      : inactive !== undefined && inactive < memory.usage
+        ? memory.usage - inactive
+        : memory.usage);
+  return {
+    cpuPercent: cpuPercent !== null && Number.isFinite(cpuPercent) ? cpuPercent : null,
+    memoryBytes,
+  };
+}
 
 export interface DockerEngine {
   list(signal?: AbortSignal): Promise<DockerContainer[]>;

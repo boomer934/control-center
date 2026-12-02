@@ -311,6 +311,8 @@ test('streams a container log to the window that subscribed', async () => {
 test('shows Docker as unavailable when no Engine answers', async () => {
   const { name } = fakeDockerPath();
   await withApp({ CC_E2E_DOCKER_PIPE: name }, async (page) => {
+    await page.evaluate(() => (location.hash = '#/infra'));
+    await expect(page.getByText('Docker is unavailable. Start Docker Desktop')).toBeVisible();
     await expect(page.evaluate(() => window.api.infra.dockerContainers())).resolves.toEqual({
       status: 'unavailable',
     });
@@ -318,4 +320,98 @@ test('shows Docker as unavailable when no Engine answers', async () => {
       page.evaluate((id) => window.api.infra.dockerLogsSubscribe({ id }), FAKE_WEB_ID),
     ).resolves.toBe('unavailable');
   });
+});
+
+test('shows an empty Docker panel and refreshes running metrics only on the Infra view', async () => {
+  const { name, path } = fakeDockerPath();
+  const docker = await startFakeDocker(path, []);
+  const statsRequests = () =>
+    docker.requests.filter(({ url }) => url.endsWith('/stats?stream=false'));
+  try {
+    await withApp({ CC_E2E_DOCKER_PIPE: name }, async (page) => {
+      await page.evaluate(() => (location.hash = '#/infra'));
+      await expect(page.getByText('There are no containers.')).toBeVisible();
+      expect(statsRequests()).toEqual([]);
+      docker.setContainers(FAKE_CONTAINERS);
+      const web = page.getByRole('row', { name: /shop-web-1/ });
+      await expect(web.getByText('20.00%')).toBeVisible({ timeout: 8_000 });
+      await expect(web.getByText('64.0 MiB')).toBeVisible();
+      await expect(
+        page.getByRole('row', { name: /shop-db-1/ }).getByText('exited', { exact: true }),
+      ).toBeVisible();
+      await expect.poll(() => statsRequests().length, { timeout: 8_000 }).toBeGreaterThan(1);
+      expect(
+        statsRequests().every(({ url }) => url === `/containers/${FAKE_WEB_ID}/stats?stream=false`),
+      ).toBe(true);
+      await page.evaluate(() => (location.hash = '#/settings'));
+      await expect(page.getByRole('switch', { name: 'Allow container actions' })).toBeVisible();
+      const requestsBefore = statsRequests().length;
+      // Wait through a complete polling interval and ensure the unmounted view never samples.
+      await new Promise((resolve) => setTimeout(resolve, 5_200));
+      expect(statsRequests()).toHaveLength(requestsBefore);
+    });
+  } finally {
+    await docker.close();
+  }
+});
+
+test('opens Docker logs, sends detected errors to the console and closes the stream', async () => {
+  const { name, path } = fakeDockerPath();
+  const docker = await startFakeDocker(path, FAKE_CONTAINERS);
+  try {
+    await withApp({ CC_E2E_DOCKER_PIPE: name }, async (page) => {
+      await page.evaluate(() => (location.hash = '#/infra'));
+      const logButton = page.getByRole('button', { name: 'Logs for shop-web-1' });
+      await logButton.click();
+      await expect.poll(() => docker.openLogStreams(FAKE_WEB_ID)).toBe(1);
+      const problem = 'Error: Docker panel scanner smoke';
+      docker.writeLogs(
+        FAKE_WEB_ID,
+        logFrame('stderr', `${problem}\n    at listen (/srv/app.js:10:2)\n`),
+      );
+      await expect(page.getByLabel('Log output for shop-web-1')).toContainText(problem);
+      await expect
+        .poll(() => page.evaluate(() => window.api.errors.list()))
+        .toMatchObject({
+          groups: expect.arrayContaining([
+            expect.objectContaining({ source: 'docker', message: problem }),
+          ]),
+        });
+      await page.getByRole('button', { name: 'Close logs' }).click();
+      await expect(logButton).toBeFocused();
+      await expect.poll(() => docker.openLogStreams(FAKE_WEB_ID)).toBe(0);
+    });
+  } finally {
+    await docker.close();
+  }
+});
+
+test('runs start, restart and stop from the panel only after enabling the confirmed actions', async () => {
+  const { name, path } = fakeDockerPath();
+  const docker = await startFakeDocker(path, FAKE_CONTAINERS);
+  try {
+    await withApp({ CC_E2E_DOCKER_PIPE: name, CC_E2E_CONFIRM: 'accept' }, async (page) => {
+      await page.evaluate(() => (location.hash = '#/infra'));
+      await expect(page.getByRole('button', { name: 'Logs for shop-db-1' })).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Start shop-db-1' })).toHaveCount(0);
+      await page.getByRole('link', { name: 'Container action settings' }).click();
+      await page.getByRole('switch', { name: 'Allow container actions' }).click();
+      await expect
+        .poll(() => page.evaluate(() => window.api.infra.getSettings()))
+        .toEqual({ allowContainerActions: true });
+      await page.evaluate(() => (location.hash = '#/infra'));
+      for (const action of ['Start', 'Restart', 'Stop']) {
+        await page.getByRole('button', { name: `${action} shop-db-1` }).click();
+        await expect(page.getByText('Action completed.')).toBeVisible();
+      }
+      await expect(page.getByRole('button', { name: 'Start shop-db-1' })).toBeVisible();
+      expect(
+        docker.requests
+          .filter(({ method }) => method === 'POST')
+          .map(({ url }) => url.split('/').pop()),
+      ).toEqual(['start', 'restart?t=10', 'stop?t=10']);
+    });
+  } finally {
+    await docker.close();
+  }
 });

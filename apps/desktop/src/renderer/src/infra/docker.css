@@ -1,0 +1,126 @@
+.docker-view {
+  padding: var(--sp-5);
+  display: grid;
+  align-content: start;
+  gap: var(--sp-4);
+  height: 100%;
+  min-width: 0;
+  overflow: auto;
+}
+
+.docker-title,
+.docker-logs-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--sp-3);
+}
+
+.docker-title > a {
+  color: var(--fg-2);
+  text-underline-offset: var(--sp-1);
+}
+
+.docker-title > a:hover {
+  color: var(--fg-1);
+}
+
+.docker-table-scroll {
+  overflow: auto;
+}
+
+.docker-table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+}
+
+.docker-table th[scope='row'] {
+  overflow-wrap: anywhere;
+}
+
+.docker-table .docker-log-row td {
+  padding-block: var(--sp-4);
+}
+
+.docker-table th,
+.docker-table td {
+  padding: var(--sp-2) var(--sp-3);
+  border-bottom: var(--sz-hair) solid var(--line);
+}
+
+.docker-table :is(th, td):first-child {
+  padding-inline-start: 0;
+}
+
+.docker-table :is(th, td):last-child {
+  padding-inline-end: 0;
+}
+
+.docker-table thead {
+  color: var(--fg-2);
+  font-size: var(--fs-s);
+}
+
+.docker-image,
+.docker-detail {
+  display: block;
+  color: var(--fg-2);
+  font-weight: var(--fw-regular);
+  font-size: var(--fs-s);
+  overflow-wrap: anywhere;
+}
+
+.docker-state {
+  text-transform: capitalize;
+}
+
+.docker-state[data-state='running'] {
+  color: var(--st-done);
+}
+
+.docker-metric {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.docker-controls {
+  display: flex;
+  gap: var(--sp-1);
+  justify-content: flex-end;
+  white-space: nowrap;
+}
+
+.docker-logs {
+  min-width: 0;
+  display: grid;
+  gap: var(--sp-2);
+}
+
+.docker-logs h2 {
+  margin: 0;
+  font-size: var(--fs-l);
+  overflow-wrap: anywhere;
+}
+
+.docker-logs h2 span {
+  margin-inline-start: var(--sp-2);
+  color: var(--fg-2);
+  font-size: var(--fs-s);
+}
+
+.docker-logs pre {
+  margin: 0;
+  padding: var(--sp-3);
+  max-height: 18em;
+  overflow: auto;
+  border: var(--sz-hair) solid var(--line);
+  border-radius: var(--r-1);
+  background: var(--bg-1);
+  font-family: var(--font-mono);
+  font-size: var(--fs-s);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

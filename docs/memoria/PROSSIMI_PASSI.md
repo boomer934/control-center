@@ -23,15 +23,16 @@ In ordine. Il riferimento tra parentesi è alla fase di `PIANO.md`. Le voci fatt
 - ✅ **[Claude] (5j.5, revisione)** Completata su `d9337b4`, inclusa la lettura IPC del blocco Git introdotta dalla 5j.5. Nessun rilievo bloccante. I tre rilievi funzionali hanno copertura E2E nel follow-up Codex.
 - ✅ **[Codex] (5j.5, audit)** Risoluzioni di `tar` fuori dall’intervallo affetto nella #108. Resta il merge della #108 dopo la CI Windows.
 
-**G3:** ✅ **[Claude] (5j.2)** unita con la [PR #107](https://github.com/boomer934/control-center/pull/107) (`8151b83`).
+**G3, adesso:** ✅ **[Claude] (5j.2)** unita con la [PR #107](https://github.com/boomer934/control-center/pull/107) (`8151b83`).
+
+1. **[Claude] (6.1 Docker, revisione)** Pannello pronto su `feat/6-1-docker`. Revisione `/code-review high` su socket, polling e scanner dei log.
+2. **[Codex] (6.2 Porte e 6.3 GPU/Ollama)** `feat/6-2-ports`, poi `feat/6-3-gpu-ollama`, `gpt-6.2-sol` · medium.
 
 **G4–G5, Claude in anticipo:**
 
 - **[Claude] (5i.1, a + b)** ✅ unita con la [PR #109](https://github.com/boomer934/control-center/pull/109) (`9282793`), ADR 0025. Comprende anche la 5i.1b, che Codex non deve più fare.
 - **[Codex] (5i.1, revisione)** ✅ fatta sulla [PR #109](https://github.com/boomer934/control-center/pull/109): 9 rilievi, corretti da Claude sullo stesso branch prima del merge.
 - **[Claude] (5j.3, revisione)** quando Codex apre la PR di `feat/5j3-ui-identity`; poi 5i.2a.
-
-**[Codex] (6.1–6.3)** da `main`: 6.1 Docker `gpt-6.2-sol` · high, 6.2 porte e 6.3 GPU/Ollama `gpt-6.2-sol` · medium, con prova del pannello su Docker Desktop reale (installato per utente, va avviato).
 
 **Dopo:** 5j.3 e 5j.4 (Codex); Fase 6 (Codex) e 5i (prima la parte "a" di Claude, poi la "b" di Codex) in parallelo; poi le Fasi 7, 8, 9 e 10, come da onde.
 

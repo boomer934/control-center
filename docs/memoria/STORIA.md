@@ -1,5 +1,12 @@
 # Storia del progetto
 
+## 2026-12-02 — 6.1 Docker
+
+- **Fatto.** Pannello Docker in Infra su `feat/6-1-docker`, da `origin/main` `8db1a6d`. Elenco, stato, CPU, RAM e log in streaming. Azioni spente di default e, dopo l'abilitazione in Settings, confermate ogni volta dal main.
+- **Decisioni.** Named pipe e client HTTP esistenti, nessuna dipendenza. Polling delle metriche ogni 5 s con la vista visibile, senza sovrapporre i cicli. Gli errori Docker rilevati dallo scanner del terminale compaiono nella Console in memoria.
+- **Verifiche.** `pnpm verify` (905 passati, 7 saltati), 10 E2E Docker con Engine simulato, inclusi i dialoghi nativi con Invio che annulla. Con Engine Docker Desktop 29.7.2, elenco confrontato con `docker ps -a`, CPU/RAM, log e Console verificati. Start, restart e stop verificati su un container temporaneo isolato con le conferme pilotate dalla build E2E. Verifica visiva Impeccable in tema chiaro e scuro a 960×600 e 1440×900, detector senza rilievi.
+- **Problemi.** Nessun blocco locale. Per il merge restano CI e revisione Claude `high` su socket, polling e scanner.
+
 ## 2026-12-01 — Audit delle dipendenze della PR #108
 
 - **Fatto.** Allineato `fix/5j5-ui-debt` a `main` dopo la #109, mantenendo i metodi IPC e i controlli dell’ispettore di entrambe le PR.

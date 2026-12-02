@@ -787,6 +787,9 @@ export function registerIpc(
     const workspaces = await getWorkspaces();
     const root = await workspaces.activeRootFor(workspaceId);
     const active = () => owners.get(senderId) === owner && workspaces.isActive(workspaceId);
+    // the fork point of a turn that just ended holds the worktree for a moment (5i.3): the Git
+    // panel waits for it instead of answering `busy` right after "Turn completed"
+    if (root) await settleWorktree(worktreeKey(root));
     return root && active()
       ? {
           root,

@@ -121,6 +121,7 @@ test.describe('preload', () => {
         'capabilities',
         'git',
         'tests',
+        'fork',
         'project',
         'infra',
       ],
@@ -171,6 +172,7 @@ test.describe('preload', () => {
           'sessionDiff',
         ],
         tests: ['list', 'confirm', 'start', 'cancel'],
+        fork: ['create', 'context'],
         project: ['open', 'onUpdated'],
         infra: [
           'snapshot',

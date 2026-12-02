@@ -252,6 +252,18 @@ describe('openCodexSession', () => {
     expect(h.events.filter((e) => e.type === 'file.written')).toHaveLength(1);
   });
 
+  it('a patch approval names every file of the patch, beyond the ones the details show', async () => {
+    const h = await open();
+    const prompt = h.prompt();
+    h.session.send('[patch][patch-extra:30] edit', NONE);
+    const request = await prompt;
+    expect(request.details).not.toContain('src/extra-30.ts');
+    expect(request.files).toHaveLength(31);
+    expect(request.files).toContain('src/extra-30.ts');
+    expect(h.session.respond(request.requestId, 'deny')).toBe('resolved');
+    await h.idle();
+  });
+
   it('interrupts a running turn', async () => {
     const h = await open();
     h.session.send('[hang] count', NONE);

@@ -1,7 +1,9 @@
 // The native confirmation before arguments the user edited reach Claude (phase 5i.2, ADR 0026).
 // The renderer chooses the new arguments, so it must not also be the proof that the user wants
-// them: the main shows the final arguments, whole (they never exceed
-// MAX_CLAUDE_EDIT_CONFIRM_CHARS), and only a deliberate choice of the second button sends them.
+// them: the main shows the final arguments, whole (`claudeEditSummary`: every value with its
+// length, behind a bar, its hidden characters, a NUL included, made visible; the text never
+// exceeds MAX_CLAUDE_EDIT_CONFIRM_CHARS), and only a deliberate choice of the second button
+// sends them.
 // Cancel is the default button and the answer to Esc. Kept apart from ipc.ts so its safe defaults
 // are tested.
 import type { MessageBoxOptions } from 'electron';

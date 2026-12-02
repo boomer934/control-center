@@ -1,6 +1,6 @@
 # Stato attuale
 
-_Ultimo aggiornamento 2026-12-02: **5i.2 (a + b) pronta su `feat/5i2a-intervention`** (ADR 0026), pushata nella [PR #114](https://github.com/boomer934/control-center/pull/114) con CI verde, in attesa del riesame Codex di `e39de02`: richiesta pendente dal grafo, argomenti Claude modificabili e rivalidati nel main, Codex in sola lettura, risposte tardive scartate. Provata con Claude Code 2.1.326 e Codex reali su Windows. Prima: **5i.1 unita su `main`** (parte "a" e, su scelta dell'utente, anche la "b") con la [PR #109](https://github.com/boomer934/control-center/pull/109) (`9282793`), ADR 0025, dopo la revisione di Codex (9 rilievi corretti): schema v4, diff per sessione dal nodo, suite di test nel worktree della sessione con esito sulla sua corsia. 5j.2 unita con la PR #107 (`8151b83`). Corsia Codex: 5j.5 unita con la [PR #108](https://github.com/boomer934/control-center/pull/108) (`9756896`). Prima: 6.0 unita (PR #105, ADR 0024); piano esecutivo fino alla v1.0 nelle onde G1–G8 di `CORSIE.md`._
+_Ultimo aggiornamento 2026-12-02: **5i.2 (a + b) pronta su `feat/5i2a-intervention`** (ADR 0026), pushata nella [PR #114](https://github.com/boomer934/control-center/pull/114) con CI verde, terzo riesame Codex di `e39de02` corretto, in attesa del quarto: richiesta pendente dal grafo, argomenti Claude modificabili e rivalidati nel main, Codex in sola lettura, risposte tardive scartate. Provata con Claude Code 2.1.326 e Codex reali su Windows. Prima: **5i.1 unita su `main`** (parte "a" e, su scelta dell'utente, anche la "b") con la [PR #109](https://github.com/boomer934/control-center/pull/109) (`9282793`), ADR 0025, dopo la revisione di Codex (9 rilievi corretti): schema v4, diff per sessione dal nodo, suite di test nel worktree della sessione con esito sulla sua corsia. 5j.2 unita con la PR #107 (`8151b83`). Corsia Codex: 5j.5 unita con la [PR #108](https://github.com/boomer934/control-center/pull/108) (`9756896`). Prima: 6.0 unita (PR #105, ADR 0024); piano esecutivo fino alla v1.0 nelle onde G1–G8 di `CORSIE.md`._
 
 ## Fase
 
@@ -37,7 +37,7 @@ _Ultimo aggiornamento 2026-12-02: **5i.2 (a + b) pronta su `feat/5i2a-interventi
 
 **Fase 6 — Infrastruttura**: ✅ 6.0 (contratto, Claude) unita su `main` (PR #105, `007eec1`); 6.1–6.3 (Codex) partono da `main`.
 
-**Fase 5i — Controlli nella Vista Live**: ✅ 5i.1 (a + b) unita con la [PR #109](https://github.com/boomer934/control-center/pull/109) (`9282793`); 5i.2 (a + b) su `feat/5i2a-intervention` nella [PR #114](https://github.com/boomer934/control-center/pull/114), CI verde, in attesa del riesame Codex; 5i.3 da fare.
+**Fase 5i — Controlli nella Vista Live**: ✅ 5i.1 (a + b) unita con la [PR #109](https://github.com/boomer934/control-center/pull/109) (`9282793`); 5i.2 (a + b) su `feat/5i2a-intervention` nella [PR #114](https://github.com/boomer934/control-center/pull/114), in attesa del quarto riesame Codex; 5i.3 da fare.
 
 ## Branch
 
@@ -69,7 +69,14 @@ Dal 2026-11-17 il lavoro va su due corsie parallele, Claude e Codex (ripartizion
   - P1: il dialog troncava gli argomenti oltre 4000 caratteri → limite unico `MAX_CLAUDE_EDIT_CONFIRM_CHARS` (4000) su `claudeEditSummary`, nel contratto (gate IPC), nel main (`invalid-edit`, richiesta più lunga `too-large`) e nella UI (Approve disattivato con il conteggio); il dialog mostra sempre tutto;
   - P1: la destinazione si risolve di nuovo dopo il dialog e deve essere lo stesso file;
   - P2: l'ispettore cercava il file anche nei dettagli (che contengono il testo scritto) → il main pubblica `files` dagli argomenti (Claude `file_path`, Codex file della patch) e l'ispettore usa solo quelli.
-- **Verificato dopo il secondo riesame:** `pnpm verify` verde (928 passati, 8 saltati); E2E `intervention`, `security`, `claude`, `codex`, `live-sessions` con le CLI reali: 39 passati, 1 saltato, 1 instabile ("shows and reloads a checkpoint warning", verde rilanciato da solo, non tocca i permessi). Codex ha eseguito `e2e:packaged` (11/11 con `CC_USE_PREBUILT_PTY=1`; il comando standard si ferma su node-pty per le librerie Spectre mancanti, MSB8040). **Da fare:** riesame di Codex su `e39de02` (`2a22798` tocca solo l'audit CI), poi merge a cura dell'utente. Dopo: 5i.3a su `feat/5i3a-fork` da `main`.
+- **Verificato dopo il secondo riesame:** `pnpm verify` verde (928 passati, 8 saltati); E2E `intervention`, `security`, `claude`, `codex`, `live-sessions` con le CLI reali: 39 passati, 1 saltato, 1 instabile ("shows and reloads a checkpoint warning", verde rilanciato da solo, non tocca i permessi). Codex ha eseguito `e2e:packaged` (11/11 con `CC_USE_PREBUILT_PTY=1`; il comando standard si ferma su node-pty per le librerie Spectre mancanti, MSB8040).
+- **Terzo riesame Codex (`e39de02`, Astra conferma i P1): 2 P1 e 3 P2, corretti:**
+  - P1: il dialog Win32 si ferma al primo NUL e due modifiche diverse potevano avere lo stesso riepilogo → `claudeEditSummary` univoco (lunghezze, righe dietro `│`, caratteri nascosti come `⟨U+XXXX⟩`), limite sul testo mostrato;
+  - P1: prima e dopo il dialog si confrontava solo il percorso → `resolveEditableTarget` (`workspace/paths.ts`) dà anche l'identità (esistenza, device, indice, creazione) del file o della cartella più profonda esistente;
+  - P2: `NotebookEdit` → `files` anche da `notebook_path`;
+  - P2: radice confrontata senza maiuscole → `fileOfRoot` con prefisso esatto; l'ispettore (`live/requests.ts`) accetta una grafia diversa solo nelle maiuscole se una sola richiesta la ha;
+  - P2: `files` Codex dai soli 20 cambiamenti dei dettagli → tutti (`patchWritten`, `MAX_CLAUDE_PERMISSION_FILES` 2000); `fake-codex` con `[patch-extra:n]`.
+- **Verificato dopo il terzo riesame:** `pnpm verify` verde (935 passati, 8 saltati); E2E `intervention`, `security`, `claude`, `codex`, `live-sessions` 38 passati con la fake; con Claude Code 2.1.326 e Codex reali (`CC_REAL_LIVE_SESSIONS`, `CC_REAL_CLAUDE`, `CC_REAL_CODEX_UI`) 22 + 6 passati. **Da fare:** quarto riesame Codex sulle sole correzioni, poi merge a cura dell'utente. Dopo: 5i.3a su `feat/5i3a-fork` da `main`.
 
 - **5i.1 diff e test (2026-12-01, Opus 5.5 · high, unita con la [PR #109](https://github.com/boomer934/control-center/pull/109) (`9282793`) il 2026-12-02, ADR 0025):**
   - schema v4: `test.started`, `test.finished`, `file.diffAvailable`, migrazione 3 → 4 (solo il numero di versione); `appEvents` nei normalizzatori Claude e Codex;

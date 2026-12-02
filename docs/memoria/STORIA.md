@@ -1,5 +1,11 @@
 # Storia del progetto
 
+## 2026-12-02 — 5i.2: terzo riesame di Codex (PR #114)
+
+- **Fatto.** Corretti 2 P1 e 3 P2 del riesame di `e39de02` (Astra conferma i P1). `claudeEditSummary` è univoco: lunghezza di ogni valore, righe dietro `│`, caratteri nascosti (NUL, controlli, bidirezionali, separatori) come `⟨U+XXXX⟩`; il limite di 4000 vale sul testo mostrato. Prima e dopo il dialog il main confronta anche l'identità della destinazione (`resolveEditableTarget`). `files` comprende `notebook_path` e tutti i file di una patch Codex (`MAX_CLAUDE_PERMISSION_FILES`, 2000), solo dentro la radice con le maiuscole esatte (`fileOfRoot`); l'ispettore accetta una grafia diversa solo nelle maiuscole se è unica. `fake-codex` ha `[patch-extra:n]`.
+- **Decisioni.** Un file riscritto sul posto resta lo stesso; uno sostituito, creato o rimosso durante il dialog no. Meglio rendere visibile ogni carattere nascosto che fidarsi del dialog di sistema.
+- **Verifiche.** `pnpm verify` verde (935 passati, 8 saltati); E2E `intervention`, `security`, `claude`, `codex`, `live-sessions` 38 passati con la fake; con Claude Code 2.1.326 e Codex reali 22 passati, più 6 della UI Codex reale.
+
 ## 2026-12-02 — 5i.2: secondo riesame di Codex (PR #114)
 
 - **Fatto.** Corretti 2 P1 e 1 P2 del riesame di `d33296a`. Gli argomenti modificati hanno un limite unico di 4000 caratteri (`MAX_CLAUDE_EDIT_CONFIRM_CHARS` su `claudeEditSummary`, nel contratto), applicato al gate IPC, nel main e nella UI: il dialog nativo li mostra sempre interi. Dopo il sì la destinazione si risolve di nuovo e deve essere lo stesso file. Il main pubblica `files` per ogni richiesta (Claude dal `file_path`, Codex dai file della patch) e l'ispettore riconosce la richiesta di un nodo solo da quelli.

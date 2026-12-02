@@ -96,19 +96,51 @@ export type ClaudeEditable = z.infer<typeof ClaudeEditableSchema>;
  */
 export const MAX_CLAUDE_EDIT_CONFIRM_CHARS = 4000;
 
-/** The edited arguments as the main's confirmation shows them: exactly what will run. */
+// Characters a dialog would not show as themselves: controls (a NUL ends the native dialog's
+// text early on Windows), format characters (bidirectional overrides, zero-width), line and
+// paragraph separators, lone surrogates, and the escape's own opening bracket.
+const HIDDEN = /[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}⟨]/gu;
+const escapeHidden = (text: string, keepNewlines: boolean) =>
+  text.replace(HIDDEN, (char) =>
+    keepNewlines && char === '\n'
+      ? char
+      : `⟨U+${char.codePointAt(0)!.toString(16).toUpperCase().padStart(4, '0')}⟩`,
+  );
+const count = (text: string) => `${text.length} character${text.length === 1 ? '' : 's'}`;
+/**
+ * A value as the confirmation shows it, impossible to mistake for another: its exact length in
+ * the heading, every line behind a bar (a line of the value never reads as a heading), every
+ * hidden character as `⟨U+XXXX⟩`.
+ */
+const block = (heading: string, value: string) =>
+  `${heading} (${count(value)}):\n${escapeHidden(value, true)
+    .split('\n')
+    .map((line) => `│ ${line}`)
+    .join('\n')}`;
+
+/**
+ * The edited arguments as the main's confirmation shows them: exactly what will run, in a form
+ * where two different edits never read the same (lengths, barred lines, hidden characters made
+ * visible). Its length, not the arguments', is what `MAX_CLAUDE_EDIT_CONFIRM_CHARS` limits.
+ */
 export function claudeEditSummary(edit: ClaudeEditable): string {
   const pair = (item: { oldString: string; newString: string; replaceAll: boolean }) =>
-    `Replace${item.replaceAll ? ' every match of' : ''}:\n${item.oldString}\nWith:\n${item.newString}`;
+    [
+      block(item.replaceAll ? 'Replace every match of' : 'Replace', item.oldString),
+      block('With', item.newString),
+    ].join('\n');
+  const file = `File: ${escapeHidden(edit.kind === 'bash' ? '' : edit.path, false)}`;
   switch (edit.kind) {
     case 'bash':
-      return edit.command;
+      return block('Command', edit.command);
     case 'write':
-      return `File: ${edit.path}\n\nContent:\n${edit.content}`;
+      return `${file}\n\n${block('Content', edit.content)}`;
     case 'edit':
-      return `File: ${edit.path}\n\n${pair(edit)}`;
+      return `${file}\n\n${pair(edit)}`;
     case 'multi-edit':
-      return [`File: ${edit.path}`, ...edit.edits.map(pair)].join('\n\n');
+      return [file, ...edit.edits.map((item, at) => `Change ${at + 1}:\n${pair(item)}`)].join(
+        '\n\n',
+      );
   }
 }
 /**
@@ -155,6 +187,9 @@ export const ClaudeRespondResultSchema = z.enum([
 ]);
 export type ClaudeRespondResult = z.infer<typeof ClaudeRespondResultSchema>;
 
+/** Most files one request names: every path and move of a Codex patch (1000 changes). */
+export const MAX_CLAUDE_PERMISSION_FILES = 2000;
+
 export const ClaudePermissionSchema = z.strictObject({
   requestId: z.uuid(),
   tool: z.string().min(1).max(256),
@@ -169,7 +204,7 @@ export const ClaudePermissionSchema = z.strictObject({
    * The files of the session's root the request writes, as the map names them (relative,
    * `/`-separated): the Live inspector shows a file node's own request only (phase 5i.2).
    */
-  files: z.array(EditPathSchema).max(MAX_CLAUDE_MULTI_EDITS).optional(),
+  files: z.array(EditPathSchema).max(MAX_CLAUDE_PERMISSION_FILES).optional(),
 });
 export type ClaudePermission = z.infer<typeof ClaudePermissionSchema>;
 

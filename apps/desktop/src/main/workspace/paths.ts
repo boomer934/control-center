@@ -131,18 +131,26 @@ export async function resolveWorkspaceFile(
   }
 }
 
-/** What `resolveEditablePath` reads of the file system: no write, no follow of a link. */
+/**
+ * What `resolveEditablePath` reads of the file system: no write, no follow of a link. `dev`,
+ * `ino` and `birthtimeMs` name the file itself (`resolveEditableTarget`): a file replaced at the
+ * same path has others.
+ */
 export interface EditableFs {
   lstat(path: string): Promise<{
     isSymbolicLink(): boolean;
     isDirectory(): boolean;
     isFile(): boolean;
-    nlink: number;
+    nlink: number | bigint;
+    dev?: number | bigint;
+    ino?: number | bigint;
+    birthtimeMs?: number | bigint;
   }>;
   realpath(path: string): Promise<string>;
 }
 
-const editableFs: EditableFs = { lstat, realpath };
+// bigint: a file index on NTFS can exceed 2^53, and two files would then share a number
+const editableFs: EditableFs = { lstat: (file) => lstat(file, { bigint: true }), realpath };
 
 /**
  * Names an agent never writes without asking, at any depth: what Git, a hook manager, an editor or
@@ -177,6 +185,21 @@ export async function resolveEditablePath(
   input: string,
   fs: EditableFs = editableFs,
 ): Promise<string | null> {
+  return (await resolveEditableTarget(root, input, fs))?.path ?? null;
+}
+
+/**
+ * `resolveEditablePath` with the identity of what the write will land on: the file when it
+ * exists, otherwise its deepest existing folder, with whether it exists, its device and file
+ * index and its creation time. Two calls on the same path give the same identity only if the
+ * same file (or folder) is still there: one replaced, created or removed in between gives
+ * another, so a confirmation cannot be reused for a different file (phase 5i.2, ADR 0026).
+ */
+export async function resolveEditableTarget(
+  root: WorkspaceRoot,
+  input: string,
+  fs: EditableFs = editableFs,
+): Promise<{ path: string; identity: string } | null> {
   const parsed = parsePath(input);
   if (!parsed) return null;
   const candidate = path.resolve(root, parsed.value);
@@ -188,6 +211,8 @@ export async function resolveEditablePath(
   if (segments.some((segment) => PROTECTED_NAMES.has(segment.toLowerCase()))) return null;
   let current: string = root;
   let deepest: string = root;
+  let anchor = await fs.lstat(root).catch(() => null);
+  if (!anchor) return null;
   try {
     for (const [index, segment] of segments.entries()) {
       current = path.join(current, segment);
@@ -202,10 +227,32 @@ export async function resolveEditablePath(
       const last = index === segments.length - 1;
       if (last ? !info.isFile() || info.nlink > 1 : !info.isDirectory()) return null;
       deepest = current;
+      anchor = info;
     }
     const canonical = await fs.realpath(deepest);
-    return canonical.toLowerCase() === deepest.toLowerCase() ? candidate : null;
+    if (canonical.toLowerCase() !== deepest.toLowerCase()) return null;
+    const kind = deepest === candidate ? 'file' : 'folder';
+    const { dev, ino, birthtimeMs } = anchor;
+    return {
+      path: candidate,
+      identity: [kind, deepest, String(dev), String(ino), String(birthtimeMs)].join('|'),
+    };
   } catch {
     return null;
   }
+}
+
+/**
+ * The file `raw` names inside `root`, relative and `/`-separated as the map names it, when it is
+ * lexically inside the root with the root's exact case: on a case-sensitive folder `C:\WS\a.ts`
+ * is not in `C:\ws`. Undefined for the root itself or anything outside it. Lexical only: what the
+ * Live inspector needs to find a file node's request (phase 5i.2), never a check before a write.
+ */
+export function fileOfRoot(root: string, raw: string): string | undefined {
+  const absolute = path.resolve(root, raw);
+  const relative = path.relative(root, absolute);
+  if (!relative || relative === '..' || relative.startsWith('..\\') || path.isAbsolute(relative))
+    return undefined;
+  if (absolute !== path.join(root, relative)) return undefined;
+  return relative.split('\\').join('/');
 }

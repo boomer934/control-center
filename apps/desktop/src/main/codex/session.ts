@@ -23,7 +23,7 @@ import type { AgentAccess, AgentConfig, AgentModel } from '@control-center/ipc-c
 import {
   MAX_CLAUDE_PARTIAL_CHARS,
   MAX_CLAUDE_PERMISSION_DETAILS,
-  MAX_CLAUDE_MULTI_EDITS,
+  MAX_CLAUDE_PERMISSION_FILES,
   MAX_CLAUDE_PERMISSION_REQUESTS,
   type ClaudePermission,
   type ClaudePermissionChoice,
@@ -36,7 +36,12 @@ import { killTree, type KillTreeOptions, type Teardown } from '../claude/kill-tr
 import { closePipesAfterExit } from '../agents/child-pipes';
 import { createProcessGroup, DRAIN_MS } from '../agents/process-group';
 import { superviseChild } from '../errors/children';
-import { resolveEditablePath, type EditableFs, type WorkspaceRoot } from '../workspace/paths';
+import {
+  fileOfRoot,
+  resolveEditablePath,
+  type EditableFs,
+  type WorkspaceRoot,
+} from '../workspace/paths';
 import { codexVersion, TESTED_CODEX_VERSIONS } from './cli';
 import { CODEX_SESSION_METHODS } from './methods';
 import {
@@ -300,6 +305,8 @@ export async function openCodexSession(options: CodexSessionOptions): Promise<Co
   >();
   /** Files of the patches announced by `item/started`: an approval of a patch names none. */
   const patchFiles = new Map<string, { path: string; to?: string }[]>();
+  /** Every path a patch writes (targets and moves), whatever its kinds: the inspector's files. */
+  const patchWritten = new Map<string, string[]>();
   /** Every path a patch touches (targets and moves), for the `auto-edit` decision. */
   const patchTargets = new Map<string, string[]>();
   /** Approvals being checked for an automatic answer, counted with the pending ones. */
@@ -395,12 +402,17 @@ export async function openCodexSession(options: CodexSessionOptions): Promise<Co
     );
     // the files of the root the patch writes, as the map names them: the Live inspector shows a
     // file node's own request only (phase 5i.2)
-    const written = (patchFiles.get(p.itemId) ?? [])
-      .flatMap((f) => (f.to ? [f.path, f.to] : [f.path]))
-      .map((file) => toFileRef(options.cwd, file))
-      .filter((ref) => !ref.external && ref.path.length <= 1024 && clean(ref.path) === ref.path)
-      .map((ref) => ref.path)
-      .slice(0, MAX_CLAUDE_MULTI_EDITS);
+    // (every one, not only the 20 the details show), inside the root with its exact case
+    const written = [
+      ...new Set(
+        (patchWritten.get(p.itemId) ?? [])
+          .map((file) => fileOfRoot(options.cwd, file))
+          .filter(
+            (file): file is string =>
+              file !== undefined && file.length <= 1024 && clean(file) === file,
+          ),
+      ),
+    ].slice(0, MAX_CLAUDE_PERMISSION_FILES);
     const net = p.networkApprovalContext;
     const requestId = randomUUID();
     // What an approval actually allows, so the prompt shows its whole scope: what runs (or the
@@ -470,6 +482,10 @@ export async function openCodexSession(options: CodexSessionOptions): Promise<Co
         patchFiles.set(
           itemId,
           changes.slice(0, 20).map((c) => ({ path: c.path, to: c.kind?.move_path ?? undefined })),
+        );
+        patchWritten.set(
+          itemId,
+          changes.flatMap((c) => (c.kind?.move_path ? [c.path, c.kind.move_path] : [c.path])),
         );
         // Accept edits answers only the variants Codex 0.172.0 defines, each with what it needs:
         // a change the app cannot fully read (a new variant, a missing kind) is left to the user.
@@ -612,6 +628,7 @@ export async function openCodexSession(options: CodexSessionOptions): Promise<Co
     clearPreview();
     clearPermissions();
     patchFiles.clear();
+    patchWritten.clear();
     patchTargets.clear();
     if (status === 'running') setStatus('idle');
   }

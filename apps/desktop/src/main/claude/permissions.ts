@@ -1,6 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
 import path from 'node:path';
-import { toFileRef } from '@control-center/event-schema';
 import {
   claudeEditSummary,
   ClaudeEditableSchema,
@@ -17,7 +16,12 @@ import {
   type ClaudeRespondResult,
 } from '@control-center/ipc-contract/claude';
 import { z } from 'zod';
-import { resolveEditablePath, type EditableFs, type WorkspaceRoot } from '../workspace/paths';
+import {
+  fileOfRoot,
+  resolveEditableTarget,
+  type EditableFs,
+  type WorkspaceRoot,
+} from '../workspace/paths';
 
 const controlEnvelope = z.looseObject({
   request_id: z.string().min(1).max(256),
@@ -178,21 +182,25 @@ export function editableView(
   return { editable: parsed.data };
 }
 
-const fileArgument = z.looseObject({ file_path: z.string() });
+const fileArgument = z.looseObject({
+  file_path: z.string().optional(),
+  notebook_path: z.string().optional(),
+});
 
 /**
- * The file of the session's root a request writes, as the map names it (`toFileRef`), so the
- * Live inspector can show a file node's own request: never guessed from the details, where the
- * text being written may name other files. Absent for a file outside the root, or one the
+ * The file of the session's root a request writes (`file_path`, or `notebook_path` of a
+ * `NotebookEdit`), as the map names it, so the Live inspector can show a file node's own
+ * request: never guessed from the details, where the text being written may name other files.
+ * Absent for a file outside the root (with the root's exact case, `fileOfRoot`), or one the
  * cleaner would change.
  */
 function requestFiles(tool: ToolRequest, root: string, clean: (text: string) => string) {
   const input = fileArgument.safeParse(tool.input);
   if (!input.success) return undefined;
-  const ref = toFileRef(root, input.data.file_path);
-  if (ref.external || ref.path.length > MAX_CLAUDE_EDIT_PATH_CHARS || clean(ref.path) !== ref.path)
-    return undefined;
-  return [ref.path];
+  const raw = input.data.file_path ?? input.data.notebook_path;
+  const file = raw === undefined ? undefined : fileOfRoot(root, raw);
+  if (!file || file.length > MAX_CLAUDE_EDIT_PATH_CHARS || clean(file) !== file) return undefined;
+  return [file];
 }
 
 const toWire = (edit: { oldString: string; newString: string; replaceAll: boolean }) => ({
@@ -206,7 +214,8 @@ const toWire = (edit: { oldString: string; newString: string; replaceAll: boolea
  * the editable fields replaced. The file of a write, changed or not, must resolve inside the
  * session's root without a link or a protected name (`resolveEditablePath`): a path shown as
  * inside the folder may still lead out of it through a junction. A `MultiEdit` keeps its number
- * of changes, and each change keeps its other fields.
+ * of changes, and each change keeps its other fields. `target`: the identity of the file written
+ * (`resolveEditableTarget`), compared before and after the dialog; absent for `Bash`.
  * Null: the edit does not fit the request, or its path is refused.
  */
 async function editedInput(
@@ -214,30 +223,32 @@ async function editedInput(
   edit: ClaudeEditable,
   root: WorkspaceRoot,
   fs: EditableFs | undefined,
-): Promise<ToolRequest['input'] | null> {
+): Promise<{ input: ToolRequest['input']; target?: string } | null> {
   const original = pending.view.editable;
   if (!original || original.kind !== edit.kind) return null;
   const checked = ClaudeEditableSchema.safeParse(edit);
   if (!checked.success) return null;
   const value = checked.data;
   const input = { ...pending.tool.input };
-  if (value.kind === 'bash') return { ...input, command: value.command };
+  if (value.kind === 'bash') return { input: { ...input, command: value.command } };
   if (original.kind === 'bash') return null;
-  const resolved = await resolveEditablePath(root, value.path, fs);
+  const resolved = await resolveEditableTarget(root, value.path, fs);
   if (resolved === null) return null;
-  input.file_path = resolved;
+  input.file_path = resolved.path;
+  const target = resolved.identity;
   switch (value.kind) {
     case 'write':
-      return { ...input, content: value.content };
+      return { input: { ...input, content: value.content }, target };
     case 'edit': {
       const { oldString, newString, replaceAll } = value;
-      return { ...input, ...toWire({ oldString, newString, replaceAll }) };
+      return { input: { ...input, ...toWire({ oldString, newString, replaceAll }) }, target };
     }
     case 'multi-edit': {
       const entries = multiEditInput.safeParse(pending.tool.input);
       if (!entries.success || entries.data.edits.length !== value.edits.length) return null;
       const from = entries.data.edits;
-      return { ...input, edits: value.edits.map((item, at) => ({ ...from[at], ...toWire(item) })) };
+      const edits = value.edits.map((item, at) => ({ ...from[at], ...toWire(item) }));
+      return { input: { ...input, edits }, target };
     }
   }
 }
@@ -372,11 +383,17 @@ export function createClaudePermissions({
         if (pending.get(requestId) !== request) return 'stale';
         if (!yes) return 'cancelled';
         // The dialog may stay open for minutes: the destination is resolved again, and must be
-        // the same file, before Claude receives it (a folder replaced by a junction meanwhile).
+        // the same file, not only the same path, before Claude receives it (a folder replaced by
+        // a junction, a file replaced at the same path, or created where none was, meanwhile).
         const again = await editedInput(request, edit, checkedRoot, editableFs);
         if (pending.get(requestId) !== request) return 'stale';
-        if (!again || again.file_path !== edited.file_path) return 'invalid-edit';
-        input = again;
+        if (
+          !again ||
+          again.input.file_path !== edited.input.file_path ||
+          again.target !== edited.target
+        )
+          return 'invalid-edit';
+        input = again.input;
       }
       if (!decide(request.wireId, choice === 'deny' ? deny('Denied by the user') : allow(input)))
         return 'failed';

@@ -310,7 +310,10 @@ describe('edited arguments (phase 5i.2)', () => {
     expect(await h.inner.respond(id, 'approve', edit)).toBe('failed');
     h.confirm.mockResolvedValueOnce(false);
     expect(await h.permissions.respond(id, 'approve', edit)).toBe('cancelled');
-    expect(h.confirm).toHaveBeenLastCalledWith({ tool: 'Bash', summary: 'echo two' });
+    expect(h.confirm).toHaveBeenLastCalledWith({
+      tool: 'Bash',
+      summary: 'Command (8 characters):\n│ echo two',
+    });
     h.confirm.mockRejectedValueOnce(new Error('no window'));
     expect(await h.permissions.respond(id, 'approve', edit)).toBe('cancelled');
     expect(h.write).not.toHaveBeenCalled();
@@ -365,6 +368,56 @@ describe('edited arguments (phase 5i.2)', () => {
     expect(await h.permissions.respond(id, 'approve', edit)).toBe('resolved');
   });
 
+  it('sends nothing if another file took the destination while the dialog was open', async () => {
+    // files by path, each with its own file index: replacing one gives a new index
+    const entries = new Map<string, { dir: boolean; ino: number }>([[ROOT, { dir: true, ino: 1 }]]);
+    let next = 10;
+    const fs: EditableFs = {
+      lstat: async (file) => {
+        const entry = entries.get(file);
+        if (!entry) throw Object.assign(new Error('missing'), { code: 'ENOENT' });
+        return {
+          isSymbolicLink: () => false,
+          isDirectory: () => entry.dir,
+          isFile: () => !entry.dir,
+          nlink: 1,
+          dev: 7,
+          ino: entry.ino,
+        };
+      },
+      realpath: async (file) => file,
+    };
+    const h = harness(undefined, fs);
+    const target = `${ROOT}\\a.ts`;
+    entries.set(target, { dir: false, ino: next++ });
+    h.permissions.receive(toolCall('w', 'Write', { file_path: target, content: '1' }));
+    const id = h.last()[0]!.requestId;
+    const edit = { kind: 'write' as const, path: 'a.ts', content: '2' };
+    // the file is replaced at the same path (renamed over, deleted and recreated)
+    h.confirm.mockImplementationOnce(async () => {
+      entries.set(target, { dir: false, ino: next++ });
+      return true;
+    });
+    expect(await h.permissions.respond(id, 'approve', edit)).toBe('invalid-edit');
+    // a new file was to be created, and one appears meanwhile
+    entries.delete(target);
+    h.confirm.mockImplementationOnce(async () => {
+      entries.set(target, { dir: false, ino: next++ });
+      return true;
+    });
+    expect(await h.permissions.respond(id, 'approve', edit)).toBe('invalid-edit');
+    // the file disappears meanwhile
+    h.confirm.mockImplementationOnce(async () => {
+      entries.delete(target);
+      return true;
+    });
+    expect(await h.permissions.respond(id, 'approve', edit)).toBe('invalid-edit');
+    expect(h.write).not.toHaveBeenCalled();
+    // the same file, before and after: sent
+    expect(await h.permissions.respond(id, 'approve', edit)).toBe('resolved');
+    expect(h.sent().updatedInput).toMatchObject({ file_path: target, content: '2' });
+  });
+
   it('names the file a request writes, for the inspector of the map', () => {
     const h = harness(makeTextCleaner(ROOT));
     h.permissions.receive(
@@ -372,7 +425,19 @@ describe('edited arguments (phase 5i.2)', () => {
     );
     h.permissions.receive(toolCall('o', 'Write', { file_path: 'C:\\other\\a.ts', content: '' }));
     h.permissions.receive(toolCall('b', 'Bash', { command: 'cat src/a.ts' }));
-    expect(h.last().map((item) => item.files)).toEqual([['src/a.ts'], undefined, undefined]);
+    // a notebook is named by `notebook_path`
+    h.permissions.receive(
+      toolCall('n', 'NotebookEdit', { notebook_path: `${ROOT}\\nb\\x.ipynb`, new_source: '' }),
+    );
+    // a sibling folder that differs from the root only in case is another folder
+    h.permissions.receive(toolCall('c', 'Write', { file_path: 'C:\\WS\\a.ts', content: '' }));
+    expect(h.last().map((item) => item.files)).toEqual([
+      ['src/a.ts'],
+      undefined,
+      undefined,
+      ['nb/x.ipynb'],
+      undefined,
+    ]);
   });
 
   it('cleans each value of the preview before it becomes JSON', () => {

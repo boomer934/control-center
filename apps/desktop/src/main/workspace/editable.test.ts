@@ -13,7 +13,12 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { resolveEditablePath, type WorkspaceRoot } from './paths';
+import {
+  fileOfRoot,
+  resolveEditablePath,
+  resolveEditableTarget,
+  type WorkspaceRoot,
+} from './paths';
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -132,5 +137,36 @@ describe('resolveEditablePath', () => {
       realpath: async () => 'C:\\Elsewhere',
     };
     await expect(resolveEditablePath(root, 'a.ts', aliased)).resolves.toBeNull();
+  });
+});
+
+describe('resolveEditableTarget', () => {
+  it('names the same file the same way, and a replaced or new one another way', async () => {
+    const root = tempRoot();
+    const file = join(root, 'a.ts');
+    const missing = await resolveEditableTarget(root, 'a.ts');
+    expect(missing?.path).toBe(file);
+    writeFileSync(file, 'one');
+    const created = await resolveEditableTarget(root, 'a.ts');
+    expect(created?.identity).not.toBe(missing?.identity);
+    writeFileSync(file, 'two'); // written in place: still the same file
+    expect((await resolveEditableTarget(root, 'a.ts'))?.identity).toBe(created?.identity);
+    writeFileSync(join(root, 'b.ts'), 'three');
+    rmSync(file);
+    linkSync(join(root, 'b.ts'), file);
+    rmSync(join(root, 'b.ts')); // another file now at the same path, with a single link
+    expect((await resolveEditableTarget(root, 'a.ts'))?.identity).not.toBe(created?.identity);
+  });
+});
+
+describe('fileOfRoot', () => {
+  it('names files inside the root with its exact case only', () => {
+    expect(fileOfRoot('C:\\ws', 'C:\\ws\\src\\a.ts')).toBe('src/a.ts');
+    expect(fileOfRoot('C:\\ws', 'src/a.ts')).toBe('src/a.ts');
+    expect(fileOfRoot('C:\\ws', 'C:\\WS\\a.ts')).toBeUndefined();
+    expect(fileOfRoot('C:\\ws', 'C:\\ws-other\\a.ts')).toBeUndefined();
+    expect(fileOfRoot('C:\\ws', '..\\a.ts')).toBeUndefined();
+    expect(fileOfRoot('C:\\ws', 'C:\\ws')).toBeUndefined();
+    expect(fileOfRoot('C:\\ws', 'C:\\ws\\..foo.ts')).toBe('..foo.ts');
   });
 });

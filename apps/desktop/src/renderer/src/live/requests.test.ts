@@ -24,4 +24,13 @@ describe('requestForFile (phase 5i.2)', () => {
     expect(requestForFile([write], 'src/b.ts')).toBeUndefined();
     expect(requestForFile([request('c', 'src/b.ts')], 'src/b.ts')).toBeUndefined();
   });
+
+  it('matches a spelling that differs only in case when a single request has it', () => {
+    const requests = [request('a', '{}', ['Src/A.ts']), request('b', '{}', ['src/b.ts'])];
+    expect(requestForFile(requests, 'src/a.ts')?.requestId).toBe('a');
+    // two files of a case-sensitive folder: the exact spelling wins, a tie matches neither
+    const twins = [request('a', '{}', ['src/A.ts']), request('b', '{}', ['src/a.ts'])];
+    expect(requestForFile(twins, 'src/a.ts')?.requestId).toBe('b');
+    expect(requestForFile(twins, 'SRC/a.ts')).toBeUndefined();
+  });
 });

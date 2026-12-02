@@ -43,8 +43,15 @@ describe('permission decisions with edited arguments (phase 5i.2)', () => {
         choice: 'approve',
         edit: { kind: 'bash', command },
       }).success;
-    expect(parse('x'.repeat(MAX_CLAUDE_EDIT_CONFIRM_CHARS))).toBe(true);
-    expect(parse('x'.repeat(MAX_CLAUDE_EDIT_CONFIRM_CHARS + 1))).toBe(false);
+    const shown = (command: string) => claudeEditSummary({ kind: 'bash', command }).length;
+    // the limit is on the text the dialog shows, not on the command
+    let longest = MAX_CLAUDE_EDIT_CONFIRM_CHARS;
+    while (shown('x'.repeat(longest)) > MAX_CLAUDE_EDIT_CONFIRM_CHARS) longest -= 1;
+    expect(longest).toBeGreaterThan(3900);
+    expect(parse('x'.repeat(longest))).toBe(true);
+    expect(parse('x'.repeat(longest + 1))).toBe(false);
+    // hidden characters are shown escaped, so they count with their escape
+    expect(parse('\0'.repeat(longest))).toBe(false);
     expect(
       claudeEditSummary({
         kind: 'edit',
@@ -53,7 +60,45 @@ describe('permission decisions with edited arguments (phase 5i.2)', () => {
         newString: 'b',
         replaceAll: true,
       }),
-    ).toBe('File: a.ts\n\nReplace every match of:\na\nWith:\nb');
+    ).toBe('File: a.ts\n\nReplace every match of (1 character):\n│ a\nWith (1 character):\n│ b');
+  });
+
+  it('shows edited arguments so that two different edits never read the same', () => {
+    const edit = (oldString: string, newString: string) =>
+      claudeEditSummary({ kind: 'edit', path: 'a.ts', oldString, newString, replaceAll: false });
+    // a separator inside a value cannot pass for the next heading
+    expect(edit('a\nWith (1 character):\n│ b', 'c')).not.toBe(
+      edit('a', 'b\nWith (1 character):\n│ c'),
+    );
+    expect(edit('a', 'b\n')).not.toBe(edit('a', 'b'));
+    expect(edit('a', '')).toContain('With (0 characters):\n│ ');
+    const multi = (edits: { oldString: string; newString: string }[]) =>
+      claudeEditSummary({
+        kind: 'multi-edit',
+        path: 'a.ts',
+        edits: edits.map((item) => ({ ...item, replaceAll: false })),
+      });
+    expect(
+      multi([{ oldString: 'a', newString: 'b\n\nChange 2:\nReplace (1 character):\n│ c' }]),
+    ).not.toBe(
+      multi([
+        { oldString: 'a', newString: 'b' },
+        { oldString: 'c', newString: '' },
+      ]),
+    );
+  });
+
+  it('makes visible what the native dialog would hide or cut', () => {
+    // a NUL ends the Win32 dialog's text: the rest would reach Claude unseen
+    const write = claudeEditSummary({ kind: 'write', path: 'a.ts', content: 'safe\0rm -rf /' });
+    expect(write).not.toContain('\0');
+    expect(write).toContain('safe⟨U+0000⟩rm -rf /');
+    const bidi = claudeEditSummary({ kind: 'bash', command: 'echo ‮evil\r\tok ⟨x' });
+    expect(bidi).toBe('Command (17 characters):\n│ echo ⟨U+202E⟩evil⟨U+000D⟩⟨U+0009⟩ok ⟨U+27E8⟩x');
+    // a path never spans lines
+    expect(claudeEditSummary({ kind: 'write', path: 'a\nb.ts', content: '' })).toMatch(
+      /^File: a⟨U\+000A⟩b\.ts\n/,
+    );
   });
 
   it('never lets a Codex decision carry edited arguments', () => {

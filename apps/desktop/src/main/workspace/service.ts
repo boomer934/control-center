@@ -87,6 +87,25 @@ export async function createWorkspaceService(stateFile: string) {
       const current = await resolveWorkspaceRoot(root);
       return current === root && active === root ? current : null;
     },
+    /**
+     * A folder the main process created itself (a branch's worktree, phase 5i.3): it joins the
+     * recent workspaces right after the active one, which stays active. Its id, or null when the
+     * folder does not resolve to itself.
+     */
+    addCreatedFolder(created: string) {
+      return enqueue(async () => {
+        const root = await resolveWorkspaceRoot(created);
+        if (!root || root !== created) return null;
+        const others = recent.filter((path) => path !== root && path !== active);
+        const updated = [...(active ? [active] : []), root, ...others].slice(
+          0,
+          MAX_RECENT_WORKSPACES,
+        );
+        await saveRecents(stateFile, updated);
+        recent = updated;
+        return state();
+      }).then((result) => (result ? workspaceId(created) : null));
+    },
     /** The directory comes from the main process's native picker. */
     openSelectedFolder(selected: string) {
       return enqueue(async () => {

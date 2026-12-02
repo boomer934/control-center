@@ -7,6 +7,7 @@ const methods = {
     'config/read': 'cwd',
     'thread/start': 'cwd approvalPolicy approvalsReviewer sandbox',
     'thread/resume': 'threadId cwd excludeTurns approvalPolicy approvalsReviewer sandbox',
+    'thread/fork': 'threadId lastTurnId cwd excludeTurns approvalPolicy approvalsReviewer sandbox',
     'turn/start':
       'threadId input.*.@text.text input.*.@text.text_elements model effort approvalPolicy approvalsReviewer sandboxPolicy sandboxPolicy.@dangerFullAccess sandboxPolicy.@workspaceWrite',
     'turn/interrupt': 'threadId turnId',

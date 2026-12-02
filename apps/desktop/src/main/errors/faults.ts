@@ -43,6 +43,11 @@ export function e2eConfirmEdit(): boolean | undefined {
   return e2eConfirmFullAccess();
 }
 
+/** The same switch answers the native dialog before a branch is created (5i.3). */
+export function e2eConfirmFork(): boolean | undefined {
+  return e2eConfirmFullAccess();
+}
+
 /**
  * A simulated Docker Engine for the E2E tests: a named pipe whose name starts with `cc-e2e-`.
  * Anything else keeps the real `docker_engine` pipe.

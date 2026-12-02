@@ -602,6 +602,8 @@ test('runs a Claude session from the renderer and streams its AgentEvents', asyn
     'prompt',
     'worktree',
     ...result.records.slice(1),
+    // phase 5i.3: the end of the turn, without a checkpoint outside a Git repository
+    'turn-end',
   ]);
   expect(result.events.map((e) => e.seq)).toEqual(result.events.map((_, i) => i));
   expect(result.events[0]?.type).toBe('session.started');

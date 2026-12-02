@@ -37,6 +37,7 @@ export {
 export * from './agent-config';
 export * from './app-update';
 export * from './capabilities';
+export * from './fork';
 export * from './git';
 export * from './infra';
 export * from './project';

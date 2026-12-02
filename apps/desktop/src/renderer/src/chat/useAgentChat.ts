@@ -89,6 +89,15 @@ function applyUpdate(chat: Chat, update: ClaudeUpdate): Chat {
         ...chat,
         worktree: { kind: 'worktree', name: update.name, branch: update.branch },
       };
+    case 'turn-end':
+      // the end of a turn and its fork point (phase 5i.3): "Branch from here" reads it (5i.3b)
+      return {
+        ...chat,
+        records: [
+          ...chat.records,
+          { kind: 'turn-end', turnId: update.turnId, checkpoint: update.checkpoint },
+        ],
+      };
   }
 }
 

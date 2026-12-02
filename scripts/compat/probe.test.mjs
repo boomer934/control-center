@@ -19,6 +19,7 @@ Usage: claude [options] [prompt]
   --input-format <format>              Input format
   --output-format <format>             Output format
   -r, --resume [id]                    Resume a conversation
+  --fork-session                       When resuming, create a new session ID
   --model <model>                      Model
   --effort <level>                     Effort level
                                        (low, medium, high, xhigh, max)
@@ -101,7 +102,16 @@ describe('CLI compatibility probe', () => {
       efforts: ['low', 'medium', 'high', 'xhigh', 'max'],
       removedEfforts: [],
     });
-    expect(checkClaudeHelp(claudeHelp).missingFlags).toEqual(['--permission-prompt-tool']);
+    expect(checkClaudeHelp(claudeHelp).missingFlags).toEqual([
+      '--permission-prompt-tool',
+      '--resume-session-at',
+    ]);
+    expect(checkClaudeHelp(claudeHelp, ['--permission-prompt-tool']).missingFlags).toEqual([
+      '--resume-session-at',
+    ]);
+    expect(
+      checkClaudeHelp(claudeHelp.replace('  --fork-session', '  --other-session'), true),
+    ).toMatchObject({ status: 'broken', missingFlags: ['--fork-session'] });
     expect(checkClaudeHelp(claudeHelp.replace('  --effort', '  --other'), true)).toMatchObject({
       status: 'broken',
       missingFlags: ['--effort'],
@@ -266,6 +276,8 @@ describe('inspect', () => {
           return reply(0, claudeHelp);
         case '--permission-prompt-tool':
           return reply(1, '', "error: option '--permission-prompt-tool <tool>' argument missing");
+        case '--resume-session-at':
+          return reply(1, '', "error: option '--resume-session-at <message id>' argument missing");
       }
     });
 
@@ -275,6 +287,7 @@ describe('inspect', () => {
       '--version',
       '--help',
       '--permission-prompt-tool',
+      '--resume-session-at',
     ]);
     expect(run.mock.calls[0][1]).toContain(`@anthropic-ai/claude-code@${claudeVersion}`);
     for (const [program, , cwd, env] of run.mock.calls.slice(1)) {
@@ -331,7 +344,7 @@ describe('inspect', () => {
       }
       if (args[0] === '--version') return reply(0, `${claudeVersion} (Claude Code)`);
       if (args[0] === '--help') return reply(0, claudeHelp);
-      return reply(1, '', "error: option '--permission-prompt-tool <tool>' argument missing");
+      return reply(1, '', `error: option '${args[0]} <value>' argument missing`);
     });
 
     expect(await inspect('claude', claudeVersion, { run, remove })).toMatchObject({

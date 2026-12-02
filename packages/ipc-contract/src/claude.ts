@@ -268,12 +268,56 @@ export const ClaudeWorktreeSchema = z.strictObject({
   branch: WorktreeTextSchema.nullable(),
 });
 export type ClaudeWorktree = z.infer<typeof ClaudeWorktreeSchema>;
+
+/**
+ * The end of a turn (phase 5i.3, ADR 0027): `turnId` is the app's own id of the turn, the point a
+ * branch starts from (`fork:create`). `checkpoint`: the worktree as the turn left it, saved under
+ * a private ref; null when it could not be saved (no Git repository, a session opened in a
+ * subfolder of its worktree, a Git panel write in progress), and then the turn cannot be branched.
+ */
+export const ClaudeTurnEndSchema = z.strictObject({
+  kind: z.literal('turn-end'),
+  turnId: z.uuid(),
+  checkpoint: GitCheckpointSchema.nullable(),
+});
+export type ClaudeTurnEnd = z.infer<typeof ClaudeTurnEndSchema>;
+
+export const AgentProviderSchema = z.enum(['claude', 'codex']);
+export type AgentProviderName = z.infer<typeof AgentProviderSchema>;
+/**
+ * How a branch carries the conversation (phase 5i.3): `native`, the provider resumes its own
+ * session cut at the chosen turn (Claude `--resume-session-at` with `--fork-session`, Codex
+ * `thread/fork` with `lastTurnId`); `export`, a new session that receives the earlier turns as
+ * cleaned Markdown (`fork:context`), after the user has read it.
+ */
+export const ForkContextModeSchema = z.enum(['native', 'export']);
+export type ForkContextMode = z.infer<typeof ForkContextModeSchema>;
+/**
+ * Where a branch comes from (phase 5i.3): the first record of a branch's history. It names the
+ * saved session and the turn of the source workspace; the source history is never changed.
+ */
+export const ClaudeOriginSchema = z.strictObject({
+  kind: z.literal('origin'),
+  provider: AgentProviderSchema,
+  workspaceId: WorkspaceIdSchema,
+  historyId: z.uuid(),
+  turnId: z.uuid(),
+  /** The source session's title, as its history list shows it. */
+  title: z.string().max(120),
+  /** The source session's worktree at the turn. */
+  worktree: ClaudeWorktreeSchema.omit({ kind: true }),
+  context: ForkContextModeSchema,
+});
+export type ClaudeOrigin = z.infer<typeof ClaudeOriginSchema>;
+
 export const ClaudeHistoryRecordSchema = z.discriminatedUnion('kind', [
   ClaudePromptSchema,
   ClaudeEventsSchema,
   ClaudeCheckpointSchema,
   ClaudeCheckpointWarningSchema,
   ClaudeWorktreeSchema,
+  ClaudeTurnEndSchema,
+  ClaudeOriginSchema,
 ]);
 export type ClaudeHistoryRecord = z.infer<typeof ClaudeHistoryRecordSchema>;
 export const ClaudeHistoryListSchema = z
@@ -284,6 +328,8 @@ export const ClaudeHistoryListSchema = z
       updatedAt: z.iso.datetime(),
       /** The worktree of the session's first opening (phase 5j.1), when the history saved it. */
       worktree: ClaudeWorktreeSchema.omit({ kind: true }).optional(),
+      /** A branch (phase 5i.3): the session and the turn it was branched from. */
+      origin: ClaudeOriginSchema.omit({ kind: true }).optional(),
     }),
   )
   .max(25);
@@ -305,6 +351,7 @@ export const ClaudeUpdateSchema = z.discriminatedUnion('kind', [
   ClaudeCheckpointSchema.extend(ClaudeTargetSchema.shape),
   ClaudeCheckpointWarningSchema.extend(ClaudeTargetSchema.shape),
   ClaudeWorktreeSchema.extend(ClaudeTargetSchema.shape),
+  ClaudeTurnEndSchema.extend(ClaudeTargetSchema.shape),
   ClaudeTargetSchema.extend({
     kind: z.literal('partial'),
     text: z.string().max(MAX_CLAUDE_PARTIAL_CHARS),

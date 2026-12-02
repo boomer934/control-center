@@ -214,6 +214,34 @@ Test: **P** = `apps/desktop/src/main/claude/permissions.test.ts`, **C** = `packa
 - **Nessuna memoria per gli argomenti modificati.** "Always in this session" non si offre per una richiesta modificata e la regola ricordata resta l'impronta degli argomenti originali.
 - **Rischio residuo:** l'utente può scrivere un comando arbitrario per `Bash`: è un'azione sua, con gli stessi diritti del terminale. Il controllo del percorso ha la stessa finestra TOCTOU di Accept edits (ADR 0023) tra la verifica e la scrittura di Claude.
 
+### Replay e rami da un turno (5i.3, ADR 0027)
+
+Test: **G** = `apps/desktop/src/main/git/service.test.ts`, **F** = `fork/service.test.ts`, **T** = `agents/turn-end.test.ts`, **CS**/**XS** = `claude/session.test.ts`, `codex/session.test.ts`, **K** = `packages/ipc-contract/src/fork.test.ts`, **W** = `workspace/service.test.ts`, **E2E** = `apps/desktop/e2e/app/fork.spec.ts`.
+
+- **Il renderer nomina, il main decide.**
+  - `fork:create` e `fork:context` accettano solo workspace, provider, cronologia, turno e destinazione: oggetti stretti e uuid (K).
+  - Cartella, nome del branch e commit li calcola il main. Il piano viene ricalcolato e confrontato prima di ogni comando Git; lo slug è `[a-z0-9-]`, controllato anche con `check-ref-format` (G).
+  - Il punto del provider (`turn-point`, `fork`) resta nel main: la cronologia inviata al renderer non lo contiene (T, E2E).
+- **Conferma nativa.**
+  - Il ramo scrive fuori dal workspace, quindi serve il sì dell'utente in un dialog del main. Il dialog mostra cartella completa e branch, con Cancel predefinito e su Esc; titolo e nomi sono su una riga (F).
+  - Un errore del dialog vale Cancel.
+  - Dopo il sì si ricontrolla che il workspace sia ancora quello attivo (F).
+- **Cartella e Git.**
+  - La cartella di destinazione non deve esistere, altrimenti `stale`. Dopo `worktree add` il suo `realpath` deve coincidere con il piano (G).
+  - Tutto avviene nel lock del worktree, con il runner protetto (hook e filtri disattivati, `GIT_*` rimossi).
+  - Si rifiutano repository con filtri Git sugli alberi del punto (G).
+  - Se un passo successivo fallisce, worktree e branch vengono rimossi (F).
+- **La sorgente non cambia.** File, indice, branch corrente e cronologia della sorgente restano identici; l'unico ref nuovo in `refs/heads` è il branch del ramo (G, E2E).
+- **Punti di ramo.** Sono commit privati sotto `refs/control-center/fork/<ws>/`, al più 100, scaduti dopo 30 giorni (G). Un punto si salva solo nella radice del worktree, con la sessione attiva e il lock libero (G, T).
+- **Contesto esportato.**
+  - `fork:context` ripulisce di nuovo il testo (`redactSecrets`, radice → `.`) e resta entro un messaggio (F).
+  - Il main non lo invia mai: lo mostra il renderer e lo invia l'utente.
+- **Flag del provider.**
+  - `--resume-session-at`/`--fork-session` (Claude) e `thread/fork` (Codex) passano solo nella prima esecuzione della sessione del ramo, con valori validati (uuid, id di sessione) (CS, XS).
+  - `thread/fork` è nell'elenco chiuso dei metodi e nello snapshot del protocollo.
+- **Replay senza servizi esterni.** Elencare, leggere ed esportare una cronologia sono letture di file: nessuna CLI parte e nessun modello viene chiamato (E2E, sul registro degli argomenti del finto Claude).
+- **Workspace del ramo.** La cartella entra nei recenti solo se si risolve esattamente in sé stessa; non diventa attiva da sola (W).
+
 ### Catalogo Claude e inventario delle capacità (5h.1)
 
 Test: **C** = `apps/desktop/src/main/claude/catalog.test.ts`, **D** = `claude/discovery.test.ts`, **I** = `capabilities/inventory.test.ts`, **K** = `capabilities/service.test.ts`, **P** = `packages/ipc-contract/src/capabilities.test.ts`, **E2E** = `apps/desktop/e2e/app/claude.spec.ts` › «offers the models Claude Code lists…».

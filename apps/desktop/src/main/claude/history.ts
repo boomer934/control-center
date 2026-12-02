@@ -2,19 +2,46 @@ import { lstat, mkdir, open, readdir } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import {
   ClaudeHistoryRecordSchema,
+  ClaudeOriginSchema,
   ClaudeWorktreeSchema,
   type ClaudeHistoryRecord,
   type ClaudeHistorySummary,
+  type ClaudeOrigin,
 } from '@control-center/ipc-contract/claude';
 import { migrateAgentEvent } from '@control-center/event-schema';
 import { z } from 'zod';
 
 export const ClaudeNativeSessionId = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/);
 const sessionIdRecord = z.strictObject({ kind: z.literal('resume'), id: ClaudeNativeSessionId });
+/**
+ * Where the provider's own session stands at the end of a turn (phase 5i.3): Claude's last
+ * assistant message of the turn, Codex's turn id. Kept in the main, never sent to the renderer:
+ * a branch from that turn resumes the provider's session cut there.
+ */
+export const TurnPointRecordSchema = z.strictObject({
+  kind: z.literal('turn-point'),
+  turnId: z.uuid(),
+  at: ClaudeNativeSessionId,
+});
+/**
+ * A branch whose session has not run yet (phase 5i.3): the provider's session to fork and where to
+ * cut it. Once the branch's own session id is saved (`resume`), it wins.
+ */
+export const ForkRecordSchema = z.strictObject({
+  kind: z.literal('fork'),
+  resume: ClaudeNativeSessionId,
+  at: ClaudeNativeSessionId,
+});
+export type ForkRecord = z.infer<typeof ForkRecordSchema>;
 const historyId = z.uuid();
 const workspaceKey = z.string().regex(/^[a-f0-9]{64}$/);
 const header = z.strictObject({ version: z.literal(1), title: z.string().max(120) });
-type Record = ClaudeHistoryRecord | z.infer<typeof sessionIdRecord>;
+export type HistoryRecord =
+  | ClaudeHistoryRecord
+  | z.infer<typeof sessionIdRecord>
+  | z.infer<typeof TurnPointRecordSchema>
+  | ForkRecord;
+type Record = HistoryRecord;
 
 const MAX_HISTORY_BYTES = 12 * 1024 * 1024;
 const MAX_HISTORY_SESSIONS = 25;
@@ -37,6 +64,7 @@ async function readHead(path: string) {
     let pending = Buffer.alloc(0);
     let offset = 0;
     let title: string | undefined;
+    let origin: Omit<ClaudeOrigin, 'kind'> | undefined;
     for (;;) {
       const chunk = Buffer.alloc(HEAD_CHUNK_BYTES);
       const { bytesRead } = await handle.read(chunk, 0, chunk.length, offset);
@@ -54,14 +82,26 @@ async function readHead(path: string) {
           title = metadata.data.title;
           continue;
         }
+        if (line.startsWith('{"kind":"origin"')) {
+          const found = ClaudeOriginSchema.safeParse(parse(line));
+          if (found.success) {
+            const { kind: _kind, ...rest } = found.data;
+            origin = rest;
+          }
+          continue;
+        }
         if (!line.startsWith('{"kind":"worktree"')) continue;
         const record = ClaudeWorktreeSchema.safeParse(parse(line));
         if (record.success)
-          return { title, worktree: { name: record.data.name, branch: record.data.branch } };
+          return {
+            title,
+            worktree: { name: record.data.name, branch: record.data.branch },
+            ...(origin ? { origin } : {}),
+          };
       }
       if (title === undefined && (end > 0 || offset >= MAX_HEADER_BYTES)) return undefined;
       if (bytesRead === 0 || offset >= MAX_HEAD_BYTES)
-        return title === undefined ? undefined : { title };
+        return title === undefined ? undefined : { title, ...(origin ? { origin } : {}) };
     }
   } finally {
     await handle.close();
@@ -180,6 +220,29 @@ export function createClaudeHistory(
       };
     },
 
+    /**
+     * A branch's history (phase 5i.3), written whole once: the header, then `records` (the origin
+     * first, the records copied from the source session after). The file must not exist yet.
+     */
+    async create(workspaceId: string, id: string, title: string, records: readonly Record[]) {
+      const path = file(workspaceId, id);
+      const text =
+        [
+          header.parse({ version: 1, title: title.replace(/\s+/g, ' ').trim().slice(0, 120) }),
+          ...records,
+        ]
+          .map((line) => JSON.stringify(line))
+          .join('\n') + '\n';
+      if (Buffer.byteLength(text) > MAX_HISTORY_BYTES) throw new Error('Branch history too large');
+      await ensureDirectory(workspaceId);
+      const handle = await open(path, 'wx', 0o600);
+      try {
+        await handle.writeFile(text);
+      } finally {
+        await handle.close();
+      }
+    },
+
     async flush(workspaceId: string, id: string) {
       await writes.get(file(workspaceId, id));
     },
@@ -224,7 +287,10 @@ export function createClaudeHistory(
           const { bytesRead } = await handle.read(buffer, 0, size, 0);
           const [first, ...lines] = buffer.toString('utf8', 0, bytesRead).split('\n');
           if (!first || !header.safeParse(parse(first)).success) return null;
+          const title = header.parse(parse(first)).title;
           let resume: string | undefined;
+          let fork: ForkRecord | undefined;
+          const points = new Map<string, string>();
           const records: ClaudeHistoryRecord[] = [];
           for (const line of lines) {
             if (!line) continue;
@@ -234,10 +300,20 @@ export function createClaudeHistory(
               resume = meta.data.id;
               continue;
             }
+            const point = TurnPointRecordSchema.safeParse(value);
+            if (point.success) {
+              points.set(point.data.turnId, point.data.at);
+              continue;
+            }
+            const forked = ForkRecordSchema.safeParse(value);
+            if (forked.success) {
+              fork = forked.data;
+              continue;
+            }
             const record = ClaudeHistoryRecordSchema.safeParse(migrateRecord(value));
             if (record.success) records.push(record.data);
           }
-          return { records, resume };
+          return { title, records, resume, fork, points };
         } finally {
           await handle.close();
         }

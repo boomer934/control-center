@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { lstat, mkdtemp, realpath, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join, win32 } from 'node:path';
 import {
   GitPathSchema,
   type GitCheckpoint,
@@ -16,6 +16,7 @@ import {
   head,
   listRecovery,
   readCheckpoint,
+  readForkPoint,
   restorePlan,
   saveCheckpoint,
   validateRestorePaths,
@@ -74,6 +75,43 @@ interface Preview {
   current: Snapshot;
   target: Trees;
   plan: RestorePlan;
+}
+
+/** A branch created from a fork point (phase 5i.3): its worktree folder and its Git branch. */
+export interface ForkBranch {
+  /** The new worktree's root, canonical. */
+  root: string;
+  /** The folder's name, `<repo>-vernier-<slug>`. */
+  name: string;
+  /** `vernier/<slug>`. */
+  branch: string;
+}
+
+/** The names a branch will get, decided before anything is created: the dialog shows them. */
+export interface ForkPlan {
+  root: string;
+  name: string;
+  branch: string;
+}
+
+/** `<repo>-vernier-<slug>` beside the repository, `vernier/<slug>`; `slug` is the main's own. */
+export function planFork(root: string, slug: string): ForkPlan {
+  if (!/^[a-z0-9][a-z0-9-]{0,39}$/.test(slug)) fail('unsupported');
+  const parent = dirname(root);
+  const base = win32.basename(root);
+  if (!base || parent === root) fail('unsupported');
+  const name = `${base}-vernier-${slug}`;
+  return { root: join(parent, name), name, branch: `vernier/${slug}` };
+}
+
+async function removeBranch(git: RunGit, plan: ForkPlan) {
+  await git(['worktree', 'remove', '--force', '--', plan.root]).catch(() => undefined);
+  await git(['branch', '-D', '--', plan.branch]).catch(() => undefined);
+}
+
+function missingPath(error: unknown): null {
+  if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
+  throw error;
 }
 
 export async function statusFiles(git: RunGit, path?: string) {
@@ -212,6 +250,96 @@ export function createGitService() {
       } finally {
         locks.delete(key);
       }
+    },
+    /**
+     * After a turn (phase 5i.3): the worktree as the turn left it, as a fork point a branch can
+     * start from. Only for a session opened at its worktree's root; null when the worktree is
+     * locked (a panel write: the point is skipped rather than waited for) or Git fails.
+     */
+    async endTurn(
+      root: string,
+      workspaceId: string,
+      active: () => boolean,
+      key = worktreeKey(root),
+    ): Promise<GitCheckpoint | null> {
+      if (locks.has(key)) return null;
+      locks.add(key);
+      try {
+        if (!active()) return null;
+        const git = await openRepository(root);
+        if (!git) return null;
+        await checkWritable(git);
+        return await withSnapshot(git, async (state) => {
+          if (!active() || !state.head) return null;
+          return saveCheckpoint(git, workspaceId, state, 'fork');
+        });
+      } catch {
+        return null;
+      } finally {
+        locks.delete(key);
+      }
+    },
+    /**
+     * A branch from fork point `id` of `workspaceId` (phase 5i.3, ADR 0027): `git worktree add` of
+     * a new branch at the point's HEAD, in the folder of `plan` (beside the repository, never
+     * existing before), then the point's files and staging written into it. The source worktree's
+     * files, index and branch are not touched. If a step fails, what was created is removed.
+     */
+    async createBranch(
+      root: string,
+      workspaceId: string,
+      id: string,
+      plan: ForkPlan,
+      active: () => boolean,
+    ): Promise<ForkBranch> {
+      if (!active()) fail('workspace-unavailable');
+      const git = await openRepository(root);
+      if (!git) fail('unsupported');
+      await checkWritable(git);
+      const point = await readForkPoint(git, workspaceId, id);
+      // the trees are written out of Git: no file may need a filter (as for a restore)
+      for (const tree of [point.worktree, point.index]) {
+        const names = await git(['ls-tree', '-r', '-z', '--name-only', tree]);
+        await checkFilters(git, names, tree);
+      }
+      if (planFork(root, plan.branch.slice('vernier/'.length)).root !== plan.root)
+        fail('unsupported');
+      await git(['check-ref-format', '--branch', plan.branch]);
+      if (await lstat(plan.root).catch(missingPath)) fail('stale');
+      if (!active()) fail('workspace-unavailable');
+      let created = false;
+      try {
+        await git([
+          'worktree',
+          'add',
+          '--no-checkout',
+          '-b',
+          plan.branch,
+          '--',
+          plan.root,
+          point.head,
+        ]);
+        created = true;
+        if ((await realpath(plan.root)) !== plan.root) fail('unsupported');
+        const branchGit = await openRepository(plan.root);
+        if (!branchGit) fail('failed');
+        // files as the turn left them (tracked and untracked), then the staging of that moment
+        await branchGit(['read-tree', '--reset', '-u', point.worktree]);
+        await branchGit(['read-tree', point.index]);
+        await branchGit(['update-index', '-q', '--refresh'], { allowOne: true });
+        return { root: plan.root, name: plan.name, branch: plan.branch };
+      } catch (error) {
+        if (created) await removeBranch(git, plan);
+        throw error;
+      }
+    },
+    /**
+     * Removes a branch `createBranch` made (phase 5i.3), when a later step of the fork failed:
+     * the worktree folder it created and its branch, nothing else.
+     */
+    async removeBranch(root: string, plan: ForkPlan): Promise<void> {
+      const git = await openRepository(root);
+      if (git) await removeBranch(git, plan);
     },
     /**
      * The diff of one file of a session (phase 5i.1): from the baseline of the turn that wrote it to

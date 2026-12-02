@@ -489,3 +489,131 @@ describe('turn baselines and turn diffs (phase 5i.1)', { timeout: 20_000 }, () =
     });
   });
 });
+
+describe('fork points and branches (phase 5i.3)', { timeout: 30_000 }, () => {
+  const active = () => true;
+  const sourceState = () => ({
+    status: git('status', '--porcelain=v1', '--untracked-files=all'),
+    head: git('rev-parse', 'HEAD'),
+    branch: git('symbolic-ref', '--short', 'HEAD'),
+  });
+
+  it('saves the end of a turn with its HEAD and builds a branch with those files and that staging', async () => {
+    const head = await initialCommit();
+    await write('tracked.txt', 'edited by the turn');
+    await write('staged.txt', 'staged');
+    git('add', 'staged.txt');
+    await write('untracked.txt', 'new file');
+    await write('ignored.txt', 'secret');
+    const point = await service.endTurn(root, workspaceId, active);
+    expect(point).not.toBeNull();
+    // the source keeps going after the turn: a branch still gets the files of the point
+    await write('tracked.txt', 'a later turn');
+    const before = sourceState();
+
+    const plan = {
+      root: join(directory, 'Project-vernier-t1'),
+      name: 'Project-vernier-t1',
+      branch: 'vernier/t1',
+    };
+    const branch = await service.createBranch(root, workspaceId, point!.id, plan, active);
+    expect(branch).toEqual(plan);
+    const inBranch = (...args: string[]) =>
+      execFileSync('git', args, { cwd: plan.root, encoding: 'utf8' }).trimEnd();
+    expect(inBranch('symbolic-ref', '--short', 'HEAD')).toBe('vernier/t1');
+    expect(inBranch('rev-parse', 'HEAD')).toBe(head);
+    expect(await readFile(join(plan.root, 'tracked.txt'), 'utf8')).toBe('edited by the turn\n');
+    expect(await readFile(join(plan.root, 'untracked.txt'), 'utf8')).toBe('new file\n');
+    await expect(readFile(join(plan.root, 'ignored.txt'))).rejects.toThrow();
+    expect(
+      inBranch('status', '--porcelain=v1', '--untracked-files=all').split('\n').sort(),
+    ).toEqual([' M tracked.txt', '?? untracked.txt', 'A  staged.txt']);
+    // nothing of the source changed: files, index, HEAD and branch
+    expect(sourceState()).toEqual(before);
+    expect(await read('tracked.txt')).toBe('a later turn\n');
+  });
+
+  it('refuses a missing point, an existing folder, a bad plan and a repository without commits', async () => {
+    await initialCommit();
+    const point = (await service.endTurn(root, workspaceId, active))!;
+    const plan = (slug: string) => ({
+      root: join(directory, `Project-vernier-${slug}`),
+      name: `Project-vernier-${slug}`,
+      branch: `vernier/${slug}`,
+    });
+    await expect(
+      service.createBranch(root, workspaceId, crypto.randomUUID(), plan('a1'), active),
+    ).rejects.toMatchObject({ reason: 'stale' });
+    await expect(
+      service.createBranch(root, 'b'.repeat(64), point.id, plan('a2'), active),
+    ).rejects.toMatchObject({ reason: 'stale' });
+    await mkdir(plan('a3').root);
+    await expect(
+      service.createBranch(root, workspaceId, point.id, plan('a3'), active),
+    ).rejects.toMatchObject({ reason: 'stale' });
+    // a folder elsewhere than beside the repository is never accepted
+    await expect(
+      service.createBranch(
+        root,
+        workspaceId,
+        point.id,
+        { ...plan('a4'), root: join(root, 'inside') },
+        active,
+      ),
+    ).rejects.toMatchObject({ reason: 'unsupported' });
+    await expect(
+      service.createBranch(root, workspaceId, point.id, plan('a5'), () => false),
+    ).rejects.toMatchObject({ reason: 'workspace-unavailable' });
+    expect(git('branch', '--list', 'vernier/*')).toBe('');
+  });
+
+  it('saves no point without a commit, in a subfolder, or while the worktree is locked', async () => {
+    await write('tracked.txt', 'x');
+    expect(await service.endTurn(root, workspaceId, active)).toBeNull();
+    await initialCommit();
+    await mkdir(join(root, 'src'));
+    expect(await service.endTurn(join(root, 'src'), workspaceId, active)).toBeNull();
+    expect(await service.endTurn(root, workspaceId, () => false)).toBeNull();
+    // a panel write in progress holds the worktree: the point is skipped, not waited for
+    await write('tracked.txt', 'changed');
+    const holding = service.stage(ctx(), 'tracked.txt', true);
+    expect(await service.endTurn(root, workspaceId, active)).toBeNull();
+    expect((await holding).ok).toBe(true);
+    expect(await service.endTurn(root, workspaceId, active)).not.toBeNull();
+  });
+
+  it('removes a branch it created, folder and Git branch', async () => {
+    await initialCommit();
+    const point = (await service.endTurn(root, workspaceId, active))!;
+    const plan = {
+      root: join(directory, 'Project-vernier-rm'),
+      name: 'Project-vernier-rm',
+      branch: 'vernier/rm',
+    };
+    await service.createBranch(root, workspaceId, point.id, plan, active);
+    await service.removeBranch(root, plan);
+    await expect(readFile(join(plan.root, 'tracked.txt'))).rejects.toThrow();
+    expect(git('branch', '--list', 'vernier/*')).toBe('');
+  });
+
+  it('drops fork points older than 30 days when a new one is saved', async () => {
+    await initialCommit();
+    const repo = (await openRepository(root))!;
+    const trees = {
+      index: git('write-tree'),
+      worktree: git('write-tree'),
+      head: git('rev-parse', 'HEAD'),
+    };
+    const day = 24 * 60 * 60 * 1000;
+    const old = await saveCheckpoint(repo, workspaceId, trees, 'fork', Date.now() - 31 * day);
+    const recent = await saveCheckpoint(repo, workspaceId, trees, 'fork', Date.now() - day);
+    await saveCheckpoint(repo, workspaceId, trees, 'fork');
+    const refs = git(
+      'for-each-ref',
+      '--format=%(refname)',
+      `refs/control-center/forks/${workspaceId}/`,
+    );
+    expect(refs).not.toContain(old.id);
+    expect(refs).toContain(recent.id);
+  });
+});

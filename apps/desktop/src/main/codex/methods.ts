@@ -24,6 +24,9 @@ export const CODEX_SESSION_METHODS: ReadonlySet<string> = new Set([
   'config/read',
   'thread/start',
   'thread/resume',
+  // a branch of a saved session (phase 5i.3): a copy of the thread up to a turn, never a write
+  // to the source thread
+  'thread/fork',
   'turn/start',
   'turn/interrupt',
 ]);

@@ -16,6 +16,7 @@
     "./capabilities": "./src/capabilities.ts",
     "./claude": "./src/claude.ts",
     "./codex": "./src/codex.ts",
+    "./fork": "./src/fork.ts",
     "./project": "./src/project.ts"
   },
   "scripts": {

@@ -130,6 +130,10 @@ function makeHandlers(overrides: Partial<{ getInfo: unknown; openExternal: unkno
       start: () => ({ ok: false, error: 'closed' }),
       cancel: () => false,
     },
+    fork: {
+      create: () => ({ ok: false, error: 'workspace-unavailable' }),
+      context: () => ({ ok: false, error: 'workspace-unavailable' }),
+    },
     project: {
       open: () => ({ ok: false, error: 'workspace-unavailable' }),
     },
@@ -216,6 +220,8 @@ describe('contract', () => {
       'tests:confirm',
       'tests:start',
       'tests:cancel',
+      'fork:create',
+      'fork:context',
       'project:open',
       'project:updated',
       'infra:snapshot',
@@ -568,10 +574,12 @@ describe('createApi (preload)', () => {
       'capabilities',
       'git',
       'tests',
+      'fork',
       'project',
       'infra',
     ]);
     expect(Object.keys(api.tests)).toEqual(['list', 'confirm', 'start', 'cancel']);
+    expect(Object.keys(api.fork)).toEqual(['create', 'context']);
     expect(Object.keys(api.capabilities)).toEqual(['list', 'markSeen', 'onChanged']);
     expect(Object.keys(api.infra)).toEqual([
       'snapshot',

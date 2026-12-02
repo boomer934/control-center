@@ -20,6 +20,8 @@ const requiredClaudeFlags = [
   '--input-format',
   '--output-format',
   '--resume',
+  // a branch of a saved session (phase 5i.3): a new session id for the resumed conversation
+  '--fork-session',
   '--model',
   '--effort',
   '--permission-prompt-tool',
@@ -28,6 +30,12 @@ const requiredClaudeFlags = [
   '--include-partial-messages',
   '--permission-mode',
 ];
+/**
+ * Options `--help` does not list: each is recognized when, given without its value, Claude Code
+ * stops on the missing argument (before any session starts). `--resume-session-at` cuts a resumed
+ * conversation after a message: a branch from a turn (phase 5i.3, ADR 0027).
+ */
+export const hiddenClaudeFlags = ['--permission-prompt-tool', '--resume-session-at'];
 /** The permission modes of the access levels (phase 5j.1, ADR 0023): all must stay choices. */
 const requiredPermissionModes = ['manual', 'acceptEdits', 'bypassPermissions'];
 const unstyle = stripVTControlCharacters;
@@ -48,8 +56,9 @@ export function parseVersions(args) {
   return values;
 }
 
-export function checkClaudeHelp(help, hiddenPermissionFlag = false) {
-  const flags = new Set(hiddenPermissionFlag ? ['--permission-prompt-tool'] : []);
+/** `hidden`: the hidden options found (`true`: all of them). */
+export function checkClaudeHelp(help, hidden = false) {
+  const flags = new Set(hidden === true ? hiddenClaudeFlags : hidden || []);
   let effortHelp = '';
   let inEffort = false;
   let modeHelp = '';
@@ -79,7 +88,9 @@ export function checkClaudeHelp(help, hiddenPermissionFlag = false) {
   const efforts = [
     ...new Set(list?.every((level) => /^[a-z][a-z\d-]{0,23}$/.test(level)) ? list : []),
   ];
-  const missingFlags = requiredClaudeFlags.filter((flag) => !flags.has(flag));
+  const missingFlags = [...new Set([...requiredClaudeFlags, ...hiddenClaudeFlags])].filter(
+    (flag) => !flags.has(flag),
+  );
   const removedEfforts = agentCompat.claude.fallbackEfforts.filter(
     (effort) => !efforts.includes(effort),
   );
@@ -323,12 +334,14 @@ async function inspectInDirectory(provider, version, cwd, run) {
       const help = await execute(cli, ['--help']);
       if (help.code !== 0) return failure();
       // A recognized option without its argument exits before Claude can start a session.
-      const hidden = await execute(cli, ['--permission-prompt-tool']);
-      const recognized =
-        hidden.code === 1 &&
-        /option ['"]--permission-prompt-tool\s+<[^>]+>['"] argument missing/.test(
+      const recognized = [];
+      for (const flag of hiddenClaudeFlags) {
+        const hidden = await execute(cli, [flag]);
+        const missing = /option ['"](--[a-z-]+)\s+<[^>]+>['"] argument missing/.exec(
           unstyle(hidden.stderr),
         );
+        if (hidden.code === 1 && missing?.[1] === flag) recognized.push(flag);
+      }
       return { version, ...checkClaudeHelp(help.stdout, recognized) };
     }
 

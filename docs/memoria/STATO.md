@@ -1,6 +1,6 @@
 # Stato attuale
 
-_Ultimo aggiornamento 2026-12-02: **5i.2 (a + b) pronta su `feat/5i2a-intervention`** (ADR 0026), non ancora pushata: richiesta pendente dal grafo, argomenti Claude modificabili e rivalidati nel main, Codex in sola lettura, risposte tardive scartate. Provata con Claude Code 2.1.326 e Codex reali su Windows. Prima: **5i.1 unita su `main`** (parte "a" e, su scelta dell'utente, anche la "b") con la [PR #109](https://github.com/boomer934/control-center/pull/109) (`9282793`), ADR 0025, dopo la revisione di Codex (9 rilievi corretti): schema v4, diff per sessione dal nodo, suite di test nel worktree della sessione con esito sulla sua corsia. 5j.2 unita con la PR #107 (`8151b83`). Corsia Codex: 5j.5 unita con la [PR #108](https://github.com/boomer934/control-center/pull/108) (`9756896`). Prima: 6.0 unita (PR #105, ADR 0024); piano esecutivo fino alla v1.0 nelle onde G1–G8 di `CORSIE.md`._
+_Ultimo aggiornamento 2026-12-02: **5i.2 (a + b) pronta su `feat/5i2a-intervention`** (ADR 0026), pushata nella [PR #114](https://github.com/boomer934/control-center/pull/114) con CI verde, in attesa del riesame Codex di `e39de02`: richiesta pendente dal grafo, argomenti Claude modificabili e rivalidati nel main, Codex in sola lettura, risposte tardive scartate. Provata con Claude Code 2.1.326 e Codex reali su Windows. Prima: **5i.1 unita su `main`** (parte "a" e, su scelta dell'utente, anche la "b") con la [PR #109](https://github.com/boomer934/control-center/pull/109) (`9282793`), ADR 0025, dopo la revisione di Codex (9 rilievi corretti): schema v4, diff per sessione dal nodo, suite di test nel worktree della sessione con esito sulla sua corsia. 5j.2 unita con la PR #107 (`8151b83`). Corsia Codex: 5j.5 unita con la [PR #108](https://github.com/boomer934/control-center/pull/108) (`9756896`). Prima: 6.0 unita (PR #105, ADR 0024); piano esecutivo fino alla v1.0 nelle onde G1–G8 di `CORSIE.md`._
 
 ## Fase
 
@@ -37,7 +37,7 @@ _Ultimo aggiornamento 2026-12-02: **5i.2 (a + b) pronta su `feat/5i2a-interventi
 
 **Fase 6 — Infrastruttura**: ✅ 6.0 (contratto, Claude) unita su `main` (PR #105, `007eec1`); 6.1–6.3 (Codex) partono da `main`.
 
-**Fase 5i — Controlli nella Vista Live**: ✅ 5i.1 (a + b) unita con la [PR #109](https://github.com/boomer934/control-center/pull/109) (`9282793`); 5i.2 (a + b) su `feat/5i2a-intervention`, da pushare; 5i.3 da fare.
+**Fase 5i — Controlli nella Vista Live**: ✅ 5i.1 (a + b) unita con la [PR #109](https://github.com/boomer934/control-center/pull/109) (`9282793`); 5i.2 (a + b) su `feat/5i2a-intervention` nella [PR #114](https://github.com/boomer934/control-center/pull/114), CI verde, in attesa del riesame Codex; 5i.3 da fare.
 
 ## Branch
 
@@ -69,7 +69,7 @@ Dal 2026-11-17 il lavoro va su due corsie parallele, Claude e Codex (ripartizion
   - P1: il dialog troncava gli argomenti oltre 4000 caratteri → limite unico `MAX_CLAUDE_EDIT_CONFIRM_CHARS` (4000) su `claudeEditSummary`, nel contratto (gate IPC), nel main (`invalid-edit`, richiesta più lunga `too-large`) e nella UI (Approve disattivato con il conteggio); il dialog mostra sempre tutto;
   - P1: la destinazione si risolve di nuovo dopo il dialog e deve essere lo stesso file;
   - P2: l'ispettore cercava il file anche nei dettagli (che contengono il testo scritto) → il main pubblica `files` dagli argomenti (Claude `file_path`, Codex file della patch) e l'ispettore usa solo quelli.
-- **Verificato dopo il secondo riesame:** `pnpm verify` verde (928 passati, 8 saltati); E2E `intervention`, `security`, `claude`, `codex`, `live-sessions` con le CLI reali: 39 passati, 1 saltato, 1 instabile ("shows and reloads a checkpoint warning", verde rilanciato da solo, non tocca i permessi). Codex ha eseguito `e2e:packaged` (11/11 con `CC_USE_PREBUILT_PTY=1`; il comando standard si ferma su node-pty per le librerie Spectre mancanti, MSB8040). **Da fare:** riesame di Codex sul nuovo commit.
+- **Verificato dopo il secondo riesame:** `pnpm verify` verde (928 passati, 8 saltati); E2E `intervention`, `security`, `claude`, `codex`, `live-sessions` con le CLI reali: 39 passati, 1 saltato, 1 instabile ("shows and reloads a checkpoint warning", verde rilanciato da solo, non tocca i permessi). Codex ha eseguito `e2e:packaged` (11/11 con `CC_USE_PREBUILT_PTY=1`; il comando standard si ferma su node-pty per le librerie Spectre mancanti, MSB8040). **Da fare:** riesame di Codex su `e39de02` (`2a22798` tocca solo l'audit CI), poi merge a cura dell'utente. Dopo: 5i.3a su `feat/5i3a-fork` da `main`.
 
 - **5i.1 diff e test (2026-12-01, Opus 5.5 · high, unita con la [PR #109](https://github.com/boomer934/control-center/pull/109) (`9282793`) il 2026-12-02, ADR 0025):**
   - schema v4: `test.started`, `test.finished`, `file.diffAvailable`, migrazione 3 → 4 (solo il numero di versione); `appEvents` nei normalizzatori Claude e Codex;
@@ -253,7 +253,7 @@ Dal 2026-11-17 il lavoro va su due corsie parallele, Claude e Codex (ripartizion
 - Mappatura degli stack nel pacchetto (`app.asar`) provata solo in `out/` e con test unitari, non end to end: vedi `PROBLEMI_NOTI.md`.
 - "Clic su un frame → apri l'editor" della Console non c'è: serve un metodo IPC che apra file, da progettare con i controlli di percorso della Fase 4.
 - gitleaks non è installato in locale: lo controlla il job CI.
-- **Audit (2026-12-02):** 13 avvisi alti su `tar` 7 di `node-gyp` sono ignorati in `pnpm-workspace.yaml` (fix solo in `tar` 8, che nessun `node-gyp` accetta). Eccezione aggiunta nella PR #114 perché la CI falliva anche su `main`. Vedi `PROBLEMI_NOTI.md`.
+- **node-gyp con patch (2026-12-02):** `patches/node-gyp@12.4.0.patch` e l'override `node-gyp@12.4.0>tar` a 8.0.5 tengono verde l'audit. Un aggiornamento di node-gyp deve togliere entrambi, oppure rifare la patch per la nuova versione: vedi `PROBLEMI_NOTI.md`.
 - Il pacchetto installabile non contiene lo script degli hooks: lì le sessioni Claude girano sul solo stream (Fase 10, `PROBLEMI_NOTI.md`).
 - Gli hooks dal vivo richiedono Node ≥ 22.18 sul PATH. Senza, la Console mostra un avviso `claude-setup` e la sessione usa solo lo stream.
 - Il prototipo 1d legge ancora le fixture grezze: in CI i suoi test Playwright si saltano.

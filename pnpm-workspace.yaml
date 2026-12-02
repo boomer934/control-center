@@ -16,34 +16,23 @@ packageExtensions:
     dependencies:
       tslib: ^2.8.1
 
-# GHSA-25mm-r35j-6hgm affects tar >=7.5.22 <8.0.0. node-gyp 12 still needs the v7
-# streaming extract API to download headers. Remove these pins when the tools support tar 8.
+# Every tar 7 release is affected by the December 2026 node-tar advisories (GHSA-25mm-r35j-6hgm,
+# GHSA-7c32-79xj-j3jp and others); only tar >=8.0.2 is fixed. app-builder-lib and node-gyp pin tar 7,
+# so both get tar 8 here. Remove these pins when the tools depend on tar 8 themselves.
 overrides:
   'app-builder-lib@26.18.0>tar': 8.0.4
-  'node-gyp@12.4.0>tar': 7.5.21
+  'node-gyp@12.4.0>tar': 8.0.5
+
+# tar 8 has no Node.js streams: node-gyp 12's header download passes the stream to tar.extract and
+# fails with "extract needs input or file". The patch is the one-line fix from the upstream PR
+# nodejs/node-gyp#3396 (tar.extract({ input: source })). Remove it with the tar pin above once a
+# node-gyp release ships tar 8.
+patchedDependencies:
+  node-gyp@12.4.0: patches/node-gyp@12.4.0.patch
 
 # picomatch ReDoS (GHSA-fc5q-39xc-vjpf): only reachable through lint-staged (dev tool, matches our own
 # file names, never untrusted input, never shipped) and no patched version exists yet. Remove this
 # entry once picomatch has a fix. See docs/memoria/PROBLEMI_NOTI.md.
-#
-# node-gyp's tar (pinned to 7.5.21 above): every advisory below is fixed only in tar 8 (or in 7.5.24+,
-# which brings back GHSA-25mm-r35j-6hgm), and no node-gyp release supports tar 8 yet. node-gyp runs
-# only at install time to build packages/job-object and extracts nothing but the official Node
-# headers tarball, fetched over HTTPS and checked against SHASUMS256. It is never shipped. Remove
-# these entries when node-gyp moves to tar 8. See docs/memoria/PROBLEMI_NOTI.md.
 auditConfig:
   ignoreGhsas:
     - GHSA-fc5q-39xc-vjpf
-    - GHSA-3wwj-8j6r-q339
-    - GHSA-4pf9-5fpx-xmr6
-    - GHSA-7c32-79xj-j3jp
-    - GHSA-ffhw-4r4q-5cwv
-    - GHSA-gvrf-jx37-rjv5
-    - GHSA-hqgx-p3r3-2cfg
-    - GHSA-jmj2-9c5q-vw73
-    - GHSA-mhqm-9wj8-w7r4
-    - GHSA-mpg7-vg3p-wc3m
-    - GHSA-ph3c-p786-j4rp
-    - GHSA-qv2w-fc3h-pm27
-    - GHSA-rgjp-p5j7-w36x
-    - GHSA-wpwg-r92p-fjjh

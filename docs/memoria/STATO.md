@@ -1,6 +1,6 @@
 # Stato attuale
 
-_Ultimo aggiornamento 2026-12-03: **5i.3a in corso su `feat/5i3a-fork`** da `main` `e798dad`. Prima: **5i.2 (a + b) unita su `main`** con la [PR #114](https://github.com/boomer934/control-center/pull/114) (`e798dad`, ADR 0026), dopo cinque riesami Codex: richiesta pendente dal grafo, argomenti Claude modificabili e rivalidati nel main, Codex in sola lettura, risposte tardive scartate. Provata con Claude Code 2.1.326 e Codex reali su Windows. Prima: **5i.1 unita su `main`** (parte "a" e, su scelta dell'utente, anche la "b") con la [PR #109](https://github.com/boomer934/control-center/pull/109) (`9282793`), ADR 0025, dopo la revisione di Codex (9 rilievi corretti): schema v4, diff per sessione dal nodo, suite di test nel worktree della sessione con esito sulla sua corsia. 5j.2 unita con la PR #107 (`8151b83`). Corsia Codex: 5j.5 unita con la [PR #108](https://github.com/boomer934/control-center/pull/108) (`9756896`). Prima: 6.0 unita (PR #105, ADR 0024); piano esecutivo fino alla v1.0 nelle onde G1–G8 di `CORSIE.md`._
+_Ultimo aggiornamento 2026-12-03: **5i.3a (main, contratto, schema) finita su `feat/5i3a-fork`**, da `main` `e798dad`, ADR 0027: in attesa della revisione di Codex e del merge. Resta la 5i.3b (UI, Codex). Prima: **5i.2 (a + b) unita su `main`** con la [PR #114](https://github.com/boomer934/control-center/pull/114) (`e798dad`, ADR 0026), dopo cinque riesami Codex: richiesta pendente dal grafo, argomenti Claude modificabili e rivalidati nel main, Codex in sola lettura, risposte tardive scartate. Provata con Claude Code 2.1.326 e Codex reali su Windows. Prima: **5i.1 unita su `main`** (parte "a" e, su scelta dell'utente, anche la "b") con la [PR #109](https://github.com/boomer934/control-center/pull/109) (`9282793`), ADR 0025, dopo la revisione di Codex (9 rilievi corretti): schema v4, diff per sessione dal nodo, suite di test nel worktree della sessione con esito sulla sua corsia. 5j.2 unita con la PR #107 (`8151b83`). Corsia Codex: 5j.5 unita con la [PR #108](https://github.com/boomer934/control-center/pull/108) (`9756896`). Prima: 6.0 unita (PR #105, ADR 0024); piano esecutivo fino alla v1.0 nelle onde G1–G8 di `CORSIE.md`._
 
 ## Fase
 
@@ -37,7 +37,7 @@ _Ultimo aggiornamento 2026-12-03: **5i.3a in corso su `feat/5i3a-fork`** da `mai
 
 **Fase 6 — Infrastruttura**: ✅ 6.0 (contratto, Claude) unita su `main` (PR #105, `007eec1`); 6.1–6.3 (Codex) partono da `main`.
 
-**Fase 5i — Controlli nella Vista Live**: ✅ 5i.1 (a + b) unita con la [PR #109](https://github.com/boomer934/control-center/pull/109) (`9282793`); 5i.2 (a + b) unita con la [PR #114](https://github.com/boomer934/control-center/pull/114) (`e798dad`); 5i.3a in corso su `feat/5i3a-fork`.
+**Fase 5i — Controlli nella Vista Live**: ✅ 5i.1 (a + b) unita con la [PR #109](https://github.com/boomer934/control-center/pull/109) (`9282793`); 5i.2 (a + b) unita con la [PR #114](https://github.com/boomer934/control-center/pull/114) (`e798dad`); 5i.3a finita su `feat/5i3a-fork` (ADR 0027), in revisione; 5i.3b (UI) a Codex.
 
 ## Branch
 
@@ -50,6 +50,24 @@ Claude: `feat/5i3a-fork` nella cartella principale, da `main` `e798dad`; `feat/5
 Dal 2026-11-17 il lavoro va su due corsie parallele, Claude e Codex (ripartizione in [`CORSIE.md`](CORSIE.md)). Ogni agente modifica solo la propria sezione.
 
 ### Corsia Claude
+
+- **5i.3a replay e rami da un turno (2026-12-03, Opus 5.5 · high, `feat/5i3a-fork`, ADR 0027), solo main, contratto e schema:**
+  - **Fine del turno.** Ogni turno finito salva un punto Git privato (albero, indice, HEAD) sotto `refs/control-center/fork/<ws>/`, al più 100 e per 30 giorni. Nella cronologia scrive `turn-end {turnId, checkpoint}`, pubblicato anche dal vivo, e `turn-point`, il punto del provider, che resta nel main: per Claude l'`uuid` dell'ultimo assistant principale, per Codex il turno di `turn/completed`. Il turno successivo aspetta che la fine del precedente sia scritta.
+  - **Contratto.** `fork:create` e `fork:context` in `packages/ipc-contract/src/fork.ts`; record `turn-end` e `origin`, con `origin` anche nel riepilogo della lista.
+  - **Creazione del ramo** (`fork/service.ts`, `fork/dialogs.ts`, `git/service.ts`): dialog nativo con Cancel predefinito, poi `worktree add --no-checkout` su `<repo>-vernier-<slug>` / `vernier/<slug>` e `read-tree` dell'albero e dell'indice del punto. La cartella entra nei recenti (`addCreatedFolder`) e la cronologia del ramo ha `origin`, `fork` (se nativo), prompt, eventi e worktree. Se un passo fallisce, il worktree viene rimosso.
+  - **Sessione del ramo.** Al primo avvio usa `--resume X --resume-session-at Y --fork-session` (Claude) o `thread/fork` con `lastTurnId` (Codex), poi riprende il proprio id. Con l'altro provider c'è l'esportazione in Markdown (`fork:context`), che il renderer fa inviare all'utente.
+  - **Compatibilità.** Il probe richiede `--fork-session` e prova il flag nascosto `--resume-session-at`; `thread/fork` è nello snapshot del protocollo e nei metodi ammessi; i finti CLI gestiscono il fork.
+  - **Test.** `git/service.test.ts`, `agents/turn-end.test.ts`, `fork/service.test.ts`, sessioni Claude e Codex, `ipc-contract/src/fork.test.ts`, `workspace/service.test.ts`, E2E `fork.spec.ts`.
+- **Verificato (5i.3a):** `pnpm verify` verde (974 passati, 8 saltati, 0 errori di lint). L'E2E `fork.spec.ts` è verde:
+  - due turni, riavvio, cronologia riletta senza avviare CLI;
+  - ramo dal primo turno con i file non committati di quel turno, sorgente intatta;
+  - la sessione del ramo fa fork e poi riprende sé stessa.
+
+  Suite E2E completa dell'app: 127 passati e 4 falliti, tutti test visivi (`map.spec.ts` e `ui.spec.ts`, due temi ciascuno). Il problema dei `map` è già noto in locale; il branch non cambia la resa dei componenti. Corretto `busy` nell'anteprima di un checkpoint subito dopo il turno: le richieste Git aspettano la fine del turno (`fb399a0`).
+
+  Il fork nativo di Claude con la CLI reale è stato provato a mano a inizio sessione (nuovo id di sessione, conversazione tagliata al messaggio scelto). `thread/fork` di Codex è verificato sullo schema generato, non con il Codex reale.
+
+- **Da fare:** revisione incrociata di Codex (`gpt-6.2-sol` · high) sulla PR; 5i.3b (UI: "Branch from here" nella timeline, banner dell'origine, revisione del contesto esportato) alla corsia Codex.
 
 - **5i.2 intervento sulle richieste (2026-12-02, Opus 5.5 · high, `feat/5i2a-intervention`, commit `66ade9f`, ADR 0026, unita con la [PR #114](https://github.com/boomer934/control-center/pull/114) (`e798dad`) il 2026-12-03), a + b nella stessa PR come per la 5i.1:**
   - contratto: `ClaudeEditableSchema` (unione stretta `bash`/`write`/`edit`/`multi-edit`, limiti 100 000 caratteri, 1024 per il percorso, 64 modifiche), `edit` solo con `approve`; `codex:respond` senza `edit`; esito `resolved | stale | invalid-edit | failed` al posto del booleano;

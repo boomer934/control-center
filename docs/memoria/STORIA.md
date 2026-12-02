@@ -1,5 +1,19 @@
 # Storia del progetto
 
+## 2026-12-03 — 5i.3a: replay e rami da un turno (main, contratto, schema)
+
+- **Fatto.** A ogni fine turno vengono salvati un punto Git privato e il punto del provider. `fork:create` crea, dopo un dialog nativo, un worktree accanto al repository con i file di quel turno e una cronologia legata all'origine; `fork:context` esporta la conversazione per l'altro provider. La sessione del ramo riparte con `--fork-session` (Claude) o `thread/fork` (Codex). Aggiornati probe, snapshot del protocollo e finti CLI. Registrato il merge della PR #114 (`7c67248`).
+- **Decisioni.** ADR 0027:
+  - punti in `refs/control-center/fork/`, al più 100 e per 30 giorni;
+  - cartella `<repo>-vernier-<slug>`, branch `vernier/<slug>`, calcolati dal main;
+  - nella cronologia del ramo non si copiano checkpoint e `turn-end` della sorgente;
+  - l'export non viene mai inviato dal main.
+
+  La UI (5i.3b) resta a Codex.
+
+- **Problemi.** `--resume-session-at` è un flag nascosto di Claude Code (`PROBLEMI_NOTI.md`). Un test di sessione Codex si aspettava l'id del ramo prima del primo turno: l'id viene dato solo dopo un turno, come per i thread nuovi. Il punto di fine turno teneva il lock del worktree per un momento, e l'anteprima di un checkpoint aperta su "Turn completed" rispondeva `busy`: ora le richieste Git aspettano la fine del turno del loro worktree (`fb399a0`).
+- **Verifiche.** `pnpm verify` verde (974 passati). Suite E2E dell'app: 127 passati e 4 falliti, tutti test visivi (`map.spec.ts` e `ui.spec.ts`, temi scuro e chiaro). Il problema dei `map` è già noto: screenshot di riferimento fatti in CI. Il branch non tocca la resa dei componenti.
+
 ## 2026-12-02 — 5i.2: quinto riesame di Codex (PR #114)
 
 - **Fatto.** Corretto l'unico P2 del riesame di `8454471`: nel riepilogo del dialog ogni spazio Unicode diverso da quello ASCII compare come escape, perché lo spazio non separabile ha la stessa larghezza nel font di sistema.

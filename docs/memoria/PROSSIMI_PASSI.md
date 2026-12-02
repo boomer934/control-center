@@ -34,7 +34,9 @@ In ordine. Il riferimento tra parentesi è alla fase di `PIANO.md`. Le voci fatt
 - **[Codex] (5i.1, revisione)** ✅ fatta sulla [PR #109](https://github.com/boomer934/control-center/pull/109): 9 rilievi, corretti da Claude sullo stesso branch prima del merge.
 - **[Claude] (5i.2, a + b)** ✅ unita con la [PR #114](https://github.com/boomer934/control-center/pull/114) (`e798dad`), ADR 0026. Comprende anche la 5i.2b, che Codex non deve più fare.
 - **[Codex] (5i.2, revisione)** ✅ prima passata su `33f05b9` e secondo riesame su `d33296a` (`gpt-6.2-sol` · high + Astra · high), rilievi corretti; terzo riesame su `e39de02` (2 P1 e 3 P2, confermati da Astra), corretti. Quarto riesame su `d30bb3e` (1 P1, 4 P2, 2 P3), corretti. Quinto riesame su `8454471`: un P2 (spazi Unicode non ASCII), corretto. Unita.
-- **[Claude] (5i.3a)** in corso su `feat/5i3a-fork` (Opus 5.5 · high).
+- **[Claude] (5i.3a)** finita su `feat/5i3a-fork` (Opus 5.5 · high), ADR 0027: PR verso `main` aperta, merge dell'utente dopo la revisione.
+- **[Codex] (5i.3a, revisione)** `gpt-6.2-sol` · high sulla PR della 5i.3a, prompt nella nota di sessione; i rilievi li corregge Claude sullo stesso branch.
+- **[Codex] (5i.3b)** UI su contratto pronto, dopo il merge della 5i.3a: pulsante "Branch from here" sui turni con `turn-end` e checkpoint, banner dell'origine sul ramo (`origin` nel riepilogo), revisione e invio del contesto esportato (`fork:context`), passaggio al workspace del ramo (`workspace:select-recent` + `claude:start`/`codex:start` con `historyId`).
 - **[Claude] (5j.3, revisione)** quando Codex apre la PR di `feat/5j3-ui-identity`.
 
 **Dopo:** 5j.3 e 5j.4 (Codex); Fase 6 (Codex) e 5i (prima la parte "a" di Claude, poi la "b" di Codex) in parallelo; poi le Fasi 7, 8, 9 e 10, come da onde.

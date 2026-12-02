@@ -14,6 +14,8 @@ import {
   DockerActionRequestSchema,
   DockerActionResultSchema,
   DockerContainersResultSchema,
+  DockerStatsRequestSchema,
+  DockerStatsResultSchema,
   DockerLogsSubscribeResultSchema,
   DockerLogsSubscribeSchema,
   DockerLogsSubscriptionSchema,
@@ -392,6 +394,7 @@ export const contract = {
   infra: {
     snapshot: invoke('infra:snapshot', NoRequest, MachineSnapshotSchema),
     dockerContainers: invoke('infra:docker-containers', NoRequest, DockerContainersResultSchema),
+    dockerStats: invoke('infra:docker-stats', DockerStatsRequestSchema, DockerStatsResultSchema),
     dockerAction: invoke(
       'infra:docker-action',
       DockerActionRequestSchema,

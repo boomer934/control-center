@@ -29,6 +29,7 @@ export interface TerminalErrorScanner {
 }
 
 export interface ScannerDeps {
+  origin?: 'docker';
   setTimer?: (fn: () => void, ms: number) => unknown;
   clearTimer?: (handle: unknown) => void;
   now?: () => number;
@@ -60,14 +61,15 @@ export function createTerminalErrorScanner(
     const t = now();
     for (const [key, at] of recent) if (t - at > REPEAT_WINDOW_MS) recent.delete(key);
     while (sent.length && t - sent[0]! > 60_000) sent.shift();
-    const fresh = detectErrors(text, { cwd, origin: devServer ? 'dev-server' : 'terminal' }).filter(
-      (error) => {
-        const key = `${error.message}\u0000${error.file?.path ?? ''}:${error.line ?? ''}`;
-        if (recent.has(key)) return false;
-        recent.set(key, t);
-        return true;
-      },
-    );
+    const fresh = detectErrors(text, {
+      cwd,
+      origin: deps.origin ?? (devServer ? 'dev-server' : 'terminal'),
+    }).filter((error) => {
+      const key = `${error.message}\u0000${error.file?.path ?? ''}:${error.line ?? ''}`;
+      if (recent.has(key)) return false;
+      recent.set(key, t);
+      return true;
+    });
     const room = Math.max(0, MAX_ERRORS_PER_MINUTE - sent.length);
     const out = fresh.slice(0, room);
     for (let i = 0; i < out.length; i++) sent.push(t);

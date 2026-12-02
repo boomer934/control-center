@@ -43,7 +43,7 @@ _Ultimo aggiornamento 2026-12-02: **5i.1 unita su `main`** (parte "a" e, su scel
 
 Claude: `docs/5i1-chiusura` nella cartella principale, da `main` `9282793` (solo memoria); `feat/5i1a-diff-tests` è unito (PR #109) e cancellato in locale; `feat/5j2-design-foundation` (PR #107) e `docs/6-0-chiusura` (PR #106) sono uniti e si possono cancellare; `feat/6-infra-contract` è unito (PR #105) e cancellato in locale; `feat/5j1-access-levels` è unito (PR #104) e si può cancellare; `docs/fine-sessione-job-object`; `feat/job-object-kill` (PR #98), `docs/job-object-merged` (PR #99) e `fix/job-object-review` (PR #100) sono uniti e cancellati in locale; `feat/5g1-session-isolation` è unito (PR #96) e cancellato. `docs/chiusura-5f2` e `docs/collaudo-5h6` sono uniti. `fix/pty-env-filter` (PR #88, `b64ad39`) e `fix/compat-probe-install` (PR #89, `54d1e3e`) sono uniti; anche `feat/compat-watch`, `feat/revisione-frontend`, `feat/codex-capabilities` e `feat/capabilities-contract` sono uniti e si possono cancellare; resta da rimuovere `fix/hooks-bridge-hardening` (PR #76 unita). La chiusura della Fase 5 è sul branch della sessione cloud `claude/funny-archimedes-8ecsji`.
 
-**Codex:** `fix/5j5-ui-debt` nel worktree `control-center-codex`, riallineato a `origin/main` (`9282793`). Le fasi 5g.2 e 5f.2 e le sotto-fasi Codex della 5h sono su `main`.
+**Codex:** `feat/6-1-docker` nel worktree `control-center-codex`, riallineato a `origin/main` (`84cbc80`, PR #115). La 5j.5 è su `main` con la PR #108.
 
 ## Punto di ripresa
 
@@ -177,6 +177,9 @@ Dal 2026-11-17 il lavoro va su due corsie parallele, Claude e Codex (ripartizion
 - **Punto di ripresa (2026-11-27):** 5h.2 unita in [PR #81](https://github.com/boomer934/control-center/pull/81). Subentro per crediti esauriti: Codex ha implementato la 5h.7 su `codex/5h7-auto-update`, inclusi workflow di release, IPC e installer NSIS x64. Al rientro, rivedere la 5h.7 e riprendere la 5h.6 (`compat-watch`) dopo l'integrazione della sonda 5h.4 (PR #82). Restano aperti `feat/revisione-frontend` e le voci «Quando capita».
 
 ### Corsia Codex
+
+- **6.1 Docker (2026-12-02):** Infra mostra container, stato, CPU e RAM. Il polling attende 5 s dal termine del ciclo con la vista visibile. Log a seguire e scanner per i soli errori nuovi, con fonte `docker:<nome> (<id breve>)`. Sola lettura di default. Azioni abilitate da Settings e sempre confermate dal main.
+- **Chiusura 6.1:** il [riesame Claude](https://github.com/boomer934/control-center/pull/112#issuecomment-7352735785) ha confermato le correzioni sui due orologi e sui timestamp identici. Il blocco dell'audit su `tar` è corretto dalla [PR #115](https://github.com/boomer934/control-center/pull/115), integrata nel branch. Dopo i check della [PR #112](https://github.com/boomer934/control-center/pull/112), il merge spetta all'utente. Segue 6.2 Porte (`gpt-6.2-sol` · medium, `feat/6-2-ports`).
 
 - **Revisione incrociata 5j.1 (2026-12-01):** [PR #104, commento Codex con seconda opinione Astra high](https://github.com/boomer934/control-center/pull/104#issuecomment-7317779692), **non unire** (2 P1, 3 P2, 2 P3). Il verdetto riguarda `64ef382`; `e37bdf1` aggiorna solo la memoria. I rilievi sono stati trattati in `b5aeef2` prima del merge della PR #104. `verify`: 739 passati e 7 saltati; E2E mirati: 35 passati e 2 saltati; 2 smoke con le CLI reali, sonda di compatibilità e 11 E2E del pacchetto verdi.
 

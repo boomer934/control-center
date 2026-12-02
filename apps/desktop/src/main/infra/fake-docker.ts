@@ -44,10 +44,25 @@ export function logFrame(stream: 'stdout' | 'stderr', text: string | Buffer): Bu
   return Buffer.concat([header, payload]);
 }
 
+export function timestampedLogs(text: string, start = Date.now()): string {
+  const seconds = new Date(start).toISOString().slice(0, -1);
+  return text
+    .split('\n')
+    .map((line, index) => (line ? `${seconds}${String(index + 1).padStart(6, '0')}Z ${line}` : ''))
+    .join('\n');
+}
+
 export async function startFakeDocker(
   path: string,
   initial: FakeContainer[],
-  options: { initialLogs?: Buffer; actionStatus?: number } = {},
+  options: {
+    initialLogs?: Buffer;
+    actionStatus?: number;
+    stats?: unknown;
+    statsDelayMs?: number;
+    clockOffsetMs?: number;
+    systemTime?: string;
+  } = {},
 ) {
   let containers = [...initial];
   const requests: FakeDockerRequest[] = [];
@@ -60,6 +75,13 @@ export async function startFakeDocker(
       res.writeHead(status, body === undefined ? {} : { 'Content-Type': 'application/json' });
       res.end(body === undefined ? undefined : JSON.stringify(body));
     };
+    if (req.method === 'GET' && url === '/info') {
+      return send(200, {
+        SystemTime:
+          options.systemTime ?? new Date(Date.now() + (options.clockOffsetMs ?? 0)).toISOString(),
+        Name: 'test-engine',
+      });
+    }
     if (req.method === 'GET' && url === '/containers/json?all=1') {
       send(
         200,
@@ -81,13 +103,37 @@ export async function startFakeDocker(
         State: { Status: container.State, StartedAt: container.StartedAt ?? '' },
       });
     }
+    if (req.method === 'GET' && verb === 'stats' && match[3] === '?stream=false') {
+      const sample = () =>
+        send(
+          200,
+          options.stats ?? {
+            id,
+            cpu_stats: { cpu_usage: { total_usage: 150 }, system_cpu_usage: 2_000, online_cpus: 4 },
+            precpu_stats: { cpu_usage: { total_usage: 100 }, system_cpu_usage: 1_000 },
+            memory_stats: { usage: 80 * 1024 ** 2, stats: { inactive_file: 16 * 1024 ** 2 } },
+          },
+        );
+      if (options.statsDelayMs) {
+        const timer = setTimeout(sample, options.statsDelayMs);
+        res.once('close', () => clearTimeout(timer));
+      } else sample();
+      return;
+    }
     if (req.method === 'POST' && (verb === 'start' || verb === 'stop' || verb === 'restart')) {
       const status = options.actionStatus ?? 204;
       if (status === 204) {
         const next = verb === 'stop' ? 'exited' : 'running';
         const startedAt = verb === 'stop' ? container.StartedAt : new Date().toISOString();
         containers = containers.map((c) =>
-          c.Id === id ? { ...c, State: next, StartedAt: startedAt } : c,
+          c.Id === id
+            ? {
+                ...c,
+                State: next,
+                Status: verb === 'stop' ? 'Exited (0)' : 'Up',
+                StartedAt: startedAt,
+              }
+            : c,
         );
       }
       return send(status);

@@ -377,8 +377,11 @@
     border-color var(--dur-2) var(--ease-out),
     background var(--dur-2) var(--ease-out);
 }
+/* The viewport portal of React Flow lets the pointer through to the pane: an orchestrator or a
+   satellite that opens the inspector takes it back, or a click would only pan the map. */
 .orch[role='button'] {
   cursor: pointer;
+  pointer-events: auto;
 }
 .orch[role='button']:hover {
   border-color: var(--orch-c);

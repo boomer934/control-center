@@ -72,7 +72,13 @@ it.skipIf(process.env.CC_REAL_CODEX !== '1')(
         { model: MODEL, effort: 'low' },
       );
       const request = await prompt;
-      expect(a.session.respond(request.requestId, 'approve')).toBe(true);
+      // phase 5i.2: read-only arguments; an edit is refused and the request stays open
+      expect(request.locked).toBe('provider');
+      expect(request.editable).toBeUndefined();
+      expect(
+        a.session.respond(request.requestId, 'approve', { kind: 'bash', command: 'echo no' }),
+      ).toBe('invalid-edit');
+      expect(a.session.respond(request.requestId, 'approve')).toBe('resolved');
       await idle;
       expect(readFileSync(join(ws, 'note.txt'), 'utf8').trim()).toBe('ok');
       for (const e of a.events) expect(agentEventSchema.safeParse(e).success, e.type).toBe(true);

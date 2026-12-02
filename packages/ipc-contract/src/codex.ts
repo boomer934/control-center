@@ -9,7 +9,7 @@ import {
   ClaudeHistoryRecordSchema,
   ClaudeHistorySchema,
   ClaudeHistoryTargetSchema,
-  ClaudeRespondSchema,
+  CodexRespondBaseSchema,
   ClaudeSendResultSchema,
   ClaudeSendSchema,
   ClaudeStartSchema,
@@ -41,8 +41,11 @@ export const CodexSendSchema = ClaudeSendSchema;
 export const CodexSendResultSchema = ClaudeSendResultSchema;
 export type CodexSendResult = z.infer<typeof CodexSendResultSchema>;
 export const CodexConfigureSchema = ClaudeConfigureSchema;
-/** `session`: accept for the rest of the session, offered only when the server allows it. */
-export const CodexRespondSchema = ClaudeRespondSchema;
+/**
+ * `session`: accept for the rest of the session, offered only when the server allows it. No
+ * `edit` (phase 5i.2): the app-server takes no changed arguments, so they stay read-only.
+ */
+export const CodexRespondSchema = CodexRespondBaseSchema;
 export const CodexHistoryRecordSchema = ClaudeHistoryRecordSchema;
 export const CodexHistoryListSchema = ClaudeHistoryListSchema;
 export const CodexHistorySchema = ClaudeHistorySchema;

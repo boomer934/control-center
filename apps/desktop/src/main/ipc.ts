@@ -5,6 +5,7 @@ import { existsSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import {
   e2eConfirmContainerAction,
+  e2eConfirmEdit,
   e2eConfirmFullAccess,
   e2eConfirmTestSuite,
   e2eDockerPipe,
@@ -33,7 +34,8 @@ import {
 } from '@control-center/ipc-contract/main';
 import { createDiffTracker } from './agents/diff-tracker';
 import { createAgentPreferences } from './agents/preferences';
-import type { FullAccessRequest } from './agents/service';
+import type { EditConfirmRequest, FullAccessRequest } from './agents/service';
+import { CONFIRM_BUTTON as EDIT_CONFIRM_BUTTON, editDialog } from './claude/dialogs';
 import { describeWorktree, worktreeKey } from './agents/worktree';
 import { createCapabilityService } from './capabilities/service';
 import { resolveClaude, resolveHookNode } from './claude/cli';
@@ -276,6 +278,19 @@ async function confirmTestSuite(owner: number, request: TestConfirmRequest): Pro
   return response === TESTS_CONFIRM_BUTTON;
 }
 
+/**
+ * The native dialog before arguments the user edited reach Claude (phase 5i.2, ADR 0026): the
+ * renderer chooses them, so it cannot also approve them by itself.
+ */
+async function confirmClaudeEdit(owner: number, request: EditConfirmRequest): Promise<boolean> {
+  const scripted = e2eConfirmEdit();
+  if (scripted !== undefined) return scripted;
+  const win = trustedWindowOf(owner);
+  if (!win) return false;
+  const { response } = await dialog.showMessageBox(win, editDialog(request));
+  return response === EDIT_CONFIRM_BUTTON;
+}
+
 /** At most one `capabilities:changed` every this many ms: a read and its save are one reload. */
 const CAPABILITIES_CHANGED_DELAY_MS = 100;
 /** At most one `errors:changed` every this many ms: an error storm is one reload, not hundreds. */
@@ -376,6 +391,7 @@ export function registerIpc(
     dataDir: app.getPath('userData'),
     preferences: agentPreferences.get,
     confirmFullAccess,
+    confirmEdit: confirmClaudeEdit,
     report: errors.report,
     models: () => claudeDiscovery.models(),
     onCapabilities: (read) => void capabilityService.record('claude', { ...read, additive: true }),

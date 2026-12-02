@@ -39,7 +39,7 @@ function setup(
   const open = (async (options: ClaudeSessionOptions) => {
     const send = vi.fn(() => 'started' as const);
     const close = vi.fn(async () => {});
-    const respond = vi.fn(() => true);
+    const respond = vi.fn(() => 'resolved');
     const reportErrors = vi.fn();
     opened.push({ ...options, send, close, respond, reportErrors });
     await openGate;
@@ -191,13 +191,31 @@ describe('Claude service', () => {
     const { service, opened, publish, root } = setup();
     await service.start(1, { id: ID, workspaceId: WS }, 'C:\\ws', publish);
     const decision = { id: ID, requestId: OTHER, choice: 'approve' as const };
-    expect(await service.respond(2, decision)).toBe(false);
+    expect(await service.respond(2, decision)).toBe('stale');
     root.ok = false;
-    expect(await service.respond(1, decision)).toBe(false);
+    expect(await service.respond(1, decision)).toBe('failed');
     expect(opened[0]?.respond).not.toHaveBeenCalled();
     root.ok = true;
-    expect(await service.respond(1, decision)).toBe(true);
-    expect(opened[0]?.respond).toHaveBeenCalledWith(OTHER, 'approve');
+    expect(await service.respond(1, decision)).toBe('resolved');
+    // no native dialog in this service: an edit would never be confirmed
+    expect(opened[0]?.respond).toHaveBeenCalledWith(OTHER, 'approve', undefined, undefined);
+  });
+
+  it('confirms edited arguments in the dialog of the window that owns the session', async () => {
+    const confirmEdit = vi.fn(async () => true);
+    const { service, opened, publish } = setup(undefined, undefined, undefined, { confirmEdit });
+    await service.start(1, { id: ID, workspaceId: WS }, 'C:\\ws', publish);
+    const edit = { kind: 'bash' as const, command: 'echo two' };
+    await service.respond(1, { id: ID, requestId: OTHER, choice: 'approve', edit });
+    const call = opened[0]!.respond.mock.calls[0]!;
+    expect(call.slice(0, 3)).toEqual([OTHER, 'approve', edit]);
+    // the session asks with the final arguments; the service adds the owner and the worktree
+    await call[3]({ tool: 'Bash', summary: 'echo two' });
+    expect(confirmEdit).toHaveBeenCalledWith(1, {
+      tool: 'Bash',
+      summary: 'echo two',
+      worktree: expect.objectContaining({ kind: 'worktree' }),
+    });
   });
 
   it('refuses a reused id, too many sessions and a missing claude', async () => {

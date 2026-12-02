@@ -220,7 +220,11 @@ test.describe('IPC gate', () => {
         shell: { openExternal: (...a: unknown[]) => Promise<unknown> };
         app: { getInfo: (...a: unknown[]) => Promise<unknown> };
         agents: { setPreferences: (...a: unknown[]) => Promise<unknown> };
-        claude: { configure: (...a: unknown[]) => Promise<unknown> };
+        claude: {
+          configure: (...a: unknown[]) => Promise<unknown>;
+          respond: (...a: unknown[]) => Promise<unknown>;
+        };
+        codex: { respond: (...a: unknown[]) => Promise<unknown> };
       };
       const msg = (p: Promise<unknown>) =>
         p.then(
@@ -240,6 +244,23 @@ test.describe('IPC gate', () => {
             model: null,
             effort: null,
             access: 'bypassPermissions',
+          }),
+        ),
+        // Edited arguments go only with approve, and never to Codex (5i.2)
+        await msg(
+          api.claude.respond({
+            id: '0f8fad5b-d9cb-469f-a165-70867728950e',
+            requestId: '16fd2706-8baf-433b-82eb-8c7fada847da',
+            choice: 'deny',
+            edit: { kind: 'bash', command: 'echo two' },
+          }),
+        ),
+        await msg(
+          api.codex.respond({
+            id: '0f8fad5b-d9cb-469f-a165-70867728950e',
+            requestId: '16fd2706-8baf-433b-82eb-8c7fada847da',
+            choice: 'approve',
+            edit: { kind: 'bash', command: 'echo two' },
           }),
         ),
       ];

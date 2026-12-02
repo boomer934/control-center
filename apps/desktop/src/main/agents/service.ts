@@ -35,11 +35,14 @@ import {
   MAX_CLAUDE_MESSAGE_CHARS,
   type ClaudeHistoryRecord,
   type ClaudePermission,
+  type ClaudeEditable,
   type ClaudePermissionChoice,
+  type ClaudeRespondResult,
   type ClaudeSendResult,
   type ClaudeUpdate,
   type ClaudeWorktree,
 } from '@control-center/ipc-contract/claude';
+import type { ClaudeEditConfirmation, ConfirmEdit } from '../claude/permissions';
 import { GitFailure } from '../git/repository';
 import type { TurnStart } from '../git/service';
 import type { DiffTracker } from './diff-tracker';
@@ -66,7 +69,13 @@ export interface AgentSession {
   readonly hooks: boolean;
   /** Starts a turn with `config` (already checked against the catalog). */
   send(text: string, config?: AgentConfig): 'started' | 'busy' | 'closed';
-  respond(requestId: string, choice: ClaudePermissionChoice): boolean;
+  /** `edit`: changed arguments (Claude only, phase 5i.2); a Codex session never receives one. */
+  respond(
+    requestId: string,
+    choice: ClaudePermissionChoice,
+    edit?: ClaudeEditable,
+    confirm?: ConfirmEdit,
+  ): Promise<ClaudeRespondResult> | ClaudeRespondResult;
   reportErrors(errors: readonly ErrorDraft[], at: Date): void;
   /** Adds events the app produced itself (test runs, diffs: phase 5i.1) to the session. */
   reportAppEvents?(drafts: readonly AppEventDraft[], at: Date): void;
@@ -107,6 +116,12 @@ export interface AgentOpenOptions {
 /** What the native dialog before `full` names (phase 5j.1). */
 export interface FullAccessRequest {
   provider: AgentProvider;
+  /** The session's worktree, as the chat shows it. */
+  worktree: ClaudeWorktree;
+}
+
+/** The native dialog before edited arguments reach the agent (phase 5i.2, ADR 0026). */
+export interface EditConfirmRequest extends ClaudeEditConfirmation {
   /** The session's worktree, as the chat shows it. */
   worktree: ClaudeWorktree;
 }
@@ -153,6 +168,11 @@ export interface AgentServiceDeps<P> {
    * (phase 5j.1). Absent: `full` is never applied.
    */
   confirmFullAccess?: (owner: number, request: FullAccessRequest) => Promise<boolean>;
+  /**
+   * Asks the user, in the main process, to send the arguments they edited for a request of the
+   * session of window `owner` (phase 5i.2). Absent: edited arguments never reach the agent.
+   */
+  confirmEdit?: (owner: number, request: EditConfirmRequest) => Promise<boolean>;
   /** The worktree holding a session's root, read at every start and turn. Default: Git. */
   worktree?: (root: string) => Promise<Worktree>;
   /**
@@ -602,13 +622,24 @@ export function createAgentService<P>(deps: AgentServiceDeps<P>) {
      */
     async respond(
       owner: number | undefined,
-      request: { id: string; requestId: string; choice: ClaudePermissionChoice },
-    ): Promise<boolean> {
+      request: {
+        id: string;
+        requestId: string;
+        choice: ClaudePermissionChoice;
+        edit?: ClaudeEditable | undefined;
+      },
+    ): Promise<ClaudeRespondResult> {
       const entry = owned(owner, request.id);
-      if (!entry?.session || !(await verifyRoot(entry.root).catch(() => false))) return false;
+      if (!entry?.session) return 'stale';
+      if (!(await verifyRoot(entry.root).catch(() => false))) return 'failed';
       // The same session, still open: not one closed and reopened under the same id meanwhile.
-      if (owned(owner, request.id) !== entry) return false;
-      return entry.session.respond(request.requestId, request.choice);
+      if (owned(owner, request.id) !== entry) return 'stale';
+      const confirmEdit = deps.confirmEdit;
+      const confirm: ConfirmEdit | undefined =
+        confirmEdit && owner !== undefined
+          ? (edit) => confirmEdit(owner, { ...edit, worktree: worktreeRecord(entry) })
+          : undefined;
+      return entry.session.respond(request.requestId, request.choice, request.edit, confirm);
     },
 
     /**

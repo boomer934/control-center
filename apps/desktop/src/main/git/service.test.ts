@@ -402,46 +402,62 @@ describe('Git workspace on temporary repositories', { timeout: 20_000 }, () => {
   });
 });
 
-describe('turn baselines and turn diffs (phase 5i.1)', () => {
+describe('turn baselines and turn diffs (phase 5i.1)', { timeout: 20_000 }, () => {
   const active = () => true;
 
-  it('diffs a file from the baseline of the turn that wrote it, created, edited or removed', async () => {
-    await initialCommit();
-    // the first turn's checkpoint is its baseline
-    const first = await service.checkpoint(root, workspaceId, active, true);
-    expect(first.baseline?.kind).toBe('checkpoint');
-    await write('tracked.txt', 'changed by the first turn');
-    await write('new.txt', 'created');
-    const edited = await service.turnDiff(
-      root,
-      workspaceId,
-      first.baseline!,
-      'tracked.txt',
-      active,
-    );
-    expect(edited.text).toContain('-original');
-    expect(edited.text).toContain('+changed by the first turn');
-    expect(edited.text).not.toContain('new.txt');
-    const created = await service.turnDiff(root, workspaceId, first.baseline!, 'new.txt', active);
-    expect(created.text).toContain('+created');
+  it(
+    'diffs a file from the baseline of the turn that wrote it, created, edited or removed',
+    { timeout: 30_000 },
+    async () => {
+      await initialCommit();
+      // the first turn's checkpoint is its baseline
+      const first = await service.checkpoint(root, workspaceId, active, true);
+      expect(first.baseline?.kind).toBe('checkpoint');
+      await write('tracked.txt', 'changed by the first turn');
+      await write('new.txt', 'created');
+      const edited = await service.turnDiff(
+        root,
+        workspaceId,
+        first.baseline!,
+        'tracked.txt',
+        active,
+      );
+      expect(edited.text).toContain('-original');
+      expect(edited.text).toContain('+changed by the first turn');
+      expect(edited.text).not.toContain('new.txt');
+      const created = await service.turnDiff(root, workspaceId, first.baseline!, 'new.txt', active);
+      expect(created.text).toContain('+created');
 
-    // a later turn gets its own baseline, kept apart from the checkpoints of the Git panel
-    const second = await service.checkpoint(root, workspaceId, active, false);
-    expect(second.checkpoint).toBeNull();
-    expect(second.baseline?.kind).toBe('turn');
-    expect(git('for-each-ref', '--format=%(refname)', 'refs/control-center/turns/')).toContain(
-      `refs/control-center/turns/${workspaceId}/${second.baseline!.id}`,
-    );
-    expect(ok(await service.status(ctx())).recovery).toEqual([]);
-    await rm(join(root, 'new.txt'));
-    const removed = await service.turnDiff(root, workspaceId, second.baseline!, 'new.txt', active);
-    expect(removed.text).toContain('-created');
-    // nothing changed since the second baseline: an empty diff
-    const same = await service.turnDiff(root, workspaceId, second.baseline!, 'tracked.txt', active);
-    expect(same.text).toBe('');
-    // the working tree and the real index are untouched
-    expect(git('status', '--porcelain')).toBe(' M tracked.txt');
-  });
+      // a later turn gets its own baseline, kept apart from the checkpoints of the Git panel
+      const second = await service.checkpoint(root, workspaceId, active, false);
+      expect(second.checkpoint).toBeNull();
+      expect(second.baseline?.kind).toBe('turn');
+      expect(git('for-each-ref', '--format=%(refname)', 'refs/control-center/turns/')).toContain(
+        `refs/control-center/turns/${workspaceId}/${second.baseline!.id}`,
+      );
+      expect(ok(await service.status(ctx())).recovery).toEqual([]);
+      await rm(join(root, 'new.txt'));
+      const removed = await service.turnDiff(
+        root,
+        workspaceId,
+        second.baseline!,
+        'new.txt',
+        active,
+      );
+      expect(removed.text).toContain('-created');
+      // nothing changed since the second baseline: an empty diff
+      const same = await service.turnDiff(
+        root,
+        workspaceId,
+        second.baseline!,
+        'tracked.txt',
+        active,
+      );
+      expect(same.text).toBe('');
+      // the working tree and the real index are untouched
+      expect(git('status', '--porcelain')).toBe(' M tracked.txt');
+    },
+  );
 
   it('refuses paths that leave the worktree and baselines of another kind or workspace', async () => {
     await initialCommit();

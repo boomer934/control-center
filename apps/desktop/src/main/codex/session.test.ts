@@ -347,6 +347,31 @@ describe('openCodexSession', () => {
     expect(h.threadIds).toEqual([]);
   });
 
+  it('forks a saved thread at a turn, keeps its new id and reports each turn end (phase 5i.3)', async () => {
+    const id = '01a21e97-6223-7a62-857e-ebdd926bb3d2';
+    const at = '01a21e97-6223-7a62-857e-ebdd926bb3d3';
+    const points: string[] = [];
+    const h = await open({ resume: id, fork: { at }, onTurnPoint: (p) => points.push(p) });
+    expect(h.sent().some((m) => m.method === 'thread/resume')).toBe(false);
+    expect(h.sent().find((m) => m.method === 'thread/fork')?.params).toMatchObject({
+      threadId: id,
+      lastTurnId: at,
+      cwd: h.cwd,
+      ...CODEX_THREAD_POLICY,
+    });
+    const branch = h.session.threadId;
+    expect(branch).not.toBe(id);
+    // reported once a turn ran, as a new thread: from then on the branch resumes its own
+    expect(h.threadIds).toEqual([]);
+    h.session.send('go on');
+    await h.idle();
+    expect(h.threadIds).toEqual([branch]);
+    const turn = h.sent().find((m) => m.method === 'turn/start');
+    expect(turn?.params).toMatchObject({ threadId: branch });
+    expect(points).toHaveLength(1);
+    expect(points[0]).toMatch(/^[0-9a-f-]{36}$/);
+  });
+
   it('refuses to open when Codex is not signed in', async () => {
     await expect(open({ fakeEnv: { FAKE_CODEX_SIGNED_OUT: '1' } })).rejects.toMatchObject({
       name: 'CodexNotSignedIn',

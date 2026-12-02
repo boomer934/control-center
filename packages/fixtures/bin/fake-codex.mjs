@@ -393,7 +393,11 @@ function answer(id, method, params) {
         layers: null,
       };
     case 'thread/start':
-    case 'thread/resume': {
+    case 'thread/resume':
+    case 'thread/fork': {
+      // a fork (phase 5i.3) is a new thread from `params.threadId` cut at `params.lastTurnId`
+      if (method === 'thread/fork' && (typeof params.threadId !== 'string' || !params.lastTurnId))
+        return { error: { code: -32602, message: 'thread/fork needs threadId and lastTurnId' } };
       threadId = method === 'thread/resume' ? params.threadId : randomUUID();
       approvalPolicy = params.approvalPolicy ?? 'on-request';
       sandboxPolicy = {

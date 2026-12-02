@@ -109,6 +109,7 @@ describe('createRpcClient', () => {
       'initialize',
       'initialized',
       'model/list',
+      'thread/fork',
       'thread/resume',
       'thread/start',
       'turn/interrupt',

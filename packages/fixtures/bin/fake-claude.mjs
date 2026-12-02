@@ -21,6 +21,8 @@
 //                         back to `default` and says so in its init line
 //   FAKE_CLAUDE_REPORTED_MODE  the permission mode `initialize` and the init line report, whatever
 //                         was asked; `none` leaves it out of the `initialize` answer
+// `--resume <id> --resume-session-at <uuid> --fork-session` (a branch, phase 5i.3) answers under a
+// new session id, as Claude Code does.
 //   FAKE_CLAUDE_ORPHAN_PIPE  file: the run first starts a detached process that inherits stdout
 //                         and stderr and outlives it (the run's pipes stay open), and writes its PID
 //
@@ -29,6 +31,7 @@
 // of the app sends its user message after the answer.
 // In permissions mode, [worktree-write] requests a real write to the test file src/index.ts.
 import { spawn } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
@@ -140,6 +143,7 @@ function configurationTurn(resume) {
   emit({
     type: 'assistant',
     session_id,
+    uuid: randomUUID(),
     message: {
       id: 'config-message',
       model,
@@ -166,7 +170,8 @@ async function permissionTurn(lines, message, resume) {
     throw new Error('Expected stdio permissions and partial messages');
   const prompt = message.message.content[0]?.text;
   const session_id = resume ?? 'fake-chat-session';
-  const assistant = (content) => emit({ type: 'assistant', message: { content }, session_id });
+  const assistant = (content) =>
+    emit({ type: 'assistant', uuid: randomUUID(), message: { content }, session_id });
   const mode = permissionMode();
   emit({
     type: 'system',
@@ -386,7 +391,13 @@ async function main() {
     appendFileSync(process.env.FAKE_CLAUDE_ARGV_LOG, `${JSON.stringify(argv)}\n`);
   const mode = process.env.FAKE_CLAUDE_MODE ?? 'normal';
   const settingsArg = flag('--settings');
-  const resume = flag('--resume');
+  const resumed = flag('--resume');
+  if (argv.includes('--fork-session') && (!resumed || !flag('--resume-session-at'))) {
+    process.stderr.write('fake-claude: --fork-session needs --resume and --resume-session-at\n');
+    process.exit(2);
+  }
+  // a fork answers under its own session id; the other runs keep the resumed one
+  const resume = argv.includes('--fork-session') ? `fake-fork-${randomUUID()}` : resumed;
   const cwd = process.cwd();
 
   // one user message, as the app sends it, or the catalog probe's `initialize`

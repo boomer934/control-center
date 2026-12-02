@@ -28,6 +28,7 @@ import {
   type AgentConfig,
   type AgentConfigureResult,
   type AgentPreferences,
+  type GitCheckpoint,
   type GitError,
 } from '@control-center/ipc-contract';
 import {
@@ -46,7 +47,7 @@ import type { ClaudeEditConfirmation, ConfirmEdit } from '../claude/permissions'
 import { GitFailure } from '../git/repository';
 import type { TurnStart } from '../git/service';
 import type { DiffTracker } from './diff-tracker';
-import { createClaudeHistory } from '../claude/history';
+import { createClaudeHistory, type HistoryRecord } from '../claude/history';
 import { resolveWorkspaceRoot } from '../workspace/paths';
 import { describeWorktree, worktreeKey, type Worktree } from './worktree';
 
@@ -100,6 +101,11 @@ export interface AgentOpenOptions {
   dataDir: string;
   /** The provider's own id of the session to resume. */
   resume?: string;
+  /**
+   * A branch's first opening (phase 5i.3): fork the provider's session `resume`, cut at `at` (the
+   * turn point the source history saved), instead of resuming it.
+   */
+  fork?: { at: string };
   /** Model and effort of the resumed session's last turns, when the catalog offers them. */
   resumeConfig?: AgentConfig;
   env?: NodeJS.ProcessEnv;
@@ -109,6 +115,11 @@ export interface AgentOpenOptions {
   onPermissions: (requests: ClaudePermission[]) => void;
   onPartial: (text: string) => void;
   onSessionId: (id: string) => void;
+  /**
+   * Where the provider's session stands as a turn ends (phase 5i.3): Claude's last assistant
+   * message, Codex's turn id. Called before the status leaves `running`.
+   */
+  onTurnPoint?: (at: string) => void;
   /** The CLI did not apply the access level (phase 5j.1): the session drops to `manual`. */
   onAccessRefused?: (notice: AgentAccessNotice) => void;
 }
@@ -155,6 +166,21 @@ export interface AgentServiceDeps<P> {
     worktreeKey: string,
   ) => Promise<TurnStart | null>;
   /**
+   * After a turn (phase 5i.3): the fork point of the worktree as the turn left it, or null. Runs
+   * once the turn is over; the next turn on the worktree waits for it (`settle`).
+   */
+  endTurn?: (
+    root: string,
+    workspaceId: string,
+    active: () => boolean,
+    worktreeKey: string,
+  ) => Promise<GitCheckpoint | null>;
+  /**
+   * Waits until no session of either provider is saving the end of a turn on worktree `key`.
+   * Default: this service's own sessions.
+   */
+  settle?: (worktreeKey: string) => Promise<void> | undefined;
+  /**
    * Which turn of which session changed which file (phase 5i.1), shared with the other provider:
    * an attribution holds only across all the sessions of a worktree.
    */
@@ -196,7 +222,13 @@ interface Entry {
   historyId: string;
   record?: (record: ClaudeHistoryRecord) => void;
   /** Writes a record to the history without publishing it (the chat already has it). */
-  save?: (record: ClaudeHistoryRecord) => void;
+  save?: (record: HistoryRecord) => void;
+  /** The app's id of the running turn (phase 5i.3); its end is saved with it. */
+  turnId?: string;
+  /** The provider's point at the end of the running turn (phase 5i.3). */
+  turnPoint?: string;
+  /** The end of the last turn being saved (its fork point, phase 5i.3). */
+  finishing?: Promise<void>;
   clean: (text: string) => string;
   publish: Publish;
   /** Model, effort and access level for the next turn, and what could be chosen. */
@@ -306,6 +338,42 @@ export function createAgentService<P>(deps: AgentServiceDeps<P>) {
   const release = (id: string, entry: Entry) => {
     if (sessions.get(id) === entry) sessions.delete(id);
   };
+  /**
+   * Resolves once no session of this service is saving a turn's end on worktree `key`; undefined
+   * when none is, so a turn does not wait for nothing.
+   */
+  const settled = (key: string): Promise<void> | undefined => {
+    const pending = [...sessions.values()]
+      .filter((entry) => entry.worktree.key === key && entry.finishing)
+      .map((entry) => entry.finishing);
+    return pending.length ? Promise.all(pending).then(() => undefined) : undefined;
+  };
+  const settle = deps.settle ?? settled;
+  /**
+   * The turn is over (phase 5i.3): its fork point is saved, then `turn-end` (with the checkpoint,
+   * or null) and the provider's point. A closed session saves no checkpoint.
+   */
+  const finishTurn = (entry: Entry) => {
+    const turnId = entry.turnId;
+    if (!turnId) return;
+    const point = entry.turnPoint;
+    entry.turnId = undefined;
+    entry.turnPoint = undefined;
+    const active = () => !entry.closed;
+    const done = (async () => {
+      const checkpoint =
+        deps.endTurn && active()
+          ? await deps
+              .endTurn(entry.root, entry.workspaceId, active, entry.worktree.key)
+              .catch(() => null)
+          : null;
+      if (point) entry.save?.({ kind: 'turn-point', turnId, at: point });
+      entry.record?.({ kind: 'turn-end', turnId, checkpoint });
+    })().finally(() => {
+      if (entry.finishing === done) entry.finishing = undefined;
+    });
+    entry.finishing = done;
+  };
   const dispose = (id: string, entry: Entry) => {
     entry.closed = true;
     if (sessions.get(id) === entry) deps.diffs?.close(diffKey(id));
@@ -314,6 +382,7 @@ export function createAgentService<P>(deps: AgentServiceDeps<P>) {
         const session = entry.session ?? (await entry.opening?.catch(() => undefined));
         await session?.close();
       } finally {
+        await entry.finishing;
         await history.flush(entry.workspaceId, entry.historyId);
         release(id, entry);
       }
@@ -350,10 +419,14 @@ export function createAgentService<P>(deps: AgentServiceDeps<P>) {
       try {
         await ready;
         const previous = request.historyId ? await history.read(workspaceId, historyId) : null;
-        if (request.historyId && !previous?.resume) {
+        // a saved session resumes; a branch (5i.3) forks its source's session, or starts afresh
+        // with its history when the context goes as an exported message
+        const branch = previous?.records[0]?.kind === 'origin';
+        if (request.historyId && !previous?.resume && !previous?.fork && !branch) {
           release(id, entry);
           return 'history-unavailable';
         }
+        const forkFrom = !previous?.resume ? previous?.fork : undefined;
         const [program, worktree, prefs] = await Promise.all([
           deps.program(),
           readWorktree(cwd),
@@ -398,7 +471,8 @@ export function createAgentService<P>(deps: AgentServiceDeps<P>) {
         );
         entry.record = (record) => {
           write(record);
-          publish({ ...record, id });
+          // an origin is written once, with the branch's history (5i.3): never a live update
+          if (record.kind !== 'origin') publish({ ...record, id });
         };
         entry.save = write;
         entry.opening = deps.open(
@@ -406,7 +480,8 @@ export function createAgentService<P>(deps: AgentServiceDeps<P>) {
             sessionId: id,
             cwd,
             dataDir: deps.dataDir,
-            resume: previous?.resume,
+            resume: previous?.resume ?? forkFrom?.resume,
+            ...(forkFrom ? { fork: { at: forkFrom.at } } : {}),
             resumeConfig,
             env: deps.env,
             report: deps.report,
@@ -426,7 +501,11 @@ export function createAgentService<P>(deps: AgentServiceDeps<P>) {
             onStatus: (status) => {
               // the turn is over (or the session is): its files' diffs are announced now
               if (status !== 'running' && !entry.closed) deps.diffs?.turnEnded(diffKey(id));
+              if (status !== 'running') finishTurn(entry);
               publish({ kind: 'status', id, status, hooks: hooksOn });
+            },
+            onTurnPoint: (at) => {
+              if (entry.turnId) entry.turnPoint = at;
             },
             onPermissions: (requests) => publish({ kind: 'permissions', id, requests }),
             onPartial: (text) => publish({ kind: 'partial', id, text }),
@@ -490,8 +569,15 @@ export function createAgentService<P>(deps: AgentServiceDeps<P>) {
         if (!entry.session || entry.preparing || entry.session.status === 'running') return 'busy';
         return entry;
       };
-      const before = usable();
+      let before: ReturnType<typeof usable> = usable();
       if (typeof before === 'string') return before;
+      // the end of the last turn on this worktree (its fork point, 5i.3) is saved first
+      const ending = settle(before.worktree.key);
+      if (ending) {
+        await ending;
+        before = usable();
+        if (typeof before === 'string') return before;
+      }
       // The worktree is read again: Git initialized in a parent folder (or a removed repository)
       // moves the session to another lock key, and the session must be opened again (5g.1).
       const [rooted, current] = await Promise.all([
@@ -558,6 +644,8 @@ export function createAgentService<P>(deps: AgentServiceDeps<P>) {
       }
       const checkpoint = turnStart?.checkpoint;
       entry.firstTurnStarted = true;
+      entry.turnId = randomUUID();
+      entry.turnPoint = undefined;
       record?.({
         kind: 'prompt',
         text: entry
@@ -575,6 +663,8 @@ export function createAgentService<P>(deps: AgentServiceDeps<P>) {
     },
 
     isWorktreeBusy,
+    /** Waits until no session of this provider is saving a turn's end on worktree `key`. */
+    settled,
 
     /** The open session `id` of window `owner`, for its test runs and diffs (phase 5i.1). */
     target(owner: number | undefined, id: string): AgentSessionTarget | undefined {
@@ -720,6 +810,10 @@ export function createAgentService<P>(deps: AgentServiceDeps<P>) {
     },
 
     listHistory: history.list,
+    /** A saved session with the main's own records (turn points, fork), for a branch (5i.3). */
+    readSaved: (workspaceId: string, id: string) => history.read(workspaceId, id),
+    /** Writes a branch's history (5i.3); the file must not exist. */
+    createHistory: history.create,
     async readHistory(workspaceId: string, id: string) {
       const result = await history.read(workspaceId, id);
       return result && { records: result.records, resumable: result.resume !== undefined };

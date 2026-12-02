@@ -25,6 +25,10 @@ export interface ClaudeServiceDeps {
   onCapabilities?: ClaudeSessionOptions['onCapabilities'];
   open?: typeof openClaudeSession;
   prepareTurn?: AgentServiceDeps<Program>['prepareTurn'];
+  /** The fork point after a turn (phase 5i.3). */
+  endTurn?: AgentServiceDeps<Program>['endTurn'];
+  /** Waits for the end of the last turn on a worktree, of either provider (phase 5i.3). */
+  settle?: AgentServiceDeps<Program>['settle'];
   /** Which session changed which file (phase 5i.1), shared with the other provider. */
   diffs?: AgentServiceDeps<Program>['diffs'];
   worktree?: AgentServiceDeps<Program>['worktree'];
@@ -66,6 +70,8 @@ export function createClaudeService(deps: ClaudeServiceDeps) {
     maxSessions: MAX_CLAUDE_SESSIONS,
     env: deps.env,
     prepareTurn: deps.prepareTurn,
+    endTurn: deps.endTurn,
+    settle: deps.settle,
     diffs: deps.diffs,
     worktree: deps.worktree,
     verifyRoot: deps.verifyRoot,

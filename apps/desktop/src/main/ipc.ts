@@ -6,6 +6,7 @@ import { createRequire } from 'node:module';
 import {
   e2eConfirmContainerAction,
   e2eConfirmEdit,
+  e2eConfirmFork,
   e2eConfirmFullAccess,
   e2eConfirmTestSuite,
   e2eDockerPipe,
@@ -45,6 +46,12 @@ import { resolveCodex } from './codex/cli';
 import { createCodexDiscovery } from './codex/discovery';
 import { createCodexService } from './codex/service';
 import type { ErrorsService } from './errors/service';
+import {
+  CONFIRM_BUTTON as FORK_CONFIRM_BUTTON,
+  forkDialog,
+  type ForkConfirmRequest,
+} from './fork/dialogs';
+import { createForkService } from './fork/service';
 import { openExternalSafely } from './hardening';
 import { fail as failGit, GitFailure } from './git/repository';
 import { createGitService } from './git/service';
@@ -106,6 +113,7 @@ function makeHandlers(
   capabilities: Handlers['capabilities'],
   git: Handlers['git'],
   tests: Handlers['tests'],
+  fork: Handlers['fork'],
   project: Handlers['project'],
   infra: Handlers['infra'],
 ): Handlers {
@@ -147,6 +155,7 @@ function makeHandlers(
     capabilities,
     git,
     tests,
+    fork,
     project,
     infra,
   };
@@ -291,6 +300,19 @@ async function confirmClaudeEdit(owner: number, request: EditConfirmRequest): Pr
   return response === EDIT_CONFIRM_BUTTON;
 }
 
+/**
+ * The native dialog before a branch of a saved session is created (phase 5i.3, ADR 0027): the
+ * branch writes a folder outside the workspace, so the renderer cannot create one by itself.
+ */
+async function confirmFork(owner: number, request: ForkConfirmRequest): Promise<boolean> {
+  const scripted = e2eConfirmFork();
+  if (scripted !== undefined) return scripted;
+  const win = trustedWindowOf(owner);
+  if (!win) return false;
+  const { response } = await dialog.showMessageBox(win, forkDialog(request));
+  return response === FORK_CONFIRM_BUTTON;
+}
+
 /** At most one `capabilities:changed` every this many ms: a read and its save are one reload. */
 const CAPABILITIES_CHANGED_DELAY_MS = 100;
 /** At most one `errors:changed` every this many ms: an error storm is one reload, not hundreds. */
@@ -384,6 +406,21 @@ export function registerIpc(
     if (root !== current) failGit('workspace-unavailable');
     return gitService.checkpoint(root, workspaceId, active, create, key);
   };
+  /**
+   * The fork point after a turn (phase 5i.3): like the checkpoint before it, only while the
+   * session's root still resolves to the same canonical folder.
+   */
+  const endTurn = async (root: string, workspaceId: string, active: () => boolean, key: string) => {
+    const current = await resolveWorkspaceRoot(root).catch(() => null);
+    if (root !== current) return null;
+    return gitService.endTurn(root, workspaceId, active, key);
+  };
+  /** A turn on a worktree waits for the end of the last one, of either provider (5i.3). */
+  const settleWorktree = (key: string) => {
+    const claude = claudeSessions.settled(key);
+    const codex = codexSessions.settled(key);
+    return claude || codex ? Promise.all([claude, codex]).then(() => undefined) : undefined;
+  };
   const agentPreferences = createAgentPreferences(app.getPath('userData'));
   /** Which session changed which file, across both providers (phase 5i.1). */
   const diffs = createDiffTracker();
@@ -396,6 +433,8 @@ export function registerIpc(
     models: () => claudeDiscovery.models(),
     onCapabilities: (read) => void capabilityService.record('claude', { ...read, additive: true }),
     prepareTurn: checkpointTurn,
+    endTurn,
+    settle: settleWorktree,
     diffs,
     programs: async () => {
       const claude = resolveClaude();
@@ -430,6 +469,8 @@ export function registerIpc(
     },
     onCapabilitiesChanged: () => codexDiscovery.invalidate(),
     prepareTurn: checkpointTurn,
+    endTurn,
+    settle: settleWorktree,
     diffs,
   });
   /** The open session `id` of window `owner`, whichever provider runs it (phase 5i.1). */
@@ -829,6 +870,35 @@ export function registerIpc(
     cancel: ({ id }, { senderId }) => senderId !== undefined && testRuns.cancel(senderId, id),
   };
 
+  const forks = createForkService({
+    histories: { claude: claudeSessions, codex: codexSessions },
+    git: gitService,
+    addWorkspace: async (root) => (await getWorkspaces()).addCreatedFolder(root),
+    confirm: confirmFork,
+  });
+  /** The active workspace of the asking window, and whether it still is (phase 5i.3). */
+  async function forkContext(workspaceId: string, senderId?: number) {
+    if (senderId === undefined) return null;
+    const owner = windowOwner(senderId);
+    if (!owner) return null;
+    const workspaces = await getWorkspaces();
+    const root = await workspaces.activeRootFor(workspaceId);
+    const active = () => owners.get(senderId) === owner && workspaces.isActive(workspaceId);
+    return root && active() ? { root, active, owner: senderId } : null;
+  }
+  const fork: Handlers['fork'] = {
+    create: async (request, { senderId }) => {
+      const ctx = await forkContext(request.workspaceId, senderId);
+      if (!ctx) return { ok: false, error: 'workspace-unavailable' };
+      return forks.create(ctx.owner, request, ctx.root, ctx.active);
+    },
+    context: async (request, { senderId }) => {
+      const ctx = await forkContext(request.workspaceId, senderId);
+      if (!ctx) return { ok: false, error: 'workspace-unavailable' };
+      return forks.context(request, ctx.root);
+    },
+  };
+
   const project: Handlers['project'] = {
     open: async ({ workspaceId }, { senderId }) => {
       if (senderId === undefined) return unavailable;
@@ -870,6 +940,7 @@ export function registerIpc(
       capabilities,
       git,
       tests,
+      fork,
       project,
       infra,
     ),

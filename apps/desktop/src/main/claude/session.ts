@@ -71,6 +71,11 @@ export interface ClaudeSessionOptions {
   hooks?: HookRunner;
   /** Claude's session id to resume from the first run on. */
   resume?: string;
+  /**
+   * A branch (phase 5i.3): the first run forks `resume` (`--fork-session`), cut after the assistant
+   * message `at` (`--resume-session-at`), until Claude reports the branch's own session id.
+   */
+  fork?: { at: string };
   /** Model and effort the resumed session's last runs used (phase 5f). */
   resumeConfig?: AgentConfig;
   env?: NodeJS.ProcessEnv;
@@ -81,6 +86,8 @@ export interface ClaudeSessionOptions {
   onPermissions?: (requests: ClaudePermission[]) => void;
   onPartial?: (text: string) => void;
   onSessionId?: (id: string) => void;
+  /** The run's last assistant message of the main agent, as the run ends (phase 5i.3). */
+  onTurnPoint?: (at: string) => void;
   onStatus?: (status: ClaudeSessionStatus) => void;
   /**
    * The tools, MCP servers, plugins and skills of the session's first `system/init` line (phase
@@ -137,6 +144,14 @@ const userMessage = (text: string) => ({
   message: { role: 'user', content: [{ type: 'text', text }] },
 });
 
+/** A message id of Claude Code's transcript: a UUID, never an option-like value. */
+const messageUuid = z.uuid();
+/** An assistant message of the session's own agent (not a subagent's), with its id (5i.3). */
+const mainAssistant = z.looseObject({
+  type: z.literal('assistant'),
+  uuid: messageUuid,
+  parent_tool_use_id: z.null().optional(),
+});
 /** What every stream-json line must at least be; the normalizers check the rest field by field. */
 const streamLineSchema = z.looseObject({ type: z.string().min(1).max(64) });
 /** The answer to a run's `initialize`: only the permission mode is read from it here. */
@@ -212,6 +227,11 @@ export async function openClaudeSession(options: ClaudeSessionOptions): Promise<
   /** Set when close() starts: it awaits before the status is 'closed', no run may start meanwhile. */
   let closing: Promise<void> | undefined;
   let claudeSessionId = ClaudeNativeSessionId.safeParse(options.resume).data;
+  /** The message a branch's session is cut after, until the fork has its own id (5i.3). */
+  let forkAt =
+    claudeSessionId && options.fork ? messageUuid.safeParse(options.fork.at).data : undefined;
+  /** The last assistant message of the main agent in the running run (5i.3). */
+  let lastAssistant: string | undefined;
   let run:
     | {
         child: ChildProcess;
@@ -390,6 +410,8 @@ export async function openClaudeSession(options: ClaudeSessionOptions): Promise<
       const sid = ClaudeNativeSessionId.safeParse(l.session_id);
       if (sid.success && sid.data !== claudeSessionId) {
         claudeSessionId = sid.data;
+        // the branch has its own session now: the next runs resume it as it is
+        forkAt = undefined;
         options.onSessionId?.(sid.data);
       }
       if (!initRead && options.onCapabilities) {
@@ -411,6 +433,10 @@ export async function openClaudeSession(options: ClaudeSessionOptions): Promise<
           message: `Claude Code ${version.slice(0, 40)} is not among the tested versions (${tested.join(', ')})`,
         });
       }
+    }
+    if (l.type === 'assistant' && run && !run.stopping) {
+      const message = mainAssistant.safeParse(l);
+      if (message.success) lastAssistant = message.data.uuid;
     }
     const events = live.stream(l, now());
     if (events.some((event) => event.type === 'message.assistant' && event.agentId === 'main'))
@@ -504,8 +530,12 @@ export async function openClaudeSession(options: ClaudeSessionOptions): Promise<
       ...(options.onPermissions ? ['--permission-prompt-tool', 'stdio'] : []),
       ...(settingsArg ? ['--settings', settingsArg] : []),
       ...(claudeSessionId ? ['--resume', claudeSessionId] : []),
+      ...(claudeSessionId && forkAt
+        ? ['--resume-session-at', messageUuid.parse(forkAt), '--fork-session']
+        : []),
       ...claudeConfigArgs(config),
     ];
+    lastAssistant = undefined;
     emit(live.startRun(now(), runConfig(config)));
     const state = {
       buffer: '',
@@ -552,6 +582,8 @@ export async function openClaudeSession(options: ClaudeSessionOptions): Promise<
             : 'process-failed';
         emit(live.endRun(now(), reason));
         if (run === state) run = undefined;
+        if (lastAssistant && status === 'running') options.onTurnPoint?.(lastAssistant);
+        lastAssistant = undefined;
         if (status === 'running') setStatus('idle');
         resolve();
       });

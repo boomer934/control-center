@@ -27,21 +27,31 @@ const recoveryPrefix = (workspace: string) => `refs/control-center/recovery/${wo
  * started from, kept so the diff of a file it wrote can be opened. Not listed in the Git panel.
  */
 const turnPrefix = (workspace: string) => `refs/control-center/turns/${workspace}/`;
+/**
+ * The worktree at the end of a turn (phase 5i.3, ADR 0027): a branch can start from it. Its commit
+ * has a second parent, the HEAD of that moment, which the branch's own HEAD starts from.
+ */
+const forkPrefix = (workspace: string) => `refs/control-center/forks/${workspace}/`;
 const CHECKPOINT_LIMIT = 20;
 const RECOVERY_LIMIT = 30;
 const TURN_LIMIT = 60;
+const FORK_LIMIT = 100;
+/** Fork points older than this are dropped when a new one is saved (phase 5i.3). */
+export const FORK_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
 
 /** Which list a saved snapshot belongs to. */
-export type SnapshotKind = 'checkpoint' | 'recovery' | 'turn';
+export type SnapshotKind = 'checkpoint' | 'recovery' | 'turn' | 'fork';
 const PREFIX: Record<SnapshotKind, (workspace: string) => string> = {
   checkpoint: checkpointPrefix,
   recovery: recoveryPrefix,
   turn: turnPrefix,
+  fork: forkPrefix,
 };
 const LIMIT: Record<SnapshotKind, number> = {
   checkpoint: CHECKPOINT_LIMIT,
   recovery: RECOVERY_LIMIT,
   turn: TURN_LIMIT,
+  fork: FORK_LIMIT,
 };
 
 export interface Trees {
@@ -109,8 +119,9 @@ export async function withSnapshot<T>(
 export async function saveCheckpoint(
   git: RunGit,
   workspace: string,
-  trees: Trees,
+  trees: Trees & { head?: string },
   kind: SnapshotKind = 'checkpoint',
+  now = Date.now(),
 ): Promise<GitCheckpoint> {
   const id = randomUUID();
   const identity = [
@@ -122,7 +133,9 @@ export async function saveCheckpoint(
   const index = oid(
     await git([...identity, 'commit-tree', trees.index, '--no-gpg-sign', '-m', 'Checkpoint index']),
   );
-  const at = new Date().toISOString();
+  const at = new Date(now).toISOString();
+  // a fork point records the HEAD it was taken on: the branch's HEAD starts there
+  const headParent = kind === 'fork' && trees.head ? ['-p', oid(trees.head)] : [];
   const worktree = oid(
     await git([
       ...identity,
@@ -131,6 +144,7 @@ export async function saveCheckpoint(
       '--no-gpg-sign',
       '-p',
       index,
+      ...headParent,
       '-m',
       `Checkpoint working tree ${at}`,
     ]),
@@ -140,10 +154,35 @@ export async function saveCheckpoint(
   await git(['update-ref', ref, worktree, '0'.repeat(worktree.length)]);
   const limit = LIMIT[kind];
   const older = (await checkpointRefs(git, prefix)).filter((entry) => entry.ref !== ref);
-  for (const entry of older.slice(limit - 1)) {
-    await git(['update-ref', '-d', entry.ref, entry.oid]);
+  const expired = (entry: (typeof older)[number]) =>
+    kind === 'fork' && now - Date.parse(entry.checkpoint.at) > FORK_MAX_AGE_MS;
+  for (const [position, entry] of older.entries()) {
+    if (position >= limit - 1 || expired(entry))
+      await git(['update-ref', '-d', entry.ref, entry.oid]);
   }
   return { id, at };
+}
+
+/**
+ * A fork point (phase 5i.3): the trees of the turn's end and the HEAD it was taken on. Fails with
+ * `stale` when the point is gone, `unsupported` when it has no HEAD (a repository without commits).
+ */
+export async function readForkPoint(
+  git: RunGit,
+  workspace: string,
+  id: string,
+): Promise<Trees & { head: string; commit: string }> {
+  const ref = forkPrefix(workspace) + id;
+  const found = (await git(['rev-parse', '--verify', '--quiet', ref], { allowOne: true })).trim();
+  if (!found) fail('stale');
+  const commit = oid(found);
+  const parents = (await git(['rev-list', '--parents', '-n', '1', commit])).trim().split(' ');
+  if (parents.length !== 3) fail('unsupported');
+  const [worktree, index] = await Promise.all([
+    git(['rev-parse', '--verify', `${commit}^{tree}`]).then(oid),
+    git(['rev-parse', '--verify', `${commit}^1^{tree}`]).then(oid),
+  ]);
+  return { worktree, index, head: oid(parents[2]!), commit };
 }
 
 async function checkpointRefs(git: RunGit, prefix: string) {

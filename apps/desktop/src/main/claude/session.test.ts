@@ -157,6 +157,44 @@ describe('Claude session with the fake claude', () => {
     checkTimeline(h.events);
   }, 60_000);
 
+  it('forks a saved session at a point on its first run, then resumes its own (phase 5i.3)', async () => {
+    const log = join(tempDir('cc-argv-'), 'argv.jsonl');
+    const at = '86ef821f-cd0f-4d45-8d4e-741443bee15c';
+    const points: string[] = [];
+    const h = await open('sessione-02', {
+      resume: 'source-session',
+      fork: { at },
+      onTurnPoint: (point) => points.push(point),
+      fakeEnv: { FAKE_CLAUDE_MODE: 'configuration', FAKE_CLAUDE_ARGV_LOG: log },
+    });
+    h.session.send('first');
+    await h.idle();
+    const branchId = h.session.claudeSessionId;
+    expect(branchId).toMatch(/^fake-fork-/);
+    h.session.send('second');
+    await h.idle();
+    const runs = readFileSync(log, 'utf8')
+      .trim()
+      .split('\n')
+      .map((l) => JSON.parse(l) as string[]);
+    expect(runs).toHaveLength(2);
+    const first = runs[0]!;
+    const resume = first.indexOf('--resume');
+    expect(first.slice(resume, resume + 5)).toEqual([
+      '--resume',
+      'source-session',
+      '--resume-session-at',
+      at,
+      '--fork-session',
+    ]);
+    expect(runs[1]).not.toContain('--fork-session');
+    expect(runs[1]).not.toContain('--resume-session-at');
+    expect(runs[1]?.slice(-4)).toEqual(['--resume', branchId, '--permission-mode', 'manual']);
+    // each run ends with the uuid of its last main assistant message
+    expect(points).toHaveLength(2);
+    for (const point of points) expect(point).toMatch(/^[0-9a-f-]{36}$/);
+  }, 60_000);
+
   it('interrupts a run and closes the call it left open', async () => {
     const h = await open('sessione-02', { fakeEnv: { FAKE_CLAUDE_MODE: 'hang' } });
     h.session.send('go');

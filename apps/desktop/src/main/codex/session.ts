@@ -512,7 +512,12 @@ export async function openCodexSession(options: CodexSessionOptions): Promise<Co
     emit(events);
     if (method === 'turn/completed' && turn) {
       const done = turnParams.safeParse(params);
-      if (done.success && done.data.turn.id === turn.id) finishTurn();
+      if (done.success && done.data.turn.id === turn.id) {
+        // a completed turn is where a branch can fork the thread (`lastTurnId`, phase 5i.3)
+        const point = ClaudeNativeSessionId.safeParse(turn.id);
+        if (point.success) options.onTurnPoint?.(point.data);
+        finishTurn();
+      }
     }
   };
 
@@ -755,11 +760,15 @@ export async function openCodexSession(options: CodexSessionOptions): Promise<Co
       await rpc.request('config/read', { cwd: options.cwd }, timeouts.open).catch(() => undefined),
     );
     const resume = ClaudeNativeSessionId.safeParse(options.resume).data;
+    // a branch (phase 5i.3): a new thread with the source thread's turns up to `lastTurnId`
+    const forkAt =
+      resume && options.fork ? ClaudeNativeSessionId.parse(options.fork.at) : undefined;
     const opened = threadResponse.parse(
       await rpc.request(
-        resume ? 'thread/resume' : 'thread/start',
+        forkAt ? 'thread/fork' : resume ? 'thread/resume' : 'thread/start',
         {
           ...(resume ? { threadId: resume, excludeTurns: true } : {}),
+          ...(forkAt ? { lastTurnId: forkAt } : {}),
           cwd: options.cwd,
           ...CODEX_THREAD_POLICY,
         },

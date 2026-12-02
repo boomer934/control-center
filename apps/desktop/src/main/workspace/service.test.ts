@@ -51,6 +51,22 @@ describe.skipIf(process.platform !== 'win32')('workspace recents', () => {
     });
   });
 
+  it('adds a branch folder after the active one without activating it (phase 5i.3)', async () => {
+    const { first, second, stateFile } = await makeWorkspaceFixture();
+    const service = await createWorkspaceService(stateFile);
+    await service.openSelectedFolder(first);
+    const id = await service.addCreatedFolder(second);
+    expect(id).toMatch(/^[0-9a-f]{64}$/);
+    expect(service.state()).toMatchObject({
+      active: { root: first },
+      recent: [{ root: first }, { root: second, id }],
+    });
+    await expect(service.selectRecent(id!)).resolves.toMatchObject({ active: { root: second } });
+    // a folder that does not resolve to itself is not added
+    await expect(service.addCreatedFolder(join(first, 'missing'))).resolves.toBeNull();
+    await expect(service.addCreatedFolder(second.toUpperCase())).resolves.toBeNull();
+  });
+
   it('refuses a recent folder that was replaced by a junction', async () => {
     const { first, second, stateFile } = await makeWorkspaceFixture();
     const service = await createWorkspaceService(stateFile);

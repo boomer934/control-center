@@ -35,7 +35,26 @@ In ordine. Il riferimento tra parentesi è alla fase di `PIANO.md`. Le voci fatt
 - **[Claude] (5i.2, a + b)** ✅ unita con la [PR #114](https://github.com/boomer934/control-center/pull/114) (`e798dad`), ADR 0026. Comprende anche la 5i.2b, che Codex non deve più fare.
 - **[Codex] (5i.2, revisione)** ✅ prima passata su `33f05b9` e secondo riesame su `d33296a` (`gpt-6.2-sol` · high + Astra · high), rilievi corretti; terzo riesame su `e39de02` (2 P1 e 3 P2, confermati da Astra), corretti. Quarto riesame su `d30bb3e` (1 P1, 4 P2, 2 P3), corretti. Quinto riesame su `8454471`: un P2 (spazi Unicode non ASCII), corretto. Unita.
 - **[Claude] (5i.3a)** finita su `feat/5i3a-fork` (Opus 5.5 · high), ADR 0027: [PR #116](https://github.com/boomer934/control-center/pull/116) aperta, merge dell'utente dopo la revisione.
-- **[Codex] (5i.3a, revisione)** `gpt-6.2-sol` · high sulla PR della 5i.3a, prompt nella nota di sessione; i rilievi li corregge Claude sullo stesso branch.
+  **Da riprendere (5i.3a, lasciata il 2026-12-03), in ordine:**
+
+  1. **[Claude]** Controllare la CI della [PR #116](https://github.com/boomer934/control-center/pull/116). Alla chiusura della sessione era appena partita, senza esito.
+  2. **[Codex] (revisione)** Passata `gpt-6.2-sol` · high sulla PR #116, in sola lettura (`git diff main...origin/feat/5i3a-fork`). Il prompt è pronto in `5i3a-codex-review-prompt.md`, nella cartella di note della sessione 5i.3a. Cosa controllare, in ordine di rischio:
+     - `git/service.ts` e `checkpoints.ts`;
+     - `fork/service.ts` e `dialogs.ts`;
+     - IPC e contratto;
+     - `agents/service.ts`;
+     - le sessioni;
+     - la compatibilità;
+     - i test.
+
+     I rilievi li corregge Claude su `feat/5i3a-fork`.
+
+  3. **[Claude]** Correggere i rilievi sullo stesso branch, con `pnpm verify` ed E2E `fork.spec.ts` e `claude.spec.ts` verdi a ogni giro.
+  4. **[Claude]** Provare `thread/fork` con il Codex reale (`CC_REAL_CODEX=1`). Finora è verificato solo sullo schema generato: aprire un ramo nativo da una sessione Codex salvata e controllare che il thread nuovo abbia i turni fino a `lastTurnId`.
+  5. **[Claude]** Capire se i due test visivi di `ui.spec.ts` (pagina componenti, tema scuro e chiaro) falliscono anche su `main` in locale. Sul branch falliscono, ma il branch non tocca la resa; se falliscono anche su `main`, è lo stesso caso dei test `map` (screenshot fatti in CI, `PROBLEMI_NOTI.md`).
+  6. **Utente:** merge della PR #116 con la CI verde, dopo la revisione. Poi registrare il merge in STATO e PROSSIMI_PASSI e cancellare `feat/5i3a-fork`.
+
+- **[Codex] (5i.3a, revisione)** vedi il punto 2 sopra.
 - **[Codex] (5i.3b)** UI su contratto pronto, dopo il merge della 5i.3a: pulsante "Branch from here" sui turni con `turn-end` e checkpoint, banner dell'origine sul ramo (`origin` nel riepilogo), revisione e invio del contesto esportato (`fork:context`), passaggio al workspace del ramo (`workspace:select-recent` + `claude:start`/`codex:start` con `historyId`).
 - **[Claude] (5j.3, revisione)** quando Codex apre la PR di `feat/5j3-ui-identity`.
 

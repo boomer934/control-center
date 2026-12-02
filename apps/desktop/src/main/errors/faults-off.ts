@@ -23,6 +23,10 @@ export function e2eConfirmTestSuite(): undefined {
   return undefined;
 }
 
+export function e2eConfirmEdit(): undefined {
+  return undefined;
+}
+
 export function e2eDockerPipe(): undefined {
   return undefined;
 }

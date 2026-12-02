@@ -38,6 +38,11 @@ export function e2eConfirmTestSuite(): boolean | undefined {
   return e2eConfirmFullAccess();
 }
 
+/** The same switch answers the native dialog before edited arguments reach Claude (5i.2). */
+export function e2eConfirmEdit(): boolean | undefined {
+  return e2eConfirmFullAccess();
+}
+
 /**
  * A simulated Docker Engine for the E2E tests: a named pipe whose name starts with `cc-e2e-`.
  * Anything else keeps the real `docker_engine` pipe.

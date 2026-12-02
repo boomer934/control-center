@@ -21,6 +21,7 @@
 //   [patch-path:p]  the patch edits `p` (relative to the workspace, or absolute) instead
 //   [patch-move:p]  the patch also moves its file to `p`
 //   [patch-kind:k]  the change has kind type `k` (default `update`); `none` leaves out the kind
+//   [patch-extra:n] the patch also adds `n` files, src/extra-1.ts … (only announced, not written)
 //   [orphan]     starts a detached process that outlives this one, then like [hang]
 //   [orphan-exit] starts a detached process, then the server exits
 //   [orphan-pipe] like [orphan-exit], but the process inherits stdout and stderr: the server's
@@ -273,6 +274,7 @@ async function playTurn(turnId, text) {
     const chosen = /\[patch-path:([^\]]+)\]/.exec(text)?.[1];
     const moved = /\[patch-move:([^\]]+)\]/.exec(text)?.[1];
     const kindType = /\[patch-kind:(\w+)\]/.exec(text)?.[1] ?? 'update';
+    const extra = Number(/\[patch-extra:(\d+)\]/.exec(text)?.[1] ?? 0);
     const path = chosen
       ? isAbsolute(chosen)
         ? chosen
@@ -298,6 +300,11 @@ async function playTurn(turnId, text) {
             ? `@@ -1 +1 @@\n-export const writer = "initial";\n+${content}`
             : '@@ -1 +1,2 @@\n-old\n+new\n+line\n',
         },
+        ...Array.from({ length: extra }, (_, at) => ({
+          path: join(cwd, 'src', `extra-${at + 1}.ts`),
+          kind: { type: 'add', move_path: null },
+          diff: '@@ -0,0 +1 @@\n+export {};\n',
+        })),
       ],
     };
     item('item/started', turnId, patch);

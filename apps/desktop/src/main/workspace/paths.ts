@@ -131,18 +131,30 @@ export async function resolveWorkspaceFile(
   }
 }
 
-/** What `resolveEditablePath` reads of the file system: no write, no follow of a link. */
+/**
+ * What `resolveEditablePath` reads of the file system: no write, no follow of a link. `dev`,
+ * `ino` and `birthtimeMs` name a file or folder itself (`resolveEditableTarget`): one replaced
+ * at the same path has others; `size`, `mtimeMs` and `ctimeMs` also tell a file whose index a
+ * file system reuses (FAT) from the one confirmed.
+ */
 export interface EditableFs {
   lstat(path: string): Promise<{
     isSymbolicLink(): boolean;
     isDirectory(): boolean;
     isFile(): boolean;
-    nlink: number;
+    nlink: number | bigint;
+    dev?: number | bigint;
+    ino?: number | bigint;
+    birthtimeMs?: number | bigint;
+    size?: number | bigint;
+    mtimeMs?: number | bigint;
+    ctimeMs?: number | bigint;
   }>;
   realpath(path: string): Promise<string>;
 }
 
-const editableFs: EditableFs = { lstat, realpath };
+// bigint: a file index on NTFS can exceed 2^53, and two files would then share a number
+const editableFs: EditableFs = { lstat: (file) => lstat(file, { bigint: true }), realpath };
 
 /**
  * Names an agent never writes without asking, at any depth: what Git, a hook manager, an editor or
@@ -177,6 +189,24 @@ export async function resolveEditablePath(
   input: string,
   fs: EditableFs = editableFs,
 ): Promise<string | null> {
+  return (await resolveEditableTarget(root, input, fs))?.path ?? null;
+}
+
+/**
+ * `resolveEditablePath` with the identity of what the write will land on: the root and every
+ * existing folder down to the file (device, file index, creation time), then the file when it
+ * exists, with its size and its modification and change times too. Two calls on the same path
+ * give the same identity only if the same folders and the same, unchanged file are still there:
+ * a folder or file replaced, created or removed in between gives another, so a confirmation
+ * cannot be reused for a different file (phase 5i.2, ADR 0026). A folder's times are left out:
+ * they change whenever anything is added beside the file. Residual: a file system that reuses
+ * file indexes (FAT) and a file replaced with the same index, creation time, size and times.
+ */
+export async function resolveEditableTarget(
+  root: WorkspaceRoot,
+  input: string,
+  fs: EditableFs = editableFs,
+): Promise<{ path: string; identity: string } | null> {
   const parsed = parsePath(input);
   if (!parsed) return null;
   const candidate = path.resolve(root, parsed.value);
@@ -188,6 +218,11 @@ export async function resolveEditablePath(
   if (segments.some((segment) => PROTECTED_NAMES.has(segment.toLowerCase()))) return null;
   let current: string = root;
   let deepest: string = root;
+  const folder = (info: Awaited<ReturnType<EditableFs['lstat']>>) =>
+    [info.dev, info.ino, info.birthtimeMs].map(String).join(':');
+  const rootInfo = await fs.lstat(root).catch(() => null);
+  if (!rootInfo) return null;
+  const parts = [folder(rootInfo)];
   try {
     for (const [index, segment] of segments.entries()) {
       current = path.join(current, segment);
@@ -202,10 +237,31 @@ export async function resolveEditablePath(
       const last = index === segments.length - 1;
       if (last ? !info.isFile() || info.nlink > 1 : !info.isDirectory()) return null;
       deepest = current;
+      parts.push(
+        last
+          ? `file:${[folder(info), info.size, info.mtimeMs, info.ctimeMs].map(String).join(':')}`
+          : folder(info),
+      );
     }
     const canonical = await fs.realpath(deepest);
-    return canonical.toLowerCase() === deepest.toLowerCase() ? candidate : null;
+    if (canonical.toLowerCase() !== deepest.toLowerCase()) return null;
+    return { path: candidate, identity: [deepest, ...parts].join('|') };
   } catch {
     return null;
   }
+}
+
+/**
+ * The file `raw` names inside `root`, relative and `/`-separated as the map names it, when it is
+ * lexically inside the root with the root's exact case: on a case-sensitive folder `C:\WS\a.ts`
+ * is not in `C:\ws`. Undefined for the root itself or anything outside it. Lexical only: what the
+ * Live inspector needs to find a file node's request (phase 5i.2), never a check before a write.
+ */
+export function fileOfRoot(root: string, raw: string): string | undefined {
+  const absolute = path.resolve(root, raw);
+  const relative = path.relative(root, absolute);
+  if (!relative || relative === '..' || relative.startsWith('..\\') || path.isAbsolute(relative))
+    return undefined;
+  if (absolute !== path.join(root, relative)) return undefined;
+  return relative.split('\\').join('/');
 }

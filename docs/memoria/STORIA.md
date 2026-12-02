@@ -1,5 +1,43 @@
 # Storia del progetto
 
+## 2026-12-02 — 5i.2: quinto riesame di Codex (PR #114)
+
+- **Fatto.** Corretto l'unico P2 del riesame di `8454471`: nel riepilogo del dialog ogni spazio Unicode diverso da quello ASCII compare come escape, perché lo spazio non separabile ha la stessa larghezza nel font di sistema.
+- **Decisioni.** Il riesame giudica accettabili il residuo FAT e l'esclusione delle date delle cartelle dall'identità.
+- **Verifiche.** `pnpm verify` verde (945 passati); E2E `intervention` e `claude` con le CLI reali 13 passati.
+
+## 2026-12-02 — 5i.2: quarto riesame di Codex (PR #114)
+
+- **Fatto.** Corretti 1 P1, 4 P2 e 2 P3 del riesame di `d30bb3e`. L'escape del riepilogo comprende i caratteri senza glifo (`Default_Ignorable_Code_Point`) e il percorso ha la sua lunghezza. L'identità della destinazione firma la radice e ogni cartella attraversata, e il file con dimensione e date. `claudeEditFitsConfirm` rifiuta dalla lunghezza grezza prima di costruire il riepilogo. L'ispettore abbina solo la grafia esatta. Una patch Codex oltre 1000 cambiamenti non si scarta più: nomina i primi file e resta all'utente.
+- **Decisioni.** Tolto l'abbinamento per sole maiuscole introdotto al giro precedente: il numero di richieste non identifica un file. Le date delle cartelle restano fuori dall'identità, altrimenti ogni file creato accanto annullerebbe la conferma. Su FAT resta il caso di un indice riusato con metadati identici.
+- **Verifiche.** `pnpm verify` verde (944 passati); E2E con le CLI reali 41 passati.
+
+## 2026-12-02 — 5i.2: terzo riesame di Codex (PR #114)
+
+- **Fatto.** Corretti 2 P1 e 3 P2 del riesame di `e39de02` (Astra conferma i P1). `claudeEditSummary` è univoco: lunghezza di ogni valore, righe dietro `│`, caratteri nascosti (NUL, controlli, bidirezionali, separatori) come `⟨U+XXXX⟩`; il limite di 4000 vale sul testo mostrato. Prima e dopo il dialog il main confronta anche l'identità della destinazione (`resolveEditableTarget`). `files` comprende `notebook_path` e tutti i file di una patch Codex (`MAX_CLAUDE_PERMISSION_FILES`, 2000), solo dentro la radice con le maiuscole esatte (`fileOfRoot`); l'ispettore accetta una grafia diversa solo nelle maiuscole se è unica. `fake-codex` ha `[patch-extra:n]`.
+- **Decisioni.** Un file riscritto sul posto resta lo stesso; uno sostituito, creato o rimosso durante il dialog no. Meglio rendere visibile ogni carattere nascosto che fidarsi del dialog di sistema.
+- **Verifiche.** `pnpm verify` verde (935 passati, 8 saltati); E2E `intervention`, `security`, `claude`, `codex`, `live-sessions` 38 passati con la fake; con Claude Code 2.1.326 e Codex reali 22 passati, più 6 della UI Codex reale.
+
+## 2026-12-02 — 5i.2: secondo riesame di Codex (PR #114)
+
+- **Fatto.** Corretti 2 P1 e 1 P2 del riesame di `d33296a`. Gli argomenti modificati hanno un limite unico di 4000 caratteri (`MAX_CLAUDE_EDIT_CONFIRM_CHARS` su `claudeEditSummary`, nel contratto), applicato al gate IPC, nel main e nella UI: il dialog nativo li mostra sempre interi. Dopo il sì la destinazione si risolve di nuovo e deve essere lo stesso file. Il main pubblica `files` per ogni richiesta (Claude dal `file_path`, Codex dai file della patch) e l'ispettore riconosce la richiesta di un nodo solo da quelli.
+- **Decisioni.** Meglio una richiesta lunga in sola lettura (`too-large`) che una conferma su un testo tagliato. Il riconoscimento dai dettagli è stato tolto: il contenuto scritto può nominare altri file.
+- **Verifiche.** `pnpm verify` verde (928 passati); E2E con le CLI reali 39 passati, 1 instabile non legato (verde da solo). `e2e:packaged` eseguito da Codex: 11/11 con `CC_USE_PREBUILT_PTY=1`.
+
+## 2026-12-02 — 5i.2: correzioni dopo la revisione di Codex (PR #114)
+
+- **Fatto.** Corretti i rilievi della revisione incrociata (`gpt-6.2-sol` · high, Astra · high, su `33f05b9`). Il file di ogni scrittura modificata passa sempre da `resolveEditablePath`. Gli argomenti finali si confermano in un dialog nativo del main (`claude/dialogs.ts`, `confirmEdit`, esito `cancelled`). L'ispettore mostra la richiesta del file selezionato (`live/requests.ts`). `MultiEdit` mantiene numero e campi delle voci. Gli esiti compaiono sotto la richiesta dove si è risposto. L'anteprima si ripulisce valore per valore.
+- **Decisioni.** La conferma vive nel main, legata alla finestra proprietaria e al worktree: un renderer compromesso non può più far eseguire a Claude un comando scelto da lui. Il dialog mostra gli argomenti esatti fino a 4000 caratteri e dice quanti ne restano. Senza conferma disponibile, una modifica non parte.
+- **Problemi.** La corrispondenza tra file e dettagli in sola lettura trovava `index.ts` dentro `./src/index.ts`: ora il percorso deve iniziare dopo un separatore o `./`. Nel testo JSON dell'anteprima la radice Windows ha i backslash raddoppiati e il cleaner non la riconosceva (lacuna preesistente).
+- **Verifiche.** `pnpm verify` verde (924 passati, 8 saltati); 40 E2E passati con le CLI reali (`intervention`, `security`, `claude`, `codex`, `live-sessions`); prova reale Claude Code 2.1.326 verde; impeccable pulito.
+
+## 2026-12-02 — 5i.2: intervento sulle richieste pendenti (Opus 5.5 · high)
+
+- **Fatto.** Branch `feat/5i2a-intervention` da `main` `8db1a6d`, commit `66ade9f`, ADR 0026. Una richiesta pendente si apre nell'ispettore Live dal nodo in attesa, dall'orchestratore o dalla riga dell'agente, con lo stesso componente del dock (`PermissionRequest.tsx`). Per Claude si modificano il comando di `Bash` e percorso e testo di `Write`, `Edit`, `MultiEdit`; il main rivalida tipo, schema e percorso prima del `control_response`. Codex resta in sola lettura. `respond` restituisce `resolved | stale | invalid-edit | failed`.
+- **Decisioni.** Il renderer riceve il testo modificabile solo se coincide con la sua versione ripulita: con un segreto o un percorso personale dentro, la richiesta non si modifica. Un argomento modificato vale una volta ("Always in this session" non c'è). Una risposta che arriva dopo la chiusura, anche durante il controllo asincrono del percorso, è `stale` e non raggiunge la CLI. Come per la 5i.1, il goal comprendeva la UI: Claude ha fatto anche la 5i.2b.
+- **Problemi.** Il pannello di React Flow intercettava il clic sull'orchestratore e sui satelliti: `pointer-events: auto` sui nodi con `role='button'`. Il controllo "truthy" della vecchia risposta nel renderer avrebbe trattato qualunque esito come successo: ora si confronta l'enum. L'ispettore resta basso a 960×600 (5j.3): la richiesta sta in cima e il focus va sul primo campo.
+- **Verifiche.** `pnpm verify` verde (914 passati, 8 saltati); E2E `intervention.spec.ts` verde; suite mirate verdi tranne i visivi della mappa; impeccable pulito; prova reale con Codex verde; dopo un nuovo `claude /login` (la sessione OAuth era scaduta) prova reale con Claude Code 2.1.326 verde ed E2E con le due CLI reali verdi (nuovo caso in `intervention.spec.ts`: comando di Claude modificato dall'orchestratore mentre Codex aspetta, poi Codex approvato dall'ispettore). Suite E2E completa: 124 passati, rossi solo i 4 visivi locali. Non fatti: `e2e:packaged`, revisione Codex.
+
 ## 2026-12-02 — Chiusura 6.1 Docker
 
 - **Fatto.** Il [riesame Claude](https://github.com/boomer934/control-center/pull/112#issuecomment-7352735785) ha confermato le correzioni a `4e65710`. Riallineato `feat/6-1-docker` a `main` dopo la [PR #115](https://github.com/boomer934/control-center/pull/115) (`84cbc80`).

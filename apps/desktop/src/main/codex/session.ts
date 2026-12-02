@@ -23,6 +23,7 @@ import type { AgentAccess, AgentConfig, AgentModel } from '@control-center/ipc-c
 import {
   MAX_CLAUDE_PARTIAL_CHARS,
   MAX_CLAUDE_PERMISSION_DETAILS,
+  MAX_CLAUDE_PERMISSION_FILES,
   MAX_CLAUDE_PERMISSION_REQUESTS,
   type ClaudePermission,
   type ClaudePermissionChoice,
@@ -35,7 +36,12 @@ import { killTree, type KillTreeOptions, type Teardown } from '../claude/kill-tr
 import { closePipesAfterExit } from '../agents/child-pipes';
 import { createProcessGroup, DRAIN_MS } from '../agents/process-group';
 import { superviseChild } from '../errors/children';
-import { resolveEditablePath, type EditableFs, type WorkspaceRoot } from '../workspace/paths';
+import {
+  fileOfRoot,
+  resolveEditablePath,
+  type EditableFs,
+  type WorkspaceRoot,
+} from '../workspace/paths';
 import { codexVersion, TESTED_CODEX_VERSIONS } from './cli';
 import { CODEX_SESSION_METHODS } from './methods';
 import {
@@ -169,21 +175,25 @@ const fileItem = z.looseObject({
   item: z.looseObject({
     type: z.literal('fileChange'),
     id: z.string(),
-    changes: z
-      .array(
-        z.looseObject({
-          path: z.string(),
-          kind: z
-            .looseObject({
-              type: z.string().max(32).optional(),
-              move_path: z.string().nullable().optional(),
-            })
-            .optional(),
-        }),
-      )
-      .max(1000),
+    changes: z.array(
+      z.looseObject({
+        path: z.string(),
+        kind: z
+          .looseObject({
+            type: z.string().max(32).optional(),
+            move_path: z.string().nullable().optional(),
+          })
+          .optional(),
+      }),
+    ),
   }),
 });
+/**
+ * Changes of one patch the session reads: a larger patch is still announced (its first changes
+ * name files for the inspector) but never approved by Accept edits, which must see every path.
+ * The app-server's schema sets no limit, so a larger notification is not dropped whole.
+ */
+const MAX_PATCH_CHANGES = 1000;
 
 type PatchChange = z.infer<typeof fileItem>['item']['changes'][number];
 /** `add`, `delete` or `update`; only an `update` moves a file. */
@@ -299,6 +309,8 @@ export async function openCodexSession(options: CodexSessionOptions): Promise<Co
   >();
   /** Files of the patches announced by `item/started`: an approval of a patch names none. */
   const patchFiles = new Map<string, { path: string; to?: string }[]>();
+  /** Every path a patch writes (targets and moves), whatever its kinds: the inspector's files. */
+  const patchWritten = new Map<string, string[]>();
   /** Every path a patch touches (targets and moves), for the `auto-edit` decision. */
   const patchTargets = new Map<string, string[]>();
   /** Approvals being checked for an automatic answer, counted with the pending ones. */
@@ -392,6 +404,19 @@ export async function openCodexSession(options: CodexSessionOptions): Promise<Co
     const files = (patchFiles.get(p.itemId) ?? []).map((f) =>
       f.to ? `${shown(f.path)} → ${shown(f.to)}` : shown(f.path),
     );
+    // the files of the root the patch writes, as the map names them: the Live inspector shows a
+    // file node's own request only (phase 5i.2)
+    // (every one, not only the 20 the details show), inside the root with its exact case
+    const written = [
+      ...new Set(
+        (patchWritten.get(p.itemId) ?? [])
+          .map((file) => fileOfRoot(options.cwd, file))
+          .filter(
+            (file): file is string =>
+              file !== undefined && file.length <= 1024 && clean(file) === file,
+          ),
+      ),
+    ].slice(0, MAX_CLAUDE_PERMISSION_FILES);
     const net = p.networkApprovalContext;
     const requestId = randomUUID();
     // What an approval actually allows, so the prompt shows its whole scope: what runs (or the
@@ -412,6 +437,9 @@ export async function openCodexSession(options: CodexSessionOptions): Promise<Co
           : '',
       ]),
       canRemember,
+      // Approve or deny only: the app-server takes no changed arguments (phase 5i.2).
+      locked: 'provider',
+      ...(written.length > 0 && { files: written }),
     };
     pending.set(requestId, { rpcId, itemId: p.itemId, tool, canRemember, view });
     emit(live.approvalRequested({ toolUseId: p.itemId, tool, detail: view.details }, now()));
@@ -459,9 +487,16 @@ export async function openCodexSession(options: CodexSessionOptions): Promise<Co
           itemId,
           changes.slice(0, 20).map((c) => ({ path: c.path, to: c.kind?.move_path ?? undefined })),
         );
+        patchWritten.set(
+          itemId,
+          changes
+            .slice(0, MAX_PATCH_CHANGES)
+            .flatMap((c) => (c.kind?.move_path ? [c.path, c.kind.move_path] : [c.path])),
+        );
         // Accept edits answers only the variants Codex 0.172.0 defines, each with what it needs:
-        // a change the app cannot fully read (a new variant, a missing kind) is left to the user.
-        if (changes.every(knownChange))
+        // a change the app cannot fully read (a new variant, a missing kind) is left to the user,
+        // and so is a patch too large to read whole.
+        if (changes.length <= MAX_PATCH_CHANGES && changes.every(knownChange))
           patchTargets.set(
             itemId,
             changes.flatMap((c) => (c.kind?.move_path ? [c.path, c.kind.move_path] : [c.path])),
@@ -600,6 +635,7 @@ export async function openCodexSession(options: CodexSessionOptions): Promise<Co
     clearPreview();
     clearPermissions();
     patchFiles.clear();
+    patchWritten.clear();
     patchTargets.clear();
     if (status === 'running') setStatus('idle');
   }
@@ -764,9 +800,12 @@ export async function openCodexSession(options: CodexSessionOptions): Promise<Co
       start(text.length > MAX_MESSAGE_CHARS ? text.slice(0, MAX_MESSAGE_CHARS) : text, config);
       return 'started';
     },
-    respond(requestId: string, choice: ClaudePermissionChoice) {
+    respond(requestId: string, choice: ClaudePermissionChoice, edit?: unknown) {
       const request = pending.get(requestId);
-      if (!request || (choice === 'session' && !request.canRemember)) return false;
+      if (!request) return 'stale';
+      // The app-server takes no changed arguments (phase 5i.2): they stay read-only.
+      if (edit !== undefined) return 'invalid-edit';
+      if (choice === 'session' && !request.canRemember) return 'failed';
       const decision =
         choice === 'approve' ? 'accept' : choice === 'session' ? 'acceptForSession' : 'decline';
       pending.delete(requestId);
@@ -782,7 +821,7 @@ export async function openCodexSession(options: CodexSessionOptions): Promise<Co
         ),
       );
       publishPermissions();
-      return true;
+      return 'resolved';
     },
     reportErrors(errors, at) {
       if (errors.length) emit(live.appErrors(errors, at.toISOString()));

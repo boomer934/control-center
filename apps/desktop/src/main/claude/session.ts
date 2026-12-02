@@ -19,7 +19,9 @@ import type { AgentAccessNotice, AgentConfig } from '@control-center/ipc-contrac
 import {
   MAX_CLAUDE_PARTIAL_CHARS,
   type ClaudePermission,
+  type ClaudeEditable,
   type ClaudePermissionChoice,
+  type ClaudeRespondResult,
 } from '@control-center/ipc-contract/claude';
 import {
   createBridgeServer,
@@ -44,7 +46,8 @@ import {
   permissionModeRank,
   samePermissionMode,
 } from './models';
-import { createClaudePermissions } from './permissions';
+import type { EditableFs } from '../workspace/paths';
+import { createClaudePermissions, type ConfirmEdit } from './permissions';
 import {
   createSessionDir,
   hookCommand,
@@ -71,6 +74,8 @@ export interface ClaudeSessionOptions {
   /** Model and effort the resumed session's last runs used (phase 5f). */
   resumeConfig?: AgentConfig;
   env?: NodeJS.ProcessEnv;
+  /** Test seam for the path checks of edited arguments (phase 5i.2). */
+  editableFs?: EditableFs;
   report: (input: ErrorInput) => unknown;
   onEvents: (events: AgentEvent[]) => void;
   onPermissions?: (requests: ClaudePermission[]) => void;
@@ -105,7 +110,16 @@ export interface ClaudeSession {
    * model and effort of this run (already checked against the catalog); absent, the CLI decides.
    */
   send(text: string, config?: AgentConfig): SendResult;
-  respond(requestId: string, choice: ClaudePermissionChoice): boolean;
+  /**
+   * A permission decision; `edit`: arguments the user changed (phase 5i.2), approve only, sent
+   * only after `confirm` (the main's native dialog) says yes.
+   */
+  respond(
+    requestId: string,
+    choice: ClaudePermissionChoice,
+    edit?: ClaudeEditable,
+    confirm?: ConfirmEdit,
+  ): Promise<ClaudeRespondResult>;
   /** Adds errors the app found in the workspace's output (phase 5e) to the session's events. */
   reportErrors(errors: readonly ErrorDraft[], at: Date): void;
   /** Adds events the app produced itself (test runs, diffs: phase 5i.1) to the session's events. */
@@ -221,9 +235,10 @@ export async function openClaudeSession(options: ClaudeSessionOptions): Promise<
     | undefined;
 
   const clean = makeTextCleaner(options.cwd);
-  const permissions = createClaudePermissions(
+  const permissions = createClaudePermissions({
+    root: options.cwd,
     clean,
-    (line) => {
+    write: (line) => {
       const current = run;
       const input = current?.child.stdin;
       if (!current || current.stopping || !input?.writable) return false;
@@ -232,8 +247,9 @@ export async function openClaudeSession(options: ClaudeSessionOptions): Promise<
       });
       return true;
     },
-    (requests) => options.onPermissions?.(requests),
-  );
+    publish: (requests) => options.onPermissions?.(requests),
+    ...(options.editableFs && { editableFs: options.editableFs }),
+  });
   let partial = '';
   let previewTimer: NodeJS.Timeout | undefined;
   const clearPreview = () => {

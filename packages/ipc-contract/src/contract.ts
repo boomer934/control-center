@@ -60,6 +60,7 @@ import {
   ClaudeHistoryListSchema,
   ClaudeHistorySchema,
   ClaudeHistoryTargetSchema,
+  ClaudeRespondResultSchema,
   ClaudeRespondSchema,
   ClaudeSendResultSchema,
   ClaudeSendSchema,
@@ -316,7 +317,7 @@ export const contract = {
   claude: {
     start: invoke('claude:start', ClaudeStartSchema, ClaudeStartResultSchema),
     send: invoke('claude:send', ClaudeSendSchema, ClaudeSendResultSchema),
-    respond: invoke('claude:respond', ClaudeRespondSchema, z.boolean()),
+    respond: invoke('claude:respond', ClaudeRespondSchema, ClaudeRespondResultSchema),
     configure: invoke('claude:configure', ClaudeConfigureSchema, AgentConfigureResultSchema),
     listHistory: invoke('claude:list-history', ClaudeWorkspaceSchema, ClaudeHistoryListSchema),
     readHistory: invoke(
@@ -331,7 +332,7 @@ export const contract = {
   codex: {
     start: invoke('codex:start', CodexStartSchema, CodexStartResultSchema),
     send: invoke('codex:send', CodexSendSchema, CodexSendResultSchema),
-    respond: invoke('codex:respond', CodexRespondSchema, z.boolean()),
+    respond: invoke('codex:respond', CodexRespondSchema, ClaudeRespondResultSchema),
     configure: invoke('codex:configure', CodexConfigureSchema, AgentConfigureResultSchema),
     listHistory: invoke('codex:list-history', CodexWorkspaceSchema, CodexHistoryListSchema),
     readHistory: invoke(

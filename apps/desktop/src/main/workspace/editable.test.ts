@@ -5,6 +5,7 @@ import {
   linkSync,
   mkdirSync,
   mkdtempSync,
+  renameSync,
   realpathSync,
   rmSync,
   symlinkSync,
@@ -13,7 +14,12 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { resolveEditablePath, type WorkspaceRoot } from './paths';
+import {
+  fileOfRoot,
+  resolveEditablePath,
+  resolveEditableTarget,
+  type WorkspaceRoot,
+} from './paths';
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -117,20 +123,99 @@ describe('resolveEditablePath', () => {
       realpath: async (p: string) => p,
     };
     await expect(resolveEditablePath(root, 'a.ts', link)).resolves.toBeNull();
+    const folder = {
+      isSymbolicLink: () => false,
+      isDirectory: () => true,
+      isFile: () => false,
+      nlink: 1,
+    };
+    // the root reads fine each time: what fails is the path under it
     const denied = {
-      lstat: async () => {
+      lstat: async (p: string) => {
+        if (p === root) return folder;
         throw Object.assign(new Error('denied'), { code: 'EACCES' });
       },
       realpath: async (p: string) => p,
     };
     await expect(resolveEditablePath(root, 'a.ts', denied)).resolves.toBeNull();
     // an alias the canonical path does not keep (8.3 name, other reparse point)
-    const aliased = {
-      lstat: async () => {
+    const canonical: string[] = [];
+    const aliased = (real: (p: string) => string) => ({
+      lstat: async (p: string) => {
+        if (p === root) return folder;
         throw Object.assign(new Error('missing'), { code: 'ENOENT' });
       },
-      realpath: async () => 'C:\\Elsewhere',
-    };
-    await expect(resolveEditablePath(root, 'a.ts', aliased)).resolves.toBeNull();
+      realpath: async (p: string) => {
+        canonical.push(p);
+        return real(p);
+      },
+    });
+    await expect(
+      resolveEditablePath(
+        root,
+        'a.ts',
+        aliased(() => 'C:\\Elsewhere'),
+      ),
+    ).resolves.toBeNull();
+    // the refusal came from the canonical path of the deepest existing folder, the root
+    expect(canonical).toEqual([root]);
+    await expect(
+      resolveEditablePath(
+        root,
+        'a.ts',
+        aliased((p) => p),
+      ),
+    ).resolves.toBe(join(root, 'a.ts'));
+  });
+});
+
+describe('resolveEditableTarget', () => {
+  it('names the same file the same way, and a replaced or new one another way', async () => {
+    const root = tempRoot();
+    const file = join(root, 'a.ts');
+    const missing = await resolveEditableTarget(root, 'a.ts');
+    expect(missing?.path).toBe(file);
+    writeFileSync(file, 'one');
+    const created = await resolveEditableTarget(root, 'a.ts');
+    expect(created?.identity).not.toBe(missing?.identity);
+    // read again untouched: the same identity
+    expect((await resolveEditableTarget(root, 'a.ts'))?.identity).toBe(created?.identity);
+    // a file beside it changes the folder's times, not the identity
+    writeFileSync(join(root, 'c.ts'), 'beside');
+    expect((await resolveEditableTarget(root, 'a.ts'))?.identity).toBe(created?.identity);
+    // written meanwhile: no longer the file confirmed
+    writeFileSync(file, 'two, longer');
+    const rewritten = await resolveEditableTarget(root, 'a.ts');
+    expect(rewritten?.identity).not.toBe(created?.identity);
+    writeFileSync(join(root, 'b.ts'), 'three');
+    rmSync(file);
+    linkSync(join(root, 'b.ts'), file);
+    rmSync(join(root, 'b.ts')); // another file now at the same path, with a single link
+    expect((await resolveEditableTarget(root, 'a.ts'))?.identity).not.toBe(rewritten?.identity);
+  });
+
+  it('tells a folder replaced on the way, even with the same file in it', async () => {
+    const root = tempRoot();
+    mkdirSync(join(root, 'src'));
+    writeFileSync(join(root, 'src', 'a.ts'), 'one');
+    const before = await resolveEditableTarget(root, 'src/a.ts');
+    renameSync(join(root, 'src'), join(root, 'old'));
+    mkdirSync(join(root, 'src'));
+    renameSync(join(root, 'old', 'a.ts'), join(root, 'src', 'a.ts'));
+    const after = await resolveEditableTarget(root, 'src/a.ts');
+    expect(after?.path).toBe(before?.path);
+    expect(after?.identity).not.toBe(before?.identity);
+  });
+});
+
+describe('fileOfRoot', () => {
+  it('names files inside the root with its exact case only', () => {
+    expect(fileOfRoot('C:\\ws', 'C:\\ws\\src\\a.ts')).toBe('src/a.ts');
+    expect(fileOfRoot('C:\\ws', 'src/a.ts')).toBe('src/a.ts');
+    expect(fileOfRoot('C:\\ws', 'C:\\WS\\a.ts')).toBeUndefined();
+    expect(fileOfRoot('C:\\ws', 'C:\\ws-other\\a.ts')).toBeUndefined();
+    expect(fileOfRoot('C:\\ws', '..\\a.ts')).toBeUndefined();
+    expect(fileOfRoot('C:\\ws', 'C:\\ws')).toBeUndefined();
+    expect(fileOfRoot('C:\\ws', 'C:\\ws\\..foo.ts')).toBe('..foo.ts');
   });
 });

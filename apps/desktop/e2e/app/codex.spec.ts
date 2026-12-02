@@ -332,7 +332,7 @@ test('runs, approves, interrupts and resumes a Codex session from the renderer',
     configured: 'applied',
     invalid: 'invalid',
     sent: 'started',
-    approved: true,
+    approved: 'resolved',
     interrupted: true,
     closed: true,
     resumed: 'started',
@@ -403,7 +403,7 @@ test('an approval reaches only the session that asked for it', async () => {
     stop();
     return { busy, crossed, answered };
   });
-  expect(result).toEqual({ busy: 'busy', crossed: false, answered: true });
+  expect(result).toEqual({ busy: 'busy', crossed: 'stale', answered: 'resolved' });
 });
 
 test.describe('with the signed-in Codex CLI', () => {

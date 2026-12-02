@@ -66,7 +66,9 @@ function service(
           session.status = 'running';
           return 'started';
         }),
-        respond: vi.fn<AgentSession['respond']>((requestId) => requestId === REQUEST),
+        respond: vi.fn<AgentSession['respond']>((requestId) =>
+          requestId === REQUEST ? 'resolved' : 'stale',
+        ),
         interrupt: vi.fn<AgentSession['interrupt']>(() => {
           session.status = 'idle';
           return true;
@@ -141,9 +143,9 @@ describe('simultaneous sessions (5g.1)', () => {
     await sendClaude('one');
     await sendCodex('two');
     const decision = { id: CODEX_ID, requestId: REQUEST, choice: 'approve' as const };
-    expect(await codex.agents.respond(1, decision)).toBe(true);
+    expect(await codex.agents.respond(1, decision)).toBe('resolved');
     // the other provider's service does not know this session id
-    expect(await claude.agents.respond(1, decision)).toBe(false);
+    expect(await claude.agents.respond(1, decision)).toBe('stale');
     expect(claude.sessions[0]!.respond).not.toHaveBeenCalled();
     expect(codex.agents.interrupt(1, CODEX_ID)).toBe(true);
     expect(claude.sessions[0]!.interrupt).not.toHaveBeenCalled();
@@ -160,7 +162,7 @@ describe('simultaneous sessions (5g.1)', () => {
     expect(await sendClaude('after a junction swap')).toBe('workspace-unavailable');
     expect(
       await claude.agents.respond(1, { id: CLAUDE_ID, requestId: REQUEST, choice: 'approve' }),
-    ).toBe(false);
+    ).toBe('failed');
     expect(claude.sessions[0]!.send).not.toHaveBeenCalled();
     expect(claude.sessions[0]!.respond).not.toHaveBeenCalled();
   });

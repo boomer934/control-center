@@ -186,7 +186,7 @@ test('isolates overlapping approvals, Stop and saved replay on two Git worktrees
       window.api.codex.respond({ id: session!, requestId: request!, choice: 'approve' }),
     codexIds,
   );
-  expect(late).toBe(false);
+  expect(late).toBe('stale');
   expect(await contents()).toEqual([initial, initial]);
 
   await timeline(page)

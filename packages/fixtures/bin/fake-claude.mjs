@@ -184,6 +184,61 @@ async function permissionTurn(lines, message, resume) {
     },
   });
 
+  // phase 5i.2: the call runs with the arguments the app sent back (`updatedInput`), as Claude
+  // Code does, so a test can see that an edit made in the app is what ran.
+  if (prompt?.includes('[edit-write]') || prompt?.includes('[edit-bash]')) {
+    const write = prompt.includes('[edit-write]');
+    const input = write
+      ? {
+          file_path: join(process.cwd(), 'src', 'index.ts'),
+          content: 'export const writer = "Claude";\n',
+        }
+      : { command: 'echo original', description: 'Print a word' };
+    const id = write ? 'edit-write' : 'edit-bash';
+    const request_id = 'request-0';
+    assistant([{ type: 'tool_use', name: write ? 'Write' : 'Bash', id, input }]);
+    emit({
+      type: 'control_request',
+      request_id,
+      request: {
+        subtype: 'can_use_tool',
+        tool_name: write ? 'Write' : 'Bash',
+        input,
+        tool_use_id: id,
+      },
+    });
+    const line = await lines.next();
+    const received = line.done ? null : JSON.parse(line.value);
+    const decision = received?.response?.response;
+    if (
+      received?.type !== 'control_response' ||
+      received.response?.request_id !== request_id ||
+      !['allow', 'deny'].includes(decision?.behavior)
+    )
+      throw new Error('Unexpected edited decision');
+    const used = decision.updatedInput ?? {};
+    let result = decision.behavior;
+    if (decision.behavior === 'allow' && write) {
+      if (typeof used.file_path !== 'string' || !used.file_path.startsWith(process.cwd()))
+        throw new Error('Edited path outside the folder');
+      writeFileSync(used.file_path, used.content);
+      result = `wrote ${used.file_path.slice(process.cwd().length + 1).replaceAll('\\', '/')}`;
+    } else if (decision.behavior === 'allow') {
+      if (used.description !== input.description) throw new Error('Lost an argument');
+      result = `ran: ${used.command}`;
+    }
+    emit({
+      type: 'user',
+      session_id,
+      message: {
+        content: [{ type: 'tool_result', tool_use_id: id, content: result, is_error: false }],
+      },
+    });
+    assistant([{ type: 'text', text: `Result: ${result}.` }]);
+    emit({ type: 'result', subtype: 'success', is_error: false, session_id });
+    return;
+  }
+
   if (prompt?.includes('[worktree-write]')) {
     const input = {
       file_path: join(process.cwd(), 'src', 'index.ts'),

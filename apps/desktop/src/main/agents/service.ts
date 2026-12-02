@@ -35,7 +35,9 @@ import {
   MAX_CLAUDE_MESSAGE_CHARS,
   type ClaudeHistoryRecord,
   type ClaudePermission,
+  type ClaudeEditable,
   type ClaudePermissionChoice,
+  type ClaudeRespondResult,
   type ClaudeSendResult,
   type ClaudeUpdate,
   type ClaudeWorktree,
@@ -66,7 +68,12 @@ export interface AgentSession {
   readonly hooks: boolean;
   /** Starts a turn with `config` (already checked against the catalog). */
   send(text: string, config?: AgentConfig): 'started' | 'busy' | 'closed';
-  respond(requestId: string, choice: ClaudePermissionChoice): boolean;
+  /** `edit`: changed arguments (Claude only, phase 5i.2); a Codex session never receives one. */
+  respond(
+    requestId: string,
+    choice: ClaudePermissionChoice,
+    edit?: ClaudeEditable,
+  ): Promise<ClaudeRespondResult> | ClaudeRespondResult;
   reportErrors(errors: readonly ErrorDraft[], at: Date): void;
   /** Adds events the app produced itself (test runs, diffs: phase 5i.1) to the session. */
   reportAppEvents?(drafts: readonly AppEventDraft[], at: Date): void;
@@ -602,13 +609,19 @@ export function createAgentService<P>(deps: AgentServiceDeps<P>) {
      */
     async respond(
       owner: number | undefined,
-      request: { id: string; requestId: string; choice: ClaudePermissionChoice },
-    ): Promise<boolean> {
+      request: {
+        id: string;
+        requestId: string;
+        choice: ClaudePermissionChoice;
+        edit?: ClaudeEditable | undefined;
+      },
+    ): Promise<ClaudeRespondResult> {
       const entry = owned(owner, request.id);
-      if (!entry?.session || !(await verifyRoot(entry.root).catch(() => false))) return false;
+      if (!entry?.session) return 'stale';
+      if (!(await verifyRoot(entry.root).catch(() => false))) return 'failed';
       // The same session, still open: not one closed and reopened under the same id meanwhile.
-      if (owned(owner, request.id) !== entry) return false;
-      return entry.session.respond(request.requestId, request.choice);
+      if (owned(owner, request.id) !== entry) return 'stale';
+      return entry.session.respond(request.requestId, request.choice, request.edit);
     },
 
     /**

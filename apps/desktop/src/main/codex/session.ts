@@ -412,6 +412,8 @@ export async function openCodexSession(options: CodexSessionOptions): Promise<Co
           : '',
       ]),
       canRemember,
+      // Approve or deny only: the app-server takes no changed arguments (phase 5i.2).
+      locked: 'provider',
     };
     pending.set(requestId, { rpcId, itemId: p.itemId, tool, canRemember, view });
     emit(live.approvalRequested({ toolUseId: p.itemId, tool, detail: view.details }, now()));
@@ -764,9 +766,12 @@ export async function openCodexSession(options: CodexSessionOptions): Promise<Co
       start(text.length > MAX_MESSAGE_CHARS ? text.slice(0, MAX_MESSAGE_CHARS) : text, config);
       return 'started';
     },
-    respond(requestId: string, choice: ClaudePermissionChoice) {
+    respond(requestId: string, choice: ClaudePermissionChoice, edit?: unknown) {
       const request = pending.get(requestId);
-      if (!request || (choice === 'session' && !request.canRemember)) return false;
+      if (!request) return 'stale';
+      // The app-server takes no changed arguments (phase 5i.2): they stay read-only.
+      if (edit !== undefined) return 'invalid-edit';
+      if (choice === 'session' && !request.canRemember) return 'failed';
       const decision =
         choice === 'approve' ? 'accept' : choice === 'session' ? 'acceptForSession' : 'decline';
       pending.delete(requestId);
@@ -782,7 +787,7 @@ export async function openCodexSession(options: CodexSessionOptions): Promise<Co
         ),
       );
       publishPermissions();
-      return true;
+      return 'resolved';
     },
     reportErrors(errors, at) {
       if (errors.length) emit(live.appErrors(errors, at.toISOString()));

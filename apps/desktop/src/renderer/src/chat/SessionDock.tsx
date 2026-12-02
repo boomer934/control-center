@@ -5,14 +5,13 @@ import {
   MAX_CLAUDE_MESSAGE_CHARS,
   type ClaudeHistoryRecord,
   type ClaudeHistorySummary,
-  type ClaudePermission,
-  type ClaudePermissionChoice,
 } from '@control-center/ipc-contract/claude';
 import { Glyph, Icon } from '../ui/icons';
 import { Button, Kbd } from '../ui/primitives';
 import { MessageMarkdown as Text } from '../ui/MessageMarkdown';
 import { Spark } from '../ui/Spark';
 import { latestTurn, modelWarning } from './agentConfig';
+import { PermissionRequest } from './PermissionRequest';
 import { providerName, worktreeLabel, type AgentChat, type ChatProvider } from './useAgentChat';
 import './session.css';
 
@@ -350,69 +349,6 @@ const Transcript = memo(function Transcript({ records }: { records: ClaudeHistor
   );
 });
 
-function Permission({
-  request,
-  provider,
-  pending,
-  respond,
-}: {
-  request: ClaudePermission;
-  provider: ChatProvider;
-  pending: boolean;
-  respond(choice: ClaudePermissionChoice): void;
-}) {
-  const reduce = useReducedMotion();
-  return (
-    <motion.section
-      className="session-permission"
-      aria-labelledby={request.requestId}
-      initial={reduce ? false : { opacity: 0, y: 10, scale: 0.98 }}
-      animate={{ opacity: 1, y: 0, scale: 1 }}
-      transition={{ type: 'spring', stiffness: 420, damping: 34 }}
-    >
-      <h3 id={request.requestId}>
-        <span className="session-permission-mark" aria-hidden="true">
-          <Glyph name="s-waiting" />
-        </span>
-        <span>
-          Allow <b>{request.tool}</b>?
-        </span>
-      </h3>
-      <pre id={`${request.requestId}-arguments`} tabIndex={0} aria-label="Tool arguments">
-        {request.details}
-      </pre>
-      {request.truncated && (
-        <p className="shell-muted">Approval includes the arguments omitted from this preview.</p>
-      )}
-      <div className="session-actions">
-        <Button variant="primary" disabled={pending} onClick={() => respond('approve')}>
-          Approve
-        </Button>
-        <Button disabled={pending} onClick={() => respond('deny')}>
-          Deny
-        </Button>
-        {request.canRemember && (
-          <Button
-            variant="ghost"
-            disabled={pending}
-            onClick={() => respond('session')}
-            aria-describedby={`${request.requestId}-scope`}
-          >
-            Always in this session
-          </Button>
-        )}
-      </div>
-      {request.canRemember && (
-        <p id={`${request.requestId}-scope`} className="shell-muted">
-          {provider === 'codex'
-            ? 'Applies to the scope shown in the request.'
-            : 'Applies to this exact tool and arguments.'}
-        </p>
-      )}
-    </motion.section>
-  );
-}
-
 function Welcome({ children, title, text }: { children?: ReactNode; title: string; text: string }) {
   const reduce = useReducedMotion();
   return (
@@ -700,12 +636,13 @@ export function SessionDock({
         </div>
       )}
       {permission && (
-        <Permission
+        <PermissionRequest
           key={permission.requestId}
           request={permission}
           provider={chat.provider}
           pending={chat.pending}
-          respond={(choice) => void chat.respond(permission.requestId, choice)}
+          argumentsId={`${permission.requestId}-arguments`}
+          respond={(choice, edit) => chat.respond(permission.requestId, choice, edit)}
         />
       )}
       {workspace &&

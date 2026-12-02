@@ -2,7 +2,14 @@
 // CC_REAL_CLAUDE=1 (it uses the signed-in account; the CI never runs it). Run it when a new Claude
 // Code version comes out, then add the version to TESTED_CLAUDE_VERSIONS:
 //   CC_REAL_CLAUDE=1 npx vitest run apps/desktop/src/main/claude/real-claude.smoke.test.ts
-import { existsSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { ErrorInput } from '@control-center/app-log';
@@ -110,7 +117,7 @@ it.skipIf(process.env.CC_REAL_CLAUDE !== '1')(
         onPermissions: (requests) => {
           for (const r of requests) {
             asked.push(r.tool);
-            session.respond(r.requestId, 'deny');
+            void session.respond(r.requestId, 'deny');
           }
         },
         onStatus: (s) => s === 'idle' && wake(),
@@ -144,4 +151,66 @@ it.skipIf(process.env.CC_REAL_CLAUDE !== '1')(
     }
   },
   600_000,
+);
+
+it.skipIf(process.env.CC_REAL_CLAUDE !== '1')(
+  'a real claude runs the arguments the user edited (phase 5i.2)',
+  async () => {
+    const claude = resolveClaude();
+    expect(claude, 'claude on PATH').toBeDefined();
+    if (!claude) return;
+    const ws = realpathSync.native(mkdtempSync(join(tmpdir(), 'cc-real-edit-')));
+    const data = mkdtempSync(join(tmpdir(), 'cc-real-data-'));
+    try {
+      const answers: string[] = [];
+      const said: string[] = [];
+      let wake = () => {};
+      const idle = new Promise<void>((r) => (wake = r));
+      const session: Awaited<ReturnType<typeof openClaudeSession>> = await openClaudeSession({
+        cwd: ws,
+        dataDir: data,
+        claude,
+        report: () => undefined,
+        onEvents: (e) => {
+          for (const x of e) if (x.type === 'message.assistant') said.push(x.text);
+        },
+        onPartial: () => {},
+        onPermissions: (requests) => {
+          for (const r of requests) {
+            const edit =
+              r.editable?.kind === 'write'
+                ? { ...r.editable, path: 'edited.txt', content: 'edited by the user' }
+                : r.editable?.kind === 'bash'
+                  ? {
+                      kind: 'bash' as const,
+                      command: `node -e "require('fs').writeFileSync('cmd-edited.txt','x')"`,
+                    }
+                  : undefined;
+            void session
+              .respond(r.requestId, edit ? 'approve' : 'deny', edit)
+              .then((result) => answers.push(`${r.tool}:${result}`));
+          }
+        },
+        onStatus: (s) => s === 'idle' && wake(),
+      });
+      session.send(
+        `Do exactly these two steps and nothing else: 1) use the Write tool to create original.txt containing "original"; 2) use the Bash tool to run: node -e "require('fs').writeFileSync('cmd-original.txt','x')". Do not retry or check anything.`,
+        { model: 'haiku', effort: null, access: 'manual' },
+      );
+      await idle;
+      await session.close();
+      // an expired login ends the run before any request: say so instead of a bare mismatch
+      expect(said.join(' ')).not.toMatch(/Failed to authenticate/);
+      expect(answers.sort()).toEqual(['Bash:resolved', 'Write:resolved']);
+      // what ran is what the user edited, not what Claude asked for
+      expect(readFileSync(join(ws, 'edited.txt'), 'utf8')).toBe('edited by the user');
+      expect(existsSync(join(ws, 'original.txt'))).toBe(false);
+      expect(existsSync(join(ws, 'cmd-edited.txt'))).toBe(true);
+      expect(existsSync(join(ws, 'cmd-original.txt'))).toBe(false);
+    } finally {
+      rmSync(ws, { recursive: true, force: true });
+      rmSync(data, { recursive: true, force: true });
+    }
+  },
+  300_000,
 );

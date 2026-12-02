@@ -89,7 +89,7 @@ function makeHandlers(overrides: Partial<{ getInfo: unknown; openExternal: unkno
     claude: {
       start: () => 'workspace-unavailable',
       send: () => 'closed',
-      respond: () => false,
+      respond: () => 'stale',
       configure: () => 'closed',
       listHistory: () => [],
       readHistory: () => null,
@@ -99,7 +99,7 @@ function makeHandlers(overrides: Partial<{ getInfo: unknown; openExternal: unkno
     codex: {
       start: () => 'workspace-unavailable',
       send: () => 'closed',
-      respond: () => false,
+      respond: () => 'stale',
       configure: () => 'closed',
       listHistory: () => [],
       readHistory: () => null,

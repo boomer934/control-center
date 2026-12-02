@@ -56,16 +56,78 @@ export const MAX_CLAUDE_PERMISSION_REQUESTS = 16;
 export const MAX_CLAUDE_PERMISSION_DETAILS = 16_384;
 export const ClaudePermissionChoiceSchema = z.enum(['approve', 'deny', 'session']);
 export type ClaudePermissionChoice = z.infer<typeof ClaudePermissionChoiceSchema>;
-export const ClaudeRespondSchema = ClaudeTargetSchema.extend({
+
+/** Longest text of an argument the user can edit (phase 5i.2): a command, a file's content. */
+export const MAX_CLAUDE_EDIT_CHARS = 100_000;
+export const MAX_CLAUDE_EDIT_PATH_CHARS = 1024;
+export const MAX_CLAUDE_MULTI_EDITS = 64;
+const EditTextSchema = z.string().max(MAX_CLAUDE_EDIT_CHARS);
+/**
+ * A file path relative to the session's root, `/`-separated. The main resolves it inside the
+ * session's worktree (no `..`, no link, no protected name) before it reaches the CLI.
+ */
+const EditPathSchema = z.string().min(1).max(MAX_CLAUDE_EDIT_PATH_CHARS);
+const StringEditSchema = z.strictObject({
+  oldString: EditTextSchema.min(1),
+  newString: EditTextSchema,
+  replaceAll: z.boolean(),
+});
+/**
+ * The arguments of a pending Claude call the user may change before approving it (phase 5i.2):
+ * the command of `Bash`, the path and content of `Write`, `Edit` and `MultiEdit`. Nothing else
+ * of the call is editable; the main keeps the other arguments as Claude sent them.
+ */
+export const ClaudeEditableSchema = z.discriminatedUnion('kind', [
+  z.strictObject({ kind: z.literal('bash'), command: EditTextSchema.min(1) }),
+  z.strictObject({ kind: z.literal('write'), path: EditPathSchema, content: EditTextSchema }),
+  z.strictObject({ kind: z.literal('edit'), path: EditPathSchema, ...StringEditSchema.shape }),
+  z.strictObject({
+    kind: z.literal('multi-edit'),
+    path: EditPathSchema,
+    edits: z.array(StringEditSchema).min(1).max(MAX_CLAUDE_MULTI_EDITS),
+  }),
+]);
+export type ClaudeEditable = z.infer<typeof ClaudeEditableSchema>;
+/**
+ * Why the arguments of a pending request cannot be edited: `provider` (Codex: its app-server
+ * takes no changed arguments), `redacted` (the preview hides secrets or personal paths, so the
+ * user would edit a different text), `too-large`, `path` (the file is outside the session's root).
+ */
+export const ClaudeEditLockSchema = z.enum(['provider', 'redacted', 'too-large', 'path']);
+export type ClaudeEditLock = z.infer<typeof ClaudeEditLockSchema>;
+
+const RespondBaseSchema = ClaudeTargetSchema.extend({
   requestId: z.uuid(),
   choice: ClaudePermissionChoiceSchema,
 });
+/** `edit`: changed arguments, only with `approve` and only for an editable request. */
+export const ClaudeRespondSchema = RespondBaseSchema.extend({
+  edit: ClaudeEditableSchema.optional(),
+}).refine((value) => value.edit === undefined || value.choice === 'approve', {
+  message: 'Edited arguments go only with approve',
+  path: ['edit'],
+});
+/** Codex: approve, deny or session; never changed arguments (a strict object refuses `edit`). */
+export const CodexRespondBaseSchema = RespondBaseSchema;
+/**
+ * `resolved`: the CLI has the decision. `stale`: the request is no longer open (answered,
+ * cancelled, or its turn ended): a late decision is dropped. `invalid-edit`: the edited
+ * arguments failed the main's checks (a path outside the worktree, a request that cannot be
+ * edited); the request stays open. `failed`: the decision could not be delivered.
+ */
+export const ClaudeRespondResultSchema = z.enum(['resolved', 'stale', 'invalid-edit', 'failed']);
+export type ClaudeRespondResult = z.infer<typeof ClaudeRespondResultSchema>;
+
 export const ClaudePermissionSchema = z.strictObject({
   requestId: z.uuid(),
   tool: z.string().min(1).max(256),
   details: z.string().max(MAX_CLAUDE_PERMISSION_DETAILS),
   truncated: z.boolean(),
   canRemember: z.boolean(),
+  /** The arguments the user may change before approving (phase 5i.2). */
+  editable: ClaudeEditableSchema.optional(),
+  /** Why the arguments are read-only, when a request of this tool could otherwise be edited. */
+  locked: ClaudeEditLockSchema.optional(),
 });
 export type ClaudePermission = z.infer<typeof ClaudePermissionSchema>;
 

@@ -2,10 +2,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { CodexStartResult } from '@control-center/ipc-contract/codex';
 import type { AgentAccessNotice, AgentCatalog, AgentConfig } from '@control-center/ipc-contract';
 import type {
+  ClaudeEditable,
   ClaudeHistoryRecord,
   ClaudeHistorySummary,
   ClaudePermission,
   ClaudePermissionChoice,
+  ClaudeRespondResult,
   ClaudeStartResult,
   ClaudeUpdate,
   ClaudeWorktree,
@@ -303,21 +305,40 @@ export function useAgentChat(provider: ChatProvider, workspaceId?: string) {
         if (chat.id && !(await api.interrupt({ id: chat.id })))
           update(workspace, (value) => ({ ...value, error: `${name} is no longer running.` }));
       }),
-    respond: (requestId: string, choice: ClaudePermissionChoice) =>
+    /**
+     * A decision on a pending request. `edit` (Claude only, phase 5i.2): changed arguments,
+     * checked again in main. Resolves to the main's answer, or undefined when nothing was sent.
+     */
+    respond: (
+      requestId: string,
+      choice: ClaudePermissionChoice,
+      edit?: ClaudeEditable,
+    ): Promise<ClaudeRespondResult | undefined> =>
       perform(async (workspace) => {
-        if (chat.id && (await api.respond({ id: chat.id, requestId, choice }))) return;
+        if (!chat.id) return undefined;
+        const result: ClaudeRespondResult =
+          provider === 'claude'
+            ? await window.api.claude.respond({
+                id: chat.id,
+                requestId,
+                choice,
+                ...(edit && { edit }),
+              })
+            : await window.api.codex.respond({ id: chat.id, requestId, choice });
+        if (result === 'resolved' || result === 'invalid-edit') return result;
         update(workspace, (value) => {
           const request = value.permissions.find(
             (permission) => permission.requestId === requestId,
           );
           const error =
-            !value.id || !request
+            result === 'stale' || !value.id || !request
               ? 'This permission request is no longer open.'
               : choice === 'session' && !request.canRemember
                 ? 'This session has reached its approval limit. Choose Approve or Deny.'
                 : 'Could not submit the permission decision. Try again.';
           return { ...value, error };
         });
+        return result;
       }, 'Wait for the current action to finish, then submit your permission decision again.'),
   };
 }

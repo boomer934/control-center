@@ -8,7 +8,15 @@ import {
   type RefObject,
 } from 'react';
 import type { AgentEvent, ErrorOrigin } from '@control-center/event-schema';
+import type {
+  ClaudeEditable,
+  ClaudePermission,
+  ClaudePermissionChoice,
+  ClaudeRespondResult,
+} from '@control-center/ipc-contract/claude';
+import type { ChatProvider } from '../chat/identity';
 import type { TerminalError } from '@control-center/ipc-contract/terminal';
+import { PermissionRequest } from '../chat/PermissionRequest';
 import { Glyph } from '../ui/icons';
 import { Button, Sigil } from '../ui/primitives';
 import {
@@ -26,6 +34,17 @@ import { resolveErrorPath } from './resolve';
 import { SessionFileActions } from './SessionFileActions';
 import type { Replay } from './useReplay';
 import './inspection.css';
+
+/** The first pending request of the session shown, with its decision (phase 5i.2). */
+export interface PendingRequest {
+  request: ClaudePermission;
+  provider: ChatProvider;
+  pending: boolean;
+  respond(
+    choice: ClaudePermissionChoice,
+    edit?: ClaudeEditable,
+  ): Promise<ClaudeRespondResult | undefined>;
+}
 
 export interface MapInspection {
   layoutRef: RefObject<HTMLDivElement | null>;
@@ -131,6 +150,7 @@ function Inspector({
   sessionId,
   diffs,
   runsFinished,
+  request,
 }: {
   mark?: TimelineMark;
   view: ActivityView;
@@ -145,6 +165,8 @@ function Inspector({
   diffs: ReadonlyMap<string, boolean>;
   /** How many test runs of the session have ended (`test.finished`). */
   runsFinished: number;
+  /** The live session's pending request: shown for a waiting agent's node or row (5i.2). */
+  request?: PendingRequest | undefined;
 }) {
   const [json, setJson] = useState(false);
   const [copyStatus, setCopyStatus] = useState('');
@@ -218,6 +240,16 @@ function Inspector({
                 </time>
               )}
             </p>
+            {request && agent?.state === 'waiting' && (
+              <PermissionRequest
+                key={request.request.requestId}
+                className="session-permission inspection-permission"
+                request={request.request}
+                provider={request.provider}
+                pending={request.pending}
+                respond={request.respond}
+              />
+            )}
             <dl>
               {eventFields(event, summary, errorPath, agent).map(([name, value]) => (
                 <div key={name}>
@@ -247,7 +279,11 @@ function Inspector({
           </div>
         )
       ) : (
-        <p className="inspection-detail">Select an event, agent, or active map node.</p>
+        <p className="inspection-detail">
+          {request
+            ? 'An agent is waiting for you. Select its node on the map, or its row in Agents, to review the request.'
+            : 'Select an event, agent, or active map node.'}
+        </p>
       )}
     </section>
   );
@@ -261,6 +297,7 @@ export function LiveInspection({
   workspaceId,
   onDraft,
   pendingPermission,
+  request,
   sessionId,
   children,
 }: {
@@ -271,6 +308,8 @@ export function LiveInspection({
   workspaceId?: string | undefined;
   onDraft?: ((text: string) => void) | undefined;
   pendingPermission?: boolean;
+  /** The session's first pending request, answered from the inspector (phase 5i.2). */
+  request?: PendingRequest | undefined;
   /** The open session whose files can be diffed and tested (phase 5i.1). */
   sessionId?: string | undefined;
   children(inspection: MapInspection): ReactNode;
@@ -510,6 +549,7 @@ export function LiveInspection({
               sessionId={replay.archived || at !== undefined ? undefined : sessionId}
               diffs={diffs}
               runsFinished={runsFinished}
+              request={replay.archived || at !== undefined ? undefined : request}
             />
           </aside>
         )}

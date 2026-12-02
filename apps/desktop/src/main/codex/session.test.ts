@@ -183,9 +183,15 @@ describe('openCodexSession', () => {
     // the scope: where it runs (the workspace, redacted) and what "always" covers
     expect(request.details).toContain('in: .');
     expect(request.details).toContain('"always" applies to similar requests');
-    expect(h.session.respond('not-a-request', 'approve')).toBe(false);
-    expect(h.session.respond(request.requestId, 'approve')).toBe(true);
-    expect(h.session.respond(request.requestId, 'approve')).toBe(false);
+    // phase 5i.2: the arguments are read-only, an edit never reaches the server
+    expect(request.locked).toBe('provider');
+    expect(request.editable).toBeUndefined();
+    expect(h.session.respond(request.requestId, 'approve', { kind: 'bash', command: 'x' })).toBe(
+      'invalid-edit',
+    );
+    expect(h.session.respond('not-a-request', 'approve')).toBe('stale');
+    expect(h.session.respond(request.requestId, 'approve')).toBe('resolved');
+    expect(h.session.respond(request.requestId, 'approve')).toBe('stale');
     await h.idle();
     const answer = h.sent().find((m) => (m as { result?: unknown }).result !== undefined) as
       { result?: { decision?: string } } | undefined;
@@ -223,7 +229,7 @@ describe('openCodexSession', () => {
     const h = await open();
     const prompt = h.prompt();
     h.session.send('[approve] read notes', NONE);
-    expect(h.session.respond((await prompt).requestId, 'deny')).toBe(true);
+    expect(h.session.respond((await prompt).requestId, 'deny')).toBe('resolved');
     await h.idle();
     expect(h.events.find((e) => e.type === 'tool.failed')).toMatchObject({ reason: 'denied' });
     expect(h.events.find((e) => e.type === 'permission.resolved')).toMatchObject({
@@ -239,7 +245,7 @@ describe('openCodexSession', () => {
     expect(request).toMatchObject({ tool: 'Patch' });
     expect(request.details).toContain('src/app.ts');
     expect(request.details).toContain('Edit the app');
-    expect(h.session.respond(request.requestId, 'session')).toBe(true);
+    expect(h.session.respond(request.requestId, 'session')).toBe('resolved');
     await h.idle();
     expect(h.events.filter((e) => e.type === 'file.written')).toHaveLength(1);
   });
@@ -547,7 +553,7 @@ describe('openCodexSession', () => {
       const prompt = h.prompt();
       h.session.send(`${marker(other)} edit`, at('auto-edit'));
       const request = await prompt;
-      expect(h.session.respond(request.requestId, 'deny')).toBe(true);
+      expect(h.session.respond(request.requestId, 'deny')).toBe('resolved');
       await h.idle();
       expect(answers(h)).toEqual(['decline']);
       expect(h.events.some((e) => e.type === 'permission.resolved' && e.by === 'policy')).toBe(
@@ -563,7 +569,7 @@ describe('openCodexSession', () => {
       h.session.send('[patch-path:src/a.ts][patch-move:../moved-5j1.ts] edit', at('auto-edit'));
       const request = await prompt;
       expect(request.details).toMatch(/src\/a\.ts → .*moved-5j1\.ts/);
-      expect(h.session.respond(request.requestId, 'deny')).toBe(true);
+      expect(h.session.respond(request.requestId, 'deny')).toBe('resolved');
       await h.idle();
     });
   });

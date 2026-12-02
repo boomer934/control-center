@@ -1,11 +1,20 @@
 import { createHash, randomUUID } from 'node:crypto';
+import path from 'node:path';
 import {
+  ClaudeEditableSchema,
+  MAX_CLAUDE_EDIT_CHARS,
+  MAX_CLAUDE_EDIT_PATH_CHARS,
+  MAX_CLAUDE_MULTI_EDITS,
   MAX_CLAUDE_PERMISSION_DETAILS,
   MAX_CLAUDE_PERMISSION_REQUESTS,
+  type ClaudeEditable,
+  type ClaudeEditLock,
   type ClaudePermission,
   type ClaudePermissionChoice,
+  type ClaudeRespondResult,
 } from '@control-center/ipc-contract/claude';
 import { z } from 'zod';
+import { resolveEditablePath, type EditableFs, type WorkspaceRoot } from '../workspace/paths';
 
 const controlEnvelope = z.looseObject({
   request_id: z.string().min(1).max(256),
@@ -24,6 +33,22 @@ type Decision =
     };
 type Reply = { subtype: 'success'; response: Decision } | { subtype: 'error'; error: string };
 
+// What Claude Code sends for the tools whose arguments the user may edit (phase 5i.2). Loose:
+// other fields (a Bash description, a timeout) pass through unchanged.
+const bashInput = z.looseObject({ command: z.string() });
+const writeInput = z.looseObject({ file_path: z.string(), content: z.string() });
+const stringEdit = z.looseObject({
+  old_string: z.string(),
+  new_string: z.string(),
+  replace_all: z.boolean().optional(),
+});
+const editInput = z.looseObject({ file_path: z.string(), ...stringEdit.shape });
+const multiEditInput = z.looseObject({
+  file_path: z.string(),
+  edits: z.array(stringEdit),
+});
+const EDITABLE_TOOLS = new Set(['Bash', 'Write', 'Edit', 'MultiEdit']);
+
 interface Pending {
   wireId: string;
   tool: ToolRequest;
@@ -33,7 +58,10 @@ interface Pending {
 
 const MAX_SESSION_APPROVALS = 128;
 const deny = (message: string): Decision => ({ behavior: 'deny', message });
-const allow = (tool: ToolRequest): Decision => ({ behavior: 'allow', updatedInput: tool.input });
+const allow = (input: ToolRequest['input']): Decision => ({
+  behavior: 'allow',
+  updatedInput: input,
+});
 
 function displayDetails(details: string): Pick<ClaudePermission, 'details' | 'truncated'> {
   if (details.length <= MAX_CLAUDE_PERMISSION_DETAILS) return { details, truncated: false };
@@ -44,11 +72,148 @@ function displayDetails(details: string): Pick<ClaudePermission, 'details' | 'tr
   };
 }
 
-export function createClaudePermissions(
+/** A path inside `root`, as the renderer shows it: relative and `/`-separated. */
+function relativePath(root: string, file: string): string | undefined {
+  if (!path.isAbsolute(file)) return undefined;
+  const relative = path.relative(root, path.resolve(file));
+  if (!relative || relative === '..' || relative.startsWith('..\\') || path.isAbsolute(relative))
+    return undefined;
+  return relative.replaceAll('\\', '/');
+}
+
+type EditView = { editable: ClaudeEditable } | { locked: ClaudeEditLock } | undefined;
+
+/**
+ * What of a request the user may edit. The renderer gets the original text, so only text the
+ * cleaner leaves as it is: a redacted secret or a home path replaced by `~` would come back as a
+ * different argument. Such a request stays read-only (`redacted`), and so does one too long to
+ * edit or a file outside the session's root.
+ */
+export function editableView(
+  tool: ToolRequest,
+  root: string,
   clean: (text: string) => string,
-  write: (line: string) => boolean,
-  publish: (requests: ClaudePermission[]) => void,
-) {
+): EditView {
+  if (!EDITABLE_TOOLS.has(tool.tool_name)) return undefined;
+  let lock: ClaudeEditLock | undefined;
+  const text = (value: string) => {
+    if (value.length > MAX_CLAUDE_EDIT_CHARS) lock ??= 'too-large';
+    else if (clean(value) !== value) lock ??= 'redacted';
+    return value;
+  };
+  const file = (value: string) => {
+    const relative = relativePath(root, value);
+    if (!relative) lock ??= 'path';
+    else if (relative.length > MAX_CLAUDE_EDIT_PATH_CHARS) lock ??= 'too-large';
+    else if (clean(relative) !== relative) lock ??= 'redacted';
+    return relative ?? '';
+  };
+  const edit = (value: z.infer<typeof stringEdit>) => ({
+    oldString: text(value.old_string),
+    newString: text(value.new_string),
+    replaceAll: value.replace_all ?? false,
+  });
+  let candidate: unknown;
+  switch (tool.tool_name) {
+    case 'Bash': {
+      const input = bashInput.safeParse(tool.input);
+      if (!input.success) return undefined;
+      candidate = { kind: 'bash', command: text(input.data.command) };
+      break;
+    }
+    case 'Write': {
+      const input = writeInput.safeParse(tool.input);
+      if (!input.success) return undefined;
+      candidate = {
+        kind: 'write',
+        path: file(input.data.file_path),
+        content: text(input.data.content),
+      };
+      break;
+    }
+    case 'Edit': {
+      const input = editInput.safeParse(tool.input);
+      if (!input.success) return undefined;
+      candidate = { kind: 'edit', path: file(input.data.file_path), ...edit(input.data) };
+      break;
+    }
+    case 'MultiEdit': {
+      const input = multiEditInput.safeParse(tool.input);
+      if (!input.success) return undefined;
+      if (input.data.edits.length > MAX_CLAUDE_MULTI_EDITS) return { locked: 'too-large' };
+      candidate = {
+        kind: 'multi-edit',
+        path: file(input.data.file_path),
+        edits: input.data.edits.map(edit),
+      };
+      break;
+    }
+  }
+  if (lock) return { locked: lock };
+  const parsed = ClaudeEditableSchema.safeParse(candidate);
+  return parsed.success ? { editable: parsed.data } : undefined;
+}
+
+const toWire = (edit: { oldString: string; newString: string; replaceAll: boolean }) => ({
+  old_string: edit.oldString,
+  new_string: edit.newString,
+  replace_all: edit.replaceAll,
+});
+
+/**
+ * The input Claude receives for an approval with edited arguments: the original input with only
+ * the editable fields replaced. A changed path must resolve inside the session's root without a
+ * link or a protected name (`resolveEditablePath`); an unchanged one stays as Claude sent it.
+ * Null: the edit does not fit the request, or its path is refused.
+ */
+async function editedInput(
+  pending: Pending,
+  edit: ClaudeEditable,
+  root: WorkspaceRoot,
+  fs: EditableFs | undefined,
+): Promise<ToolRequest['input'] | null> {
+  const original = pending.view.editable;
+  if (!original || original.kind !== edit.kind) return null;
+  const checked = ClaudeEditableSchema.safeParse(edit);
+  if (!checked.success) return null;
+  const value = checked.data;
+  const input = { ...pending.tool.input };
+  if (value.kind === 'bash') return { ...input, command: value.command };
+  if (original.kind === 'bash') return null;
+  if (value.path !== original.path) {
+    const resolved = await resolveEditablePath(root, value.path, fs);
+    if (resolved === null) return null;
+    input.file_path = resolved;
+  }
+  switch (value.kind) {
+    case 'write':
+      return { ...input, content: value.content };
+    case 'edit': {
+      const { oldString, newString, replaceAll } = value;
+      return { ...input, ...toWire({ oldString, newString, replaceAll }) };
+    }
+    case 'multi-edit':
+      return { ...input, edits: value.edits.map(toWire) };
+  }
+}
+
+export interface ClaudePermissionsOptions {
+  /** The session's root, already verified: edited paths must resolve inside it. */
+  root: string;
+  clean: (text: string) => string;
+  write: (line: string) => boolean;
+  publish: (requests: ClaudePermission[]) => void;
+  /** Test seam for the path checks of edited arguments. */
+  editableFs?: EditableFs;
+}
+
+export function createClaudePermissions({
+  root,
+  clean,
+  write,
+  publish,
+  editableFs,
+}: ClaudePermissionsOptions) {
   const pending = new Map<string, Pending>();
   const remembered = new Set<string>();
   const update = () => {
@@ -104,7 +269,7 @@ export function createClaudePermissions(
         .update(JSON.stringify([tool.tool_name, tool.input]))
         .digest('hex');
       if (remembered.has(fingerprint)) {
-        decide(wireId, allow(tool));
+        decide(wireId, allow(tool.input));
         return true;
       }
       const requestId = randomUUID();
@@ -112,26 +277,40 @@ export function createClaudePermissions(
         requestId,
         tool: displayTool,
         ...displayDetails(clean(JSON.stringify(tool.input, null, 2))),
+        ...editableView(tool, root, clean),
       };
       pending.set(requestId, { wireId, tool, fingerprint, view });
       update();
       return true;
     },
-    respond(requestId: string, choice: ClaudePermissionChoice): boolean {
+    /**
+     * The user's decision. `edit` (only with `approve`): the arguments the user changed, checked
+     * again here (schema, kind of the request, path inside the root) before they reach Claude.
+     * A request answered, cancelled or ended meanwhile is `stale`, even while a path was being
+     * checked: a late decision never reaches the CLI.
+     */
+    async respond(
+      requestId: string,
+      choice: ClaudePermissionChoice,
+      edit?: ClaudeEditable,
+    ): Promise<ClaudeRespondResult> {
       const request = pending.get(requestId);
-      if (!request || (choice === 'session' && remembered.size >= MAX_SESSION_APPROVALS))
-        return false;
-      if (
-        !decide(
-          request.wireId,
-          choice === 'deny' ? deny('Denied by the user') : allow(request.tool),
-        )
-      )
-        return false;
+      if (!request) return 'stale';
+      if (choice === 'session' && remembered.size >= MAX_SESSION_APPROVALS) return 'failed';
+      let input = request.tool.input;
+      if (edit) {
+        if (choice !== 'approve') return 'invalid-edit';
+        const edited = await editedInput(request, edit, root as WorkspaceRoot, editableFs);
+        if (pending.get(requestId) !== request) return 'stale';
+        if (!edited) return 'invalid-edit';
+        input = edited;
+      }
+      if (!decide(request.wireId, choice === 'deny' ? deny('Denied by the user') : allow(input)))
+        return 'failed';
       if (choice === 'session') remembered.add(request.fingerprint);
       pending.delete(requestId);
       update();
-      return true;
+      return 'resolved';
     },
     clear(): void {
       if (pending.size === 0) return;

@@ -1,5 +1,11 @@
 # Storia del progetto
 
+## 2026-12-02 — 5i.2: quinto riesame di Codex (PR #114)
+
+- **Fatto.** Corretto l'unico P2 del riesame di `8454471`: nel riepilogo del dialog ogni spazio Unicode diverso da quello ASCII compare come escape, perché lo spazio non separabile ha la stessa larghezza nel font di sistema.
+- **Decisioni.** Il riesame giudica accettabili il residuo FAT e l'esclusione delle date delle cartelle dall'identità.
+- **Verifiche.** `pnpm verify` verde (945 passati); E2E `intervention` e `claude` con le CLI reali 13 passati.
+
 ## 2026-12-02 — 5i.2: quarto riesame di Codex (PR #114)
 
 - **Fatto.** Corretti 1 P1, 4 P2 e 2 P3 del riesame di `d30bb3e`. L'escape del riepilogo comprende i caratteri senza glifo (`Default_Ignorable_Code_Point`) e il percorso ha la sua lunghezza. L'identità della destinazione firma la radice e ogni cartella attraversata, e il file con dimensione e date. `claudeEditFitsConfirm` rifiuta dalla lunghezza grezza prima di costruire il riepilogo. L'ispettore abbina solo la grafia esatta. Una patch Codex oltre 1000 cambiamenti non si scarta più: nomina i primi file e resta all'utente.

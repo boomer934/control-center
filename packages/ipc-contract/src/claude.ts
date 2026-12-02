@@ -99,11 +99,12 @@ export const MAX_CLAUDE_EDIT_CONFIRM_CHARS = 4000;
 // Characters a dialog would not show as themselves: controls (a NUL ends the native dialog's
 // text early on Windows), format characters (bidirectional overrides, zero-width), every
 // default-ignorable code point (combining grapheme joiner, variation selectors, fillers), line
-// and paragraph separators, lone surrogates, and the escape's own opening bracket.
-const HIDDEN = /[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}⟨]/gu;
+// and paragraph separators, every space but the ASCII one (a no-break space looks the same in
+// the dialog's font), lone surrogates, and the escape's own opening bracket.
+const HIDDEN = /[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}\p{Zs}\p{Default_Ignorable_Code_Point}⟨]/gu;
 const escapeHidden = (text: string, keepNewlines: boolean) =>
   text.replace(HIDDEN, (char) =>
-    keepNewlines && char === '\n'
+    char === ' ' || (keepNewlines && char === '\n')
       ? char
       : `⟨U+${char.codePointAt(0)!.toString(16).toUpperCase().padStart(4, '0')}⟩`,
   );

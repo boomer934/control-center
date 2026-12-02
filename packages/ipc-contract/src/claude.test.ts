@@ -106,11 +106,17 @@ describe('permission decisions with edited arguments (phase 5i.2)', () => {
 
   it('makes visible the characters that have no glyph', () => {
     // a combining grapheme joiner or a variation selector would make two paths look the same
-    for (const hidden of ['͏', '️', '\u{E0100}', 'ᅟ', 'ㅤ', '­']) {
+    // and a space other than the ASCII one would read as an ordinary space
+    const spaces = [' ', ' ', ' ', '　', ' '];
+    for (const hidden of ['͏', '️', '\u{E0100}', 'ᅟ', 'ㅤ', '­', ...spaces]) {
       const shown = claudeEditSummary({ kind: 'write', path: `a${hidden}.ts`, content: hidden });
       expect(shown).not.toContain(hidden);
       expect(shown).toMatch(/^File \(\d+ characters\): a⟨U\+[0-9A-F]{4,5}⟩\.ts\n/);
     }
+    // the ASCII space stays a space
+    expect(claudeEditSummary({ kind: 'bash', command: 'echo a b' })).toBe(
+      'Command (8 characters):\n│ echo a b',
+    );
   });
 
   it('refuses arguments longer than the limit without building their summary', () => {

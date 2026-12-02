@@ -26,6 +26,34 @@
 - **Problemi.** Il pannello di React Flow intercettava il clic sull'orchestratore e sui satelliti: `pointer-events: auto` sui nodi con `role='button'`. Il controllo "truthy" della vecchia risposta nel renderer avrebbe trattato qualunque esito come successo: ora si confronta l'enum. L'ispettore resta basso a 960×600 (5j.3): la richiesta sta in cima e il focus va sul primo campo.
 - **Verifiche.** `pnpm verify` verde (914 passati, 8 saltati); E2E `intervention.spec.ts` verde; suite mirate verdi tranne i visivi della mappa; impeccable pulito; prova reale con Codex verde; dopo un nuovo `claude /login` (la sessione OAuth era scaduta) prova reale con Claude Code 2.1.326 verde ed E2E con le due CLI reali verdi (nuovo caso in `intervention.spec.ts`: comando di Claude modificato dall'orchestratore mentre Codex aspetta, poi Codex approvato dall'ispettore). Suite E2E completa: 124 passati, rossi solo i 4 visivi locali. Non fatti: `e2e:packaged`, revisione Codex.
 
+## 2026-12-02 — Chiusura 6.1 Docker
+
+- **Fatto.** Il [riesame Claude](https://github.com/boomer934/control-center/pull/112#issuecomment-7352735785) ha confermato le correzioni a `4e65710`. Riallineato `feat/6-1-docker` a `main` dopo la [PR #115](https://github.com/boomer934/control-center/pull/115) (`84cbc80`).
+- **Decisioni.** Integrato `main` con un merge per preservare la cronologia della [PR #112](https://github.com/boomer934/control-center/pull/112). Conservate entrambe le voci di storia sul pannello Docker e sulla correzione di `tar`.
+- **Verifiche.** `pnpm verify` verde con 909 test passati, 7 saltati e zero errori di lint.
+- **Problemi.** Il precedente job Windows aveva passato 129 E2E e si era fermato all'audit di `tar` usato da node-gyp. Con la #115, l'installazione con lockfile congelato ricompila il Job Object e `pnpm audit --audit-level high` passa con quattro segnalazioni moderate. Dopo i check della #112, merge a cura dell'utente.
+
+## 2026-12-02 — Secondo riesame Docker 6.1
+
+- **Fatto.** Corretti i due rilievi sul commit `ef6fc42` della [PR #112](https://github.com/boomer934/control-center/pull/112#issuecomment-7352479149). Il cutoff viene da `SystemTime` dell'Engine. La deduplicazione usa l'ordine dentro ciascun timestamp per riportare anche le righe successive con la stessa ora.
+- **Decisioni.** `GET /info` sulla pipe con limite di risposta e timeout totale di 4 s. Se l'ora è indisponibile, i log restano visibili e lo stream non alimenta la Console.
+- **Verifiche.** Simulato uno scarto di −40 s e +40 s rispetto all'host, con stack trace a timestamp identico e due finestre. Su Docker Desktop 29.7.2 verificati log storici, un errore nuovo e assenza di duplicazione dopo riapertura.
+- **Problemi.** Restano riesame Claude e CI del nuovo commit.
+
+## 2026-12-02 — Correzioni della revisione 6.1 Docker
+
+- **Fatto.** Corretti i sei rilievi Claude sulla [PR #112](https://github.com/boomer934/control-center/pull/112#issuecomment-7352182708). Il pannello chiude i log se il container sparisce e recupera il focus sul titolo se viene perso. Running usa il token semantico previsto.
+- **Decisioni.** Il pannello mostra lo storico Docker. Lo scanner usa i timestamp dell'Engine per analizzare solo le righe nuove e condivide la posizione per stdout/stderr tra le finestre. All'ultima chiusura svuota i dati già ricevuti. La Console distingue i container con nome e id breve. I cicli ordinari di polling restano distanziati di 5 s anche con più gruppi di metriche.
+- **Verifiche.** 29 E2E Infra e sicurezza. Su Docker Desktop 29.7.2 lo storico è visibile, la Console registra un errore nuovo una sola volta e riaprire i log conserva conteggio e orario. Impeccable senza rilievi, colore Running verificato in tema chiaro e scuro.
+- **Problemi.** Restano riesame Claude e CI sul nuovo commit.
+
+## 2026-12-02 — 6.1 Docker
+
+- **Fatto.** Pannello Docker in Infra su `feat/6-1-docker`, da `origin/main` `8db1a6d`. Elenco, stato, CPU, RAM e log in streaming. Azioni spente di default e, dopo l'abilitazione in Settings, confermate ogni volta dal main.
+- **Decisioni.** Named pipe e client HTTP esistenti, nessuna dipendenza. Polling delle metriche ogni 5 s con la vista visibile, senza sovrapporre i cicli. Gli errori Docker rilevati dallo scanner del terminale compaiono nella Console in memoria.
+- **Verifiche.** `pnpm verify` (905 passati, 7 saltati), 10 E2E Docker con Engine simulato, inclusi i dialoghi nativi con Invio che annulla. Con Engine Docker Desktop 29.7.2, elenco confrontato con `docker ps -a`, CPU/RAM, log e Console verificati. Start, restart e stop verificati su un container temporaneo isolato con le conferme pilotate dalla build E2E. Verifica visiva Impeccable in tema chiaro e scuro a 960×600 e 1440×900, detector senza rilievi.
+- **Problemi.** Nessun blocco locale. Per il merge restano CI e revisione Claude `high` su socket, polling e scanner.
+
 ## 2026-12-02 — Audit delle dipendenze: `tar` 8 anche per node-gyp (Opus 5.5 · high)
 
 - **Fatto.** Branch `fix/deps-node-gyp-tar` da `main` `8db1a6d`. La CI di `main` ([run 46922906099](https://github.com/boomer934/control-center/actions/runs/46922906099)) falliva al passo "Dependency audit" con tredici avvisi `high` su `tar` 7.5.21 (`packages__job-object>node-gyp>tar`), tutti risolti solo da `tar` >=8.0.2. Override `node-gyp@12.4.0>tar` da 7.5.21 a 8.0.5 e patch pnpm `patches/node-gyp@12.4.0.patch`.

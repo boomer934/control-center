@@ -48,7 +48,7 @@ import type { ErrorsService } from './errors/service';
 import { openExternalSafely } from './hardening';
 import { fail as failGit, GitFailure } from './git/repository';
 import { createGitService } from './git/service';
-import { createDockerEngine } from './infra/docker';
+import { createDockerEngine, DOCKER_PIPE, readDockerStats } from './infra/docker';
 import { createDockerService, type ContainerActionRequest } from './infra/docker-service';
 import { createErrorExplainer } from './infra/explain-error';
 import {
@@ -318,11 +318,24 @@ export function registerIpc(
   const gitService = createGitService();
   const machineSnapshot = createMachineSnapshotReader();
   const infraSettings = createInfraSettings(app.getPath('userData'));
+  const dockerPipe = e2eDockerPipe() ?? DOCKER_PIPE;
   const docker = createDockerService({
-    engine: createDockerEngine(e2eDockerPipe()),
+    engine: createDockerEngine(dockerPipe),
     settings: infraSettings,
     confirm: confirmContainerAction,
     changed: (revision) => emit(contract.infra.changed, { revision }),
+    scanLogs: {
+      cwd: projectRoot,
+      report: (container, error, at) =>
+        errors.store.record({
+          origin: 'child',
+          source: `${error.origin}:${container.name.slice(0, 170)} (${container.id.slice(0, 12)})`,
+          kind: 'child-stderr',
+          name: 'ContainerLogError',
+          message: error.message,
+          at,
+        }),
+    },
   });
   const explainError = createErrorExplainer(e2eOllamaPort());
   const projects = createProjectService({
@@ -531,6 +544,8 @@ export function registerIpc(
   };
 
   let enablingActions = false;
+  const statsCalls = new Map<number, number>();
+  let activeStats = 0;
   let activeExplanation:
     | { senderId: number; requestId: string; controller: AbortController; signal: AbortSignal }
     | undefined;
@@ -540,6 +555,25 @@ export function registerIpc(
       senderId !== undefined && windowOwner(senderId)
         ? docker.containers(senderId)
         : Promise.resolve({ status: 'unavailable' as const }),
+    dockerStats: async ({ id }, { senderId }) => {
+      if (senderId === undefined || activeStats >= 16) return null;
+      const owner = windowOwner(senderId);
+      const pending = statsCalls.get(senderId) ?? 0;
+      if (!owner || pending >= 4) return null;
+      statsCalls.set(senderId, pending + 1);
+      activeStats += 1;
+      try {
+        const signal = AbortSignal.any([owner.controller.signal, AbortSignal.timeout(4_000)]);
+        return await readDockerStats(dockerPipe, id, signal);
+      } catch {
+        return null;
+      } finally {
+        activeStats -= 1;
+        const remaining = (statsCalls.get(senderId) ?? 1) - 1;
+        if (remaining) statsCalls.set(senderId, remaining);
+        else statsCalls.delete(senderId);
+      }
+    },
     dockerAction: (request, { senderId }) => {
       const owner = senderId === undefined ? undefined : windowOwner(senderId);
       return senderId !== undefined && owner

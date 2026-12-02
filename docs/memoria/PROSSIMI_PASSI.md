@@ -23,7 +23,10 @@ In ordine. Il riferimento tra parentesi è alla fase di `PIANO.md`. Le voci fatt
 - ✅ **[Claude] (5j.5, revisione)** Completata su `d9337b4`, inclusa la lettura IPC del blocco Git introdotta dalla 5j.5. Nessun rilievo bloccante. I tre rilievi funzionali hanno copertura E2E nel follow-up Codex.
 - ✅ **[Codex] (5j.5, audit)** Risoluzioni di `tar` fuori dall’intervallo affetto nella #108. Resta il merge della #108 dopo la CI Windows.
 
-**G3:** ✅ **[Claude] (5j.2)** unita con la [PR #107](https://github.com/boomer934/control-center/pull/107) (`8151b83`).
+**G3, adesso:** ✅ **[Claude] (5j.2)** unita con la [PR #107](https://github.com/boomer934/control-center/pull/107) (`8151b83`).
+
+1. **[Codex] (6.1 Docker)** Riesame Claude completato senza rilievi bloccanti. Integrata la correzione dell'audit da `main` ([PR #115](https://github.com/boomer934/control-center/pull/115)). Dopo i check della [PR #112](https://github.com/boomer934/control-center/pull/112), merge a cura dell'utente.
+2. **[Codex] (6.2 Porte e 6.3 GPU/Ollama)** `feat/6-2-ports`, poi `feat/6-3-gpu-ollama`, `gpt-6.2-sol` · medium.
 
 **G4–G5, Claude in anticipo:**
 
@@ -32,8 +35,6 @@ In ordine. Il riferimento tra parentesi è alla fase di `PIANO.md`. Le voci fatt
 - **[Claude] (5i.2, a + b)** fatta su `feat/5i2a-intervention` (`66ade9f`, ADR 0026). Comprende anche la 5i.2b, che Codex non deve più fare. [PR #114](https://github.com/boomer934/control-center/pull/114), provata con le due CLI reali su Windows. Rilievi della revisione Codex corretti sullo stesso branch; resta il riesame e la CI.
 - **[Codex] (5i.2, revisione)** ✅ prima passata su `33f05b9` e secondo riesame su `d33296a` (`gpt-6.2-sol` · high + Astra · high), rilievi corretti; terzo riesame su `e39de02` (2 P1 e 3 P2, confermati da Astra), corretti. Da fare: quarto riesame sulle sole correzioni (riepilogo univoco del dialog, identità della destinazione, `files` da `notebook_path`, con le maiuscole esatte e da tutta la patch Codex).
 - **[Claude] (5j.3, revisione)** quando Codex apre la PR di `feat/5j3-ui-identity`; poi 5i.3a.
-
-**[Codex] (6.1–6.3)** da `main`: 6.1 Docker `gpt-6.2-sol` · high, 6.2 porte e 6.3 GPU/Ollama `gpt-6.2-sol` · medium, con prova del pannello su Docker Desktop reale (installato per utente, va avviato).
 
 **Dopo:** 5j.3 e 5j.4 (Codex); Fase 6 (Codex) e 5i (prima la parte "a" di Claude, poi la "b" di Codex) in parallelo; poi le Fasi 7, 8, 9 e 10, come da onde.
 

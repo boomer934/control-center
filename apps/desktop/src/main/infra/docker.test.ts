@@ -10,6 +10,7 @@ import {
   MAX_LOG_FRAME,
   MAX_LOG_LINE,
   parseContainerList,
+  readDockerStats,
 } from './docker';
 import {
   FAKE_CONTAINERS,
@@ -30,10 +31,50 @@ afterEach(async () => {
 async function start(options?: Parameters<typeof startFakeDocker>[2]) {
   const { path } = fakeDockerPath();
   docker = await startFakeDocker(path, FAKE_CONTAINERS, options);
-  return { engine: createDockerEngine(path), docker };
+  return { engine: createDockerEngine(path), docker, path };
 }
 
 describe('Docker Engine client', () => {
+  it('reads only the Engine clock from the fixed info endpoint and preserves nanoseconds', async () => {
+    const { engine, docker } = await start({ systemTime: '2026-12-02T18:00:00.1234567+01:00' });
+    await expect(engine.systemTime(AbortSignal.timeout(4_000))).resolves.toBe(
+      '2026-12-02T17:00:00.123456700Z',
+    );
+    expect(docker.requests).toEqual([{ method: 'GET', url: '/info' }]);
+  });
+
+  it('uses the fixed stats path and validates the id before any request', async () => {
+    const { path, docker } = await start();
+    const signal = AbortSignal.timeout(4_000);
+    await expect(readDockerStats(path, FAKE_WEB_ID, signal)).resolves.toEqual({
+      cpuPercent: 20,
+      memoryBytes: 64 * 1024 ** 2,
+    });
+    await expect(readDockerStats(path, 'shop-web-1', signal)).rejects.toThrow();
+    expect(docker.requests).toEqual([
+      { method: 'GET', url: `/containers/${FAKE_WEB_ID}/stats?stream=false` },
+    ]);
+  });
+
+  it('supports Windows CPU sampling and private working set, and drops a mismatched id', async () => {
+    const { path } = await start({
+      stats: {
+        id: FAKE_WEB_ID,
+        read: '2026-12-02T10:00:01.000Z',
+        preread: '2026-12-02T10:00:00.000Z',
+        num_procs: 4,
+        cpu_stats: { cpu_usage: { total_usage: 5_000_000 } },
+        precpu_stats: { cpu_usage: { total_usage: 1_000_000 } },
+        memory_stats: { privateworkingset: 1024 },
+      },
+    });
+    const signal = AbortSignal.timeout(4_000);
+    await expect(readDockerStats(path, FAKE_WEB_ID, signal)).resolves.toEqual({
+      cpuPercent: 10,
+      memoryBytes: 1024,
+    });
+    await expect(readDockerStats(path, FAKE_DB_ID, signal)).resolves.toBeNull();
+  });
   it('lists containers through the pipe, cleaned and valid for the contract', async () => {
     const { engine, docker } = await start();
     const list = await engine.list();

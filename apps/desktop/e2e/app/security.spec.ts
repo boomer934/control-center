@@ -175,6 +175,7 @@ test.describe('preload', () => {
         infra: [
           'snapshot',
           'dockerContainers',
+          'dockerStats',
           'dockerAction',
           'dockerLogsSubscribe',
           'dockerLogsUnsubscribe',

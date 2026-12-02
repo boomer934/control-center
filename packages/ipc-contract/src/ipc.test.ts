@@ -136,6 +136,7 @@ function makeHandlers(overrides: Partial<{ getInfo: unknown; openExternal: unkno
     infra: {
       snapshot: () => ({ docker: null, ports: null, gpu: null, ollama: null }),
       dockerContainers: () => ({ status: 'unavailable' }),
+      dockerStats: () => null,
       dockerAction: () => 'disabled',
       dockerLogsSubscribe: () => 'unavailable',
       dockerLogsUnsubscribe: () => false,
@@ -219,6 +220,7 @@ describe('contract', () => {
       'project:updated',
       'infra:snapshot',
       'infra:docker-containers',
+      'infra:docker-stats',
       'infra:docker-action',
       'infra:docker-logs-subscribe',
       'infra:docker-logs-unsubscribe',
@@ -294,6 +296,7 @@ describe('registerIpcHandlers (main)', () => {
     const { handlers } = makeHandlers();
     const spies = {
       dockerContainers: vi.fn(handlers.infra.dockerContainers),
+      dockerStats: vi.fn(handlers.infra.dockerStats),
       dockerAction: vi.fn(handlers.infra.dockerAction),
       dockerLogsSubscribe: vi.fn(handlers.infra.dockerLogsSubscribe),
       dockerLogsUnsubscribe: vi.fn(handlers.infra.dockerLogsUnsubscribe),
@@ -308,6 +311,7 @@ describe('registerIpcHandlers (main)', () => {
     const id = 'f'.repeat(64);
     const calls: Array<[string, unknown]> = [
       ['infra:docker-containers', undefined],
+      ['infra:docker-stats', { id }],
       ['infra:docker-action', { id, action: 'stop' }],
       ['infra:docker-logs-subscribe', { id }],
       ['infra:docker-logs-unsubscribe', { subscription: '75e81e15-48a4-4c73-8800-d211abc90c7c' }],
@@ -397,6 +401,12 @@ describe('registerIpcHandlers (main)', () => {
       await expect(
         ipc.call('infra:docker-logs-subscribe', trusted, invalid),
       ).resolves.toMatchObject({ ok: false, error: { code: 'invalid-request' } });
+    }
+    for (const invalid of [{ id: 'web' }, { id, stream: true }, { id, socketPath: 'elsewhere' }]) {
+      await expect(ipc.call('infra:docker-stats', trusted, invalid)).resolves.toMatchObject({
+        ok: false,
+        error: { code: 'invalid-request' },
+      });
     }
     await expect(
       ipc.call('infra:docker-logs-unsubscribe', trusted, { subscription: 'x' }),
@@ -566,6 +576,7 @@ describe('createApi (preload)', () => {
     expect(Object.keys(api.infra)).toEqual([
       'snapshot',
       'dockerContainers',
+      'dockerStats',
       'dockerAction',
       'dockerLogsSubscribe',
       'dockerLogsUnsubscribe',

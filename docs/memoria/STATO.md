@@ -233,6 +233,7 @@ Dal 2026-11-17 il lavoro va su due corsie parallele, Claude e Codex (ripartizion
 - Mappatura degli stack nel pacchetto (`app.asar`) provata solo in `out/` e con test unitari, non end to end: vedi `PROBLEMI_NOTI.md`.
 - "Clic su un frame → apri l'editor" della Console non c'è: serve un metodo IPC che apra file, da progettare con i controlli di percorso della Fase 4.
 - gitleaks non è installato in locale: lo controlla il job CI.
+- **node-gyp con patch (2026-12-02):** `patches/node-gyp@12.4.0.patch` e l'override `node-gyp@12.4.0>tar` a 8.0.5 tengono verde l'audit. Un aggiornamento di node-gyp deve togliere entrambi, oppure rifare la patch per la nuova versione: vedi `PROBLEMI_NOTI.md`.
 - Il pacchetto installabile non contiene lo script degli hooks: lì le sessioni Claude girano sul solo stream (Fase 10, `PROBLEMI_NOTI.md`).
 - Gli hooks dal vivo richiedono Node ≥ 22.18 sul PATH. Senza, la Console mostra un avviso `claude-setup` e la sessione usa solo lo stream.
 - Il prototipo 1d legge ancora le fixture grezze: in CI i suoi test Playwright si saltano.

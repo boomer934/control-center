@@ -25,7 +25,7 @@ In ordine. Il riferimento tra parentesi è alla fase di `PIANO.md`. Le voci fatt
 
 **G3, adesso:** ✅ **[Claude] (5j.2)** unita con la [PR #107](https://github.com/boomer934/control-center/pull/107) (`8151b83`).
 
-1. **[Claude] (6.1 Docker, riesame)** Corretti i sei rilievi iniziali e i due del secondo riesame sulla [PR #112](https://github.com/boomer934/control-center/pull/112). Verificare correzioni e CI prima del merge.
+1. **[Codex] (6.1 Docker)** Riesame Claude completato senza rilievi bloccanti. Integrata la correzione dell'audit da `main` ([PR #115](https://github.com/boomer934/control-center/pull/115)). Dopo i check della [PR #112](https://github.com/boomer934/control-center/pull/112), merge a cura dell'utente.
 2. **[Codex] (6.2 Porte e 6.3 GPU/Ollama)** `feat/6-2-ports`, poi `feat/6-3-gpu-ollama`, `gpt-6.2-sol` · medium.
 
 **G4–G5, Claude in anticipo:**

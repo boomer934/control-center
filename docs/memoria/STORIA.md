@@ -1,5 +1,12 @@
 # Storia del progetto
 
+## 2026-12-02 — Chiusura 6.1 Docker
+
+- **Fatto.** Il [riesame Claude](https://github.com/boomer934/control-center/pull/112#issuecomment-7352735785) ha confermato le correzioni a `4e65710`. Riallineato `feat/6-1-docker` a `main` dopo la [PR #115](https://github.com/boomer934/control-center/pull/115) (`84cbc80`).
+- **Decisioni.** Integrato `main` con un merge per preservare la cronologia della [PR #112](https://github.com/boomer934/control-center/pull/112). Conservate entrambe le voci di storia sul pannello Docker e sulla correzione di `tar`.
+- **Verifiche.** `pnpm verify` verde con 909 test passati, 7 saltati e zero errori di lint.
+- **Problemi.** Il precedente job Windows aveva passato 129 E2E e si era fermato all'audit di `tar` usato da node-gyp. Con la #115, l'installazione con lockfile congelato ricompila il Job Object e `pnpm audit --audit-level high` passa con quattro segnalazioni moderate. Dopo i check della #112, merge a cura dell'utente.
+
 ## 2026-12-02 — Secondo riesame Docker 6.1
 
 - **Fatto.** Corretti i due rilievi sul commit `ef6fc42` della [PR #112](https://github.com/boomer934/control-center/pull/112#issuecomment-7352479149). Il cutoff viene da `SystemTime` dell'Engine. La deduplicazione usa l'ordine dentro ciascun timestamp per riportare anche le righe successive con la stessa ora.
@@ -20,6 +27,12 @@
 - **Decisioni.** Named pipe e client HTTP esistenti, nessuna dipendenza. Polling delle metriche ogni 5 s con la vista visibile, senza sovrapporre i cicli. Gli errori Docker rilevati dallo scanner del terminale compaiono nella Console in memoria.
 - **Verifiche.** `pnpm verify` (905 passati, 7 saltati), 10 E2E Docker con Engine simulato, inclusi i dialoghi nativi con Invio che annulla. Con Engine Docker Desktop 29.7.2, elenco confrontato con `docker ps -a`, CPU/RAM, log e Console verificati. Start, restart e stop verificati su un container temporaneo isolato con le conferme pilotate dalla build E2E. Verifica visiva Impeccable in tema chiaro e scuro a 960×600 e 1440×900, detector senza rilievi.
 - **Problemi.** Nessun blocco locale. Per il merge restano CI e revisione Claude `high` su socket, polling e scanner.
+
+## 2026-12-02 — Audit delle dipendenze: `tar` 8 anche per node-gyp (Opus 5.5 · high)
+
+- **Fatto.** Branch `fix/deps-node-gyp-tar` da `main` `8db1a6d`. La CI di `main` ([run 46922906099](https://github.com/boomer934/control-center/actions/runs/46922906099)) falliva al passo "Dependency audit" con tredici avvisi `high` su `tar` 7.5.21 (`packages__job-object>node-gyp>tar`), tutti risolti solo da `tar` >=8.0.2. Override `node-gyp@12.4.0>tar` da 7.5.21 a 8.0.5 e patch pnpm `patches/node-gyp@12.4.0.patch`.
+- **Decisioni.** Nessuna release di node-gyp usa `tar` 8 (anche la 13.1.0 chiede `^7.5.7`), quindi niente aggiornamento di node-gyp né eccezione all'audit. La patch è la riga della PR upstream nodejs/node-gyp#3396: `tar` 8 non ha stream Node e l'estrazione degli header riceve il flusso scaricato con l'opzione `input`. Override e patch vanno tolti insieme quando node-gyp pubblica il passaggio a `tar` 8.
+- **Verifiche.** Senza patch, node-gyp con `tar` 8.0.5 fallisce a cache vuota («extract needs input or file»), come nel primo tentativo della #108. Con la patch: header di Node 26.8.1 scaricati, checksum verificato, 2810 file identici a quelli estratti da `tar` 7.5.21, `job_object.node` compilato; scaricati anche gli header di Electron 45.4.1 (percorso di `@electron/rebuild`). `pnpm audit --audit-level high` passa con quattro avvisi moderati; install con lockfile congelato riuscita.
 
 ## 2026-12-01 — Audit delle dipendenze della PR #108
 

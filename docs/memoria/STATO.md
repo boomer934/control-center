@@ -43,7 +43,7 @@ _Ultimo aggiornamento 2026-12-02: **5i.1 unita su `main`** (parte "a" e, su scel
 
 Claude: `docs/5i1-chiusura` nella cartella principale, da `main` `9282793` (solo memoria); `feat/5i1a-diff-tests` è unito (PR #109) e cancellato in locale; `feat/5j2-design-foundation` (PR #107) e `docs/6-0-chiusura` (PR #106) sono uniti e si possono cancellare; `feat/6-infra-contract` è unito (PR #105) e cancellato in locale; `feat/5j1-access-levels` è unito (PR #104) e si può cancellare; `docs/fine-sessione-job-object`; `feat/job-object-kill` (PR #98), `docs/job-object-merged` (PR #99) e `fix/job-object-review` (PR #100) sono uniti e cancellati in locale; `feat/5g1-session-isolation` è unito (PR #96) e cancellato. `docs/chiusura-5f2` e `docs/collaudo-5h6` sono uniti. `fix/pty-env-filter` (PR #88, `b64ad39`) e `fix/compat-probe-install` (PR #89, `54d1e3e`) sono uniti; anche `feat/compat-watch`, `feat/revisione-frontend`, `feat/codex-capabilities` e `feat/capabilities-contract` sono uniti e si possono cancellare; resta da rimuovere `fix/hooks-bridge-hardening` (PR #76 unita). La chiusura della Fase 5 è sul branch della sessione cloud `claude/funny-archimedes-8ecsji`.
 
-**Codex:** `feat/6-1-docker` nel worktree `control-center-codex`, da `origin/main` (`8db1a6d`). La 5j.5 è su `main` con la PR #108.
+**Codex:** `feat/6-1-docker` nel worktree `control-center-codex`, riallineato a `origin/main` (`84cbc80`, PR #115). La 5j.5 è su `main` con la PR #108.
 
 ## Punto di ripresa
 
@@ -179,7 +179,7 @@ Dal 2026-11-17 il lavoro va su due corsie parallele, Claude e Codex (ripartizion
 ### Corsia Codex
 
 - **6.1 Docker (2026-12-02):** Infra mostra container, stato, CPU e RAM. Il polling attende 5 s dal termine del ciclo con la vista visibile. Log a seguire e scanner per i soli errori nuovi, con fonte `docker:<nome> (<id breve>)`. Sola lettura di default. Azioni abilitate da Settings e sempre confermate dal main.
-- **Resta:** riesame Claude e CI della [PR #112](https://github.com/boomer934/control-center/pull/112). Dopo i sei rilievi iniziali, corretti anche il confronto fra orologi diversi e le righe con timestamp identico. Segue 6.2 Porte (`gpt-6.2-sol` · medium, `feat/6-2-ports`).
+- **Chiusura 6.1:** il [riesame Claude](https://github.com/boomer934/control-center/pull/112#issuecomment-7352735785) ha confermato le correzioni sui due orologi e sui timestamp identici. Il blocco dell'audit su `tar` è corretto dalla [PR #115](https://github.com/boomer934/control-center/pull/115), integrata nel branch. Dopo i check della [PR #112](https://github.com/boomer934/control-center/pull/112), il merge spetta all'utente. Segue 6.2 Porte (`gpt-6.2-sol` · medium, `feat/6-2-ports`).
 
 - **Revisione incrociata 5j.1 (2026-12-01):** [PR #104, commento Codex con seconda opinione Astra high](https://github.com/boomer934/control-center/pull/104#issuecomment-7317779692), **non unire** (2 P1, 3 P2, 2 P3). Il verdetto riguarda `64ef382`; `e37bdf1` aggiorna solo la memoria. I rilievi sono stati trattati in `b5aeef2` prima del merge della PR #104. `verify`: 739 passati e 7 saltati; E2E mirati: 35 passati e 2 saltati; 2 smoke con le CLI reali, sonda di compatibilità e 11 E2E del pacchetto verdi.
 
@@ -236,6 +236,7 @@ Dal 2026-11-17 il lavoro va su due corsie parallele, Claude e Codex (ripartizion
 - Mappatura degli stack nel pacchetto (`app.asar`) provata solo in `out/` e con test unitari, non end to end: vedi `PROBLEMI_NOTI.md`.
 - "Clic su un frame → apri l'editor" della Console non c'è: serve un metodo IPC che apra file, da progettare con i controlli di percorso della Fase 4.
 - gitleaks non è installato in locale: lo controlla il job CI.
+- **node-gyp con patch (2026-12-02):** `patches/node-gyp@12.4.0.patch` e l'override `node-gyp@12.4.0>tar` a 8.0.5 tengono verde l'audit. Un aggiornamento di node-gyp deve togliere entrambi, oppure rifare la patch per la nuova versione: vedi `PROBLEMI_NOTI.md`.
 - Il pacchetto installabile non contiene lo script degli hooks: lì le sessioni Claude girano sul solo stream (Fase 10, `PROBLEMI_NOTI.md`).
 - Gli hooks dal vivo richiedono Node ≥ 22.18 sul PATH. Senza, la Console mostra un avviso `claude-setup` e la sessione usa solo lo stream.
 - Il prototipo 1d legge ancora le fixture grezze: in CI i suoi test Playwright si saltano.

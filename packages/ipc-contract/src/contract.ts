@@ -48,6 +48,12 @@ import {
   TestsTargetSchema,
 } from './tests';
 import { AgentConfigureResultSchema, AgentPreferencesSchema } from './agent-config';
+import {
+  ForkContextResultSchema,
+  ForkCreateResultSchema,
+  ForkCreateSchema,
+  ForkTurnSchema,
+} from './fork';
 import { AppUpdateStatusSchema } from './app-update';
 import {
   CapabilitiesChangedSchema,
@@ -382,6 +388,14 @@ export const contract = {
     confirm: invoke('tests:confirm', TestsConfirmSchema, TestsConfirmResultSchema),
     start: invoke('tests:start', TestsRunSchema, TestsRunResultSchema),
     cancel: invoke('tests:cancel', TestsTargetSchema, z.boolean()),
+  },
+  /**
+   * Branches of a saved session (phase 5i.3, ADR 0027): a worktree beside the repository, from the
+   * checkpoint of a finished turn, confirmed by the user in a native dialog of the main.
+   */
+  fork: {
+    create: invoke('fork:create', ForkCreateSchema, ForkCreateResultSchema),
+    context: invoke('fork:context', ForkTurnSchema, ForkContextResultSchema),
   },
   project: {
     open: invoke('project:open', ProjectWorkspaceSchema, ProjectOpenResultSchema),

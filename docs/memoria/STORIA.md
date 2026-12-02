@@ -1,5 +1,12 @@
 # Storia del progetto
 
+## 2026-12-02 — 5i.2: intervento sulle richieste pendenti (Opus 5.5 · high)
+
+- **Fatto.** Branch `feat/5i2a-intervention` da `main` `8db1a6d`, commit `66ade9f`, ADR 0026. Una richiesta pendente si apre nell'ispettore Live dal nodo in attesa, dall'orchestratore o dalla riga dell'agente, con lo stesso componente del dock (`PermissionRequest.tsx`). Per Claude si modificano il comando di `Bash` e percorso e testo di `Write`, `Edit`, `MultiEdit`; il main rivalida tipo, schema e percorso prima del `control_response`. Codex resta in sola lettura. `respond` restituisce `resolved | stale | invalid-edit | failed`.
+- **Decisioni.** Il renderer riceve il testo modificabile solo se coincide con la sua versione ripulita: con un segreto o un percorso personale dentro, la richiesta non si modifica. Un argomento modificato vale una volta ("Always in this session" non c'è). Una risposta che arriva dopo la chiusura, anche durante il controllo asincrono del percorso, è `stale` e non raggiunge la CLI. Come per la 5i.1, il goal comprendeva la UI: Claude ha fatto anche la 5i.2b.
+- **Problemi.** Il pannello di React Flow intercettava il clic sull'orchestratore e sui satelliti: `pointer-events: auto` sui nodi con `role='button'`. Il controllo "truthy" della vecchia risposta nel renderer avrebbe trattato qualunque esito come successo: ora si confronta l'enum. L'ispettore resta basso a 960×600 (5j.3): la richiesta sta in cima e il focus va sul primo campo.
+- **Verifiche.** `pnpm verify` verde (914 passati, 8 saltati); E2E `intervention.spec.ts` verde; suite mirate verdi tranne i visivi della mappa; impeccable pulito; prova reale con Codex 0.172 verde. **Non fatte:** prova reale con Claude Code (login OAuth scaduto, "OAuth session expired and could not be refreshed") ed E2E con le due CLI reali.
+
 ## 2026-12-01 — Audit delle dipendenze della PR #108
 
 - **Fatto.** Allineato `fix/5j5-ui-debt` a `main` dopo la #109, mantenendo i metodi IPC e i controlli dell’ispettore di entrambe le PR.

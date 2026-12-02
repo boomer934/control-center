@@ -25,6 +25,25 @@ overrides:
 # picomatch ReDoS (GHSA-fc5q-39xc-vjpf): only reachable through lint-staged (dev tool, matches our own
 # file names, never untrusted input, never shipped) and no patched version exists yet. Remove this
 # entry once picomatch has a fix. See docs/memoria/PROBLEMI_NOTI.md.
+#
+# node-gyp's tar (pinned to 7.5.21 above): every advisory below is fixed only in tar 8 (or in 7.5.24+,
+# which brings back GHSA-25mm-r35j-6hgm), and no node-gyp release supports tar 8 yet. node-gyp runs
+# only at install time to build packages/job-object and extracts nothing but the official Node
+# headers tarball, fetched over HTTPS and checked against SHASUMS256. It is never shipped. Remove
+# these entries when node-gyp moves to tar 8. See docs/memoria/PROBLEMI_NOTI.md.
 auditConfig:
   ignoreGhsas:
     - GHSA-fc5q-39xc-vjpf
+    - GHSA-3wwj-8j6r-q339
+    - GHSA-4pf9-5fpx-xmr6
+    - GHSA-7c32-79xj-j3jp
+    - GHSA-ffhw-4r4q-5cwv
+    - GHSA-gvrf-jx37-rjv5
+    - GHSA-hqgx-p3r3-2cfg
+    - GHSA-jmj2-9c5q-vw73
+    - GHSA-mhqm-9wj8-w7r4
+    - GHSA-mpg7-vg3p-wc3m
+    - GHSA-ph3c-p786-j4rp
+    - GHSA-qv2w-fc3h-pm27
+    - GHSA-rgjp-p5j7-w36x
+    - GHSA-wpwg-r92p-fjjh

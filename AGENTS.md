@@ -1,6 +1,6 @@
 # Control Center: istruzioni di progetto
 
-App desktop Electron (solo Windows fino alla v1) che mostra in tempo reale cosa fanno gli agenti AI sul progetto. Gli agenti sono Claude Code tramite la CLI ufficiale con `claude login` e i modelli locali Ollama. Accanto mostra l'infrastruttura locale (Docker, porte, GPU), MCP e skill, Git con checkpoint, e una Console Errori.
+App desktop Electron (solo Windows fino alla v1) che mostra in tempo reale cosa fanno gli agenti AI sul progetto. Gli agenti sono Claude Code tramite la CLI ufficiale con `claude login` e Codex; dalla Fase 7 anche altri harness via ACP e i modelli di qualsiasi inference engine (Ollama, llama.cpp, LM Studio…, vedi `docs/memoria/FASE_7.md`). Accanto mostra l'infrastruttura locale (Docker, porte, GPU), MCP e skill, Git con checkpoint, e una Console Errori.
 
 Il **cuore del prodotto è la Vista Live** (mappa + timeline + agenti). Oggi l'uso è personale, ma la repo è pensata per diventare open source (MIT): tutto deve poter essere pubblicato.
 
@@ -17,7 +17,7 @@ Il **cuore del prodotto è la Vista Live** (mappa + timeline + agenti). Oggi l'u
 apps/desktop/          app Electron (main, preload, renderer, e2e) — dalla Fase 3
 packages/event-schema  schema unificato AgentEvent (zod), normalizzatori, redazione dei segreti
 packages/fixtures      sessioni registrate e ripulite (sanitized/) con il loader
-packages/*             ipc-contract (Fase 3), hooks-bridge (4.1), project-model (5a), job-object (addon nativo, ADR 0022); mcp-bridge, ollama-client (in arrivo)
+packages/*             ipc-contract (Fase 3), hooks-bridge (4.1), project-model (5a), job-object (addon nativo, ADR 0022); mcp-bridge, inference-client (in arrivo, Fase 7)
 docs/memoria/          memoria di progetto (vedi sotto)
 docs/adr/              decisioni architetturali numerate
 design/                ricerca UX, direzioni estetiche, token, design system HTML
@@ -44,7 +44,7 @@ pnpm non è installato globalmente: si usa `npx pnpm@10.34.9 <comando>`, oppure 
    - nessuna telemetria verso l'esterno;
    - segreti mai in log, eventi, fixture o commit;
    - si committano solo le fixture ripulite (`packages/fixtures/sanitized/`).
-4. **Confini:** ogni dato che entra (IPC, hooks, stream-json, Ollama, file di config) passa da uno schema zod. Gli eventi hanno `schemaVersion`, e ogni cambio incompatibile richiede una migrazione.
+4. **Confini:** ogni dato che entra (IPC, hooks, stream-json, ACP, inference engine, file di config) passa da uno schema zod. Gli eventi hanno `schemaVersion`, e ogni cambio incompatibile richiede una migrazione.
 5. **Design system obbligatorio** nella UI: niente colori, spaziature o durate fuori dai token; gli stati semantici (idle, reading, writing, running, waiting-user, error, done) sono quelli di `docs/memoria/DESIGN.md`. Ogni PR di UI passa da impeccable.
 6. **Commit:** Conventional Commits con scope (vedi `commitlint.config.mjs`). Branch brevi `feat/…`, `fix/…`. Merge su `main` solo via PR con CI verde.
 7. **Dipendenze:** ogni nuova dipendenza di runtime richiede un'ADR in `docs/adr/`.

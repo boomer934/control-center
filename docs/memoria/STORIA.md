@@ -72,6 +72,13 @@
 - **Decisioni.** Nessuna release di node-gyp usa `tar` 8 (anche la 13.1.0 chiede `^7.5.7`), quindi niente aggiornamento di node-gyp né eccezione all'audit. La patch è la riga della PR upstream nodejs/node-gyp#3396: `tar` 8 non ha stream Node e l'estrazione degli header riceve il flusso scaricato con l'opzione `input`. Override e patch vanno tolti insieme quando node-gyp pubblica il passaggio a `tar` 8.
 - **Verifiche.** Senza patch, node-gyp con `tar` 8.0.5 fallisce a cache vuota («extract needs input or file»), come nel primo tentativo della #108. Con la patch: header di Node 26.8.1 scaricati, checksum verificato, 2810 file identici a quelli estratti da `tar` 7.5.21, `job_object.node` compilato; scaricati anche gli header di Electron 45.4.1 (percorso di `@electron/rebuild`). `pnpm audit --audit-level high` passa con quattro avvisi moderati; install con lockfile congelato riuscita.
 
+## 2026-12-02 — Fase 7 riscritta: harness e inference engine qualsiasi (Opus 5.5 · high)
+
+- **Fatto.** Su richiesta dell'utente la Fase 7 non è più "Agenti locali Ollama": l'app dovrà usare qualsiasi harness e qualsiasi inference engine. Specifica in [FASE_7.md](FASE_7.md); aggiornati `PIANO.md` (Fasi 6.3, 7, 8.4, 9 e goal), `CORSIE.md` (righe 7.0–7.7, onde G6a e G6b), `PROSSIMI_PASSI.md`, `GLOSSARIO.md`, `CLAUDE.md`, `AGENTS.md` e il README. Solo documentazione, nessun codice.
+- **Punto di partenza.** Oggi l'app parla solo con l'API nativa di Ollama su `127.0.0.1:11434` (`infra/snapshot.ts`, `infra/explain-error.ts`) e ha `provider: claude | codex | ollama` nello schema; un `llama-server` o LM Studio restano invisibili.
+- **Decisioni.** Due assi separati: inference engine sull'API OpenAI-compatibile, con le funzioni specifiche (VRAM, carica/scarica, metriche) come profili opzionali; harness nuovi solo via ACP, mentre Claude Code e Codex restano con gli adapter nativi. Dall'utente: D1 endpoint remoti ammessi solo aggiunti a mano, con avviso e chiave cifrata; D2 solo ACP, nessun livello "solo osservazione"; D3 dentro la v1.0, `ollama-client` non si scrive; D4 passo 0 con Gemini CLI, OpenCode, Qwen Code, Strata e Colibri (gli ultimi due da identificare e verificare). La parte Ollama della 6.3 passa alla 7.2; il numero dell'ADR si prende dopo il rebase.
+- **Da verificare al passo 0.** Che Strata e Colibri parlino ACP; che un engine locale esponga un'API compatibile Anthropic per far girare Claude Code (7.7), altrimenti Claude Code resta escluso dalla 7.7.
+
 ## 2026-12-01 — Audit delle dipendenze della PR #108
 
 - **Fatto.** Allineato `fix/5j5-ui-debt` a `main` dopo la #109, mantenendo i metodi IPC e i controlli dell’ispettore di entrambe le PR.

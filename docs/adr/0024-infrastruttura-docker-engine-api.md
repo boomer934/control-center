@@ -33,7 +33,9 @@ Vincoli già decisi nel piano: nessuna dipendenza nuova (niente dockerode), Engi
 - `GET /containers/json?all=1` (lista, al più 512 container);
 - `GET /containers/{id}/json` (nome, immagine, stato, `Tty`);
 - `POST /containers/{id}/start`, `/stop?t=10`, `/restart?t=10` (204 o 304 = fatto, 404 = `not-found`);
-- `GET /containers/{id}/logs?follow=1&stdout=1&stderr=1&tail=200`.
+- `GET /containers/{id}/logs?follow=1&stdout=1&stderr=1&tail=200&timestamps=1` (timestamp dalla 6.1).
+- `GET /containers/{id}/stats?stream=false` (CPU e RAM, dalla 6.1).
+- `GET /info` (dalla 6.1, solo `SystemTime` resta nel main per distinguere lo storico dalle righe nuove).
 
 Ogni risposta JSON ha un limite di 1 MiB e un timeout di 4 s (per le azioni vedi sotto); una richiesta chiusa prima della risposta o a metà corpo, o una risposta con cambio di protocollo, si chiude con un errore invece di restare in sospeso. Le letture concorrenti della lista condividono un solo `GET`, ma una lettura iniziata prima di un'azione non si condivide con le chiamate arrivate dopo e risponde con la revisione da cui era partita, più bassa di quella annunciata da `infra:changed`: il renderer tiene la lista con la revisione più alta. La revisione cresce quando cambia qualunque campo della lista (anche un nome o una porta); ogni finestra può avere al più 2 chiamate di lista aperte, oltre risponde `busy`; per i log il timeout vale fino alle intestazioni, poi lo stream vive finché non si chiude o lo si interrompe. La lista si valida voce per voce: una voce fuori schema si scarta, non tutta la lista. Nomi, immagini e stati passano da `cleanLabel` (una riga, niente sequenze di escape né caratteri di controllo, cartelle personali a `~`, segreti redatti, lunghezza limitata). `DOCKER_HOST` e i context di Docker non si leggono: solo la pipe predefinita di Docker Desktop.
 

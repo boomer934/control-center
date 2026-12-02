@@ -78,9 +78,16 @@ interface Subscription {
 
 interface ContainerLogScanner {
   scanner: TerminalErrorScanner;
-  seen: Partial<Record<DockerLogLine['stream'], string>>;
+  seen: LogPositions;
   viewers: number;
 }
+
+interface LogPosition {
+  timestamp: string;
+  index: number;
+}
+
+type LogPositions = Partial<Record<DockerLogLine['stream'], LogPosition>>;
 
 const code = (error: unknown) => (error instanceof DockerError ? error.code : 'failed');
 /** States in which the Engine is still moving the container. */
@@ -322,10 +329,10 @@ export function createDockerService(options: DockerServiceOptions) {
     subscriptions.set(subscription, { owner, controller });
     let target: DockerInspect;
     let stream: Awaited<ReturnType<DockerEngine['logs']>>;
-    let openedAt: string;
+    let openedAt: string | null = null;
     try {
       target = await engine.inspect(id, controller.signal);
-      openedAt = new Date().toISOString().replace('Z', '000000Z');
+      if (options.scanLogs) openedAt = await engine.systemTime(controller.signal).catch(() => null);
       stream = await engine.logs(id, controller.signal);
     } catch (error) {
       subscriptions.delete(subscription);
@@ -339,8 +346,9 @@ export function createDockerService(options: DockerServiceOptions) {
     }
 
     const decoder = createLogDecoder(target.tty, true);
-    const scanning = acquireLogScanner(target);
-    let pending: DecodedDockerLogLine[] = [];
+    const scanning = openedAt ? acquireLogScanner(target) : undefined;
+    const decoded: LogPositions = {};
+    let pending: Array<{ line: DockerLogLine; position?: LogPosition }> = [];
     let dropped = 0;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let lastPushAt: number | undefined;
@@ -352,16 +360,23 @@ export function createDockerService(options: DockerServiceOptions) {
       timer = undefined;
       const end = endReason ?? null;
       if (pending.length === 0 && dropped === 0 && end === null) return;
-      const lines = pending.map(({ stream, text }) => ({ stream, text }));
+      const lines = pending.map(({ line }) => line);
       const update = { subscription, lines, dropped, ended: end };
       if (scanning) {
         let fresh = '';
-        for (const { stream, timestamp, text } of pending) {
-          // History is displayed, never scanned. Concurrent subscribers to the same container
-          // can deliver the same stdout/stderr records, so share a cursor for each stream.
+        for (const {
+          line: { stream, text },
+          position,
+        } of pending) {
+          if (!position) continue;
           const previous = scanning.seen[stream];
-          if (!timestamp || timestamp <= openedAt || (previous && timestamp <= previous)) continue;
-          scanning.seen[stream] = timestamp;
+          if (
+            previous &&
+            (position.timestamp < previous.timestamp ||
+              (position.timestamp === previous.timestamp && position.index <= previous.index))
+          )
+            continue;
+          scanning.seen[stream] = position;
           fresh += text + '\n';
         }
         if (fresh) scanning.scanner.push(fresh);
@@ -376,8 +391,22 @@ export function createDockerService(options: DockerServiceOptions) {
       }
     };
     const add = (lines: DecodedDockerLogLine[]) => {
-      for (const line of lines) {
-        if (pending.length < LOG_LINES_PER_FLUSH) pending.push(line);
+      for (const { stream, text, timestamp } of lines) {
+        let position: LogPosition | undefined;
+        // Ordinals distinguish lines the Engine stamps at the same instant, including identical
+        // text. Count even lines dropped by the UI burst limit to keep parallel viewers aligned.
+        if (scanning && openedAt && timestamp && timestamp > openedAt) {
+          const previous = decoded[stream];
+          if (!previous || timestamp >= previous.timestamp) {
+            position = {
+              timestamp,
+              index: timestamp === previous?.timestamp ? previous.index + 1 : 0,
+            };
+            decoded[stream] = position;
+          }
+        }
+        if (pending.length < LOG_LINES_PER_FLUSH)
+          pending.push({ line: { stream, text }, ...(position ? { position } : {}) });
         else dropped += 1;
       }
       if (!timer && (pending.length > 0 || dropped > 0)) timer = setTimeout(flush, LOG_FLUSH_MS);

@@ -1,5 +1,12 @@
 # Storia del progetto
 
+## 2026-12-02 — Secondo riesame Docker 6.1
+
+- **Fatto.** Corretti i due rilievi sul commit `ef6fc42` della [PR #112](https://github.com/boomer934/control-center/pull/112#issuecomment-7352479149). Il cutoff viene da `SystemTime` dell'Engine. La deduplicazione usa l'ordine dentro ciascun timestamp per riportare anche le righe successive con la stessa ora.
+- **Decisioni.** `GET /info` sulla pipe con limite di risposta e timeout totale di 4 s. Se l'ora è indisponibile, i log restano visibili e lo stream non alimenta la Console.
+- **Verifiche.** Simulato uno scarto di −40 s e +40 s rispetto all'host, con stack trace a timestamp identico e due finestre. Su Docker Desktop 29.7.2 verificati log storici, un errore nuovo e assenza di duplicazione dopo riapertura.
+- **Problemi.** Restano riesame Claude e CI del nuovo commit.
+
 ## 2026-12-02 — Correzioni della revisione 6.1 Docker
 
 - **Fatto.** Corretti i sei rilievi Claude sulla [PR #112](https://github.com/boomer934/control-center/pull/112#issuecomment-7352182708). Il pannello chiude i log se il container sparisce e recupera il focus sul titolo se viene perso. Running usa il token semantico previsto.

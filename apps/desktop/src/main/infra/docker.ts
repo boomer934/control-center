@@ -341,6 +341,7 @@ export async function readDockerStats(
 export interface DockerEngine {
   list(signal?: AbortSignal): Promise<DockerContainer[]>;
   inspect(id: string, signal?: AbortSignal): Promise<DockerInspect>;
+  systemTime(signal: AbortSignal): Promise<string | null>;
   act(id: string, action: DockerAction): Promise<void>;
   /** The follow stream of a container's logs; the caller decodes it and aborts it. */
   logs(id: string, signal: AbortSignal): Promise<IncomingMessage>;
@@ -366,6 +367,11 @@ export function createDockerEngine(socketPath: string = DOCKER_PIPE): DockerEngi
         startedAt: State.StartedAt ?? '',
         tty: Config.Tty,
       };
+    },
+    async systemTime(signal) {
+      const deadline = AbortSignal.any([signal, AbortSignal.timeout(READ_TIMEOUT_MS)]);
+      const result = engineClock.safeParse(await getJson(socketPath, '/info', deadline));
+      return result.success ? normalizeDockerTime(result.data.SystemTime) : null;
     },
     async act(id, action) {
       const query = action === 'start' ? '' : `?t=${STOP_GRACE_S}`;
@@ -411,8 +417,17 @@ export interface DecodedDockerLogLine extends DockerLogLine {
   timestamp?: string;
 }
 
-const LOG_TIMESTAMP = /^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)(?:\.(\d{1,9}))?Z /;
-const MAX_TIMESTAMP_PREFIX = 31;
+const engineClock = z.object({ SystemTime: z.string().max(35) });
+const TIMESTAMP = /^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)(?:\.(\d{1,9}))?(Z|[+-]\d\d:\d\d)$/;
+const MAX_TIMESTAMP_PREFIX = 36;
+
+function normalizeDockerTime(value: string): string | null {
+  const stamp = TIMESTAMP.exec(value);
+  if (!stamp) return null;
+  const seconds = Date.parse(`${stamp[1]}${stamp[3]}`);
+  if (!Number.isFinite(seconds)) return null;
+  return `${new Date(seconds).toISOString().slice(0, -5)}.${(stamp[2] ?? '').padEnd(9, '0')}Z`;
+}
 
 export function createLogDecoder(tty: boolean, timestamps = false) {
   type Stream = DockerLogLine['stream'];
@@ -426,10 +441,17 @@ export function createLogDecoder(tty: boolean, timestamps = false) {
   let current: Stream | null = null;
 
   function line(stream: Stream, raw: string): DecodedDockerLogLine {
-    const stamp = timestamps ? LOG_TIMESTAMP.exec(raw) : null;
-    if (!stamp) return { stream, text: cleanLogText(raw.replace(/\r$/, '')) };
-    const timestamp = `${stamp[1]}.${(stamp[2] ?? '').padEnd(9, '0')}Z`;
-    return { stream, text: cleanLogText(raw.slice(stamp[0].length).replace(/\r$/, '')), timestamp };
+    const separator = timestamps ? raw.indexOf(' ') : -1;
+    const timestamp =
+      separator > 0 && separator < MAX_TIMESTAMP_PREFIX
+        ? normalizeDockerTime(raw.slice(0, separator))
+        : null;
+    const text = timestamp ? raw.slice(separator + 1) : raw;
+    return {
+      stream,
+      text: cleanLogText(text.replace(/\r$/, '')),
+      ...(timestamp ? { timestamp } : {}),
+    };
   }
 
   function text(stream: Stream, chunk: string, out: DecodedDockerLogLine[]): void {

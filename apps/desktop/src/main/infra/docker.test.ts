@@ -35,6 +35,14 @@ async function start(options?: Parameters<typeof startFakeDocker>[2]) {
 }
 
 describe('Docker Engine client', () => {
+  it('reads only the Engine clock from the fixed info endpoint and preserves nanoseconds', async () => {
+    const { engine, docker } = await start({ systemTime: '2026-12-02T18:00:00.1234567+01:00' });
+    await expect(engine.systemTime(AbortSignal.timeout(4_000))).resolves.toBe(
+      '2026-12-02T17:00:00.123456700Z',
+    );
+    expect(docker.requests).toEqual([{ method: 'GET', url: '/info' }]);
+  });
+
   it('uses the fixed stats path and validates the id before any request', async () => {
     const { path, docker } = await start();
     const signal = AbortSignal.timeout(4_000);

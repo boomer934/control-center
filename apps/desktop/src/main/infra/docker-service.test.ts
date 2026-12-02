@@ -50,6 +50,8 @@ async function setup(
     running?: boolean;
     initialLogs?: Buffer;
     scanLogs?: Parameters<typeof createDockerService>[0]['scanLogs'];
+    clockOffsetMs?: number;
+    systemTime?: string;
   } = {},
 ) {
   const { path } = fakeDockerPath();
@@ -75,29 +77,62 @@ function collect() {
 
 const until = (check: () => boolean) => vi.waitFor(() => expect(check()).toBe(true));
 
-it('scans a live log once across overlapping viewers and flushes it on the last close', async () => {
+it.each([-40_000, 40_000])(
+  'uses the Engine clock at %d ms skew and scans equal timestamps once across viewers',
+  async (clockOffsetMs) => {
+    const report = vi.fn();
+    const history = 'Error: historical error\n    at main (/srv/history.js:1:2)\n';
+    const { service, docker } = await setup({
+      clockOffsetMs,
+      initialLogs: logFrame('stderr', timestampedLogs(history, Date.now() + clockOffsetMs - 5_000)),
+      scanLogs: { cwd: process.cwd(), report },
+    });
+    const first = collect();
+    const second = collect();
+    const one = await service.subscribeLogs(OWNER, FAKE_WEB_ID, first.emit);
+    const two = await service.subscribeLogs(OWNER + 1, FAKE_WEB_ID, second.emit);
+    if (typeof one === 'string' || typeof two === 'string')
+      throw new Error('Expected both streams');
+    const timestamp = new Date(Date.now() + clockOffsetMs).toISOString().replace('Z', '000001Z');
+    const text = ['Starting worker', 'Error: container scan', '    at main (/srv/app.js:1:2)'];
+    docker?.writeLogs(
+      FAKE_WEB_ID,
+      logFrame('stderr', text.map((line) => `${timestamp} ${line}\n`).join('')),
+    );
+    const output = (view: ReturnType<typeof collect>) =>
+      view.updates.flatMap(({ lines }) => lines.map(({ text }) => text));
+    await until(() => output(first).length === 5 && output(second).length === 5);
+    expect(report).not.toHaveBeenCalled();
+    expect(output(first)).toEqual([...history.trimEnd().split('\n'), ...text]);
+    service.unsubscribeLogs(OWNER, one.subscription);
+    service.unsubscribeLogs(OWNER + 1, two.subscription);
+    expect(report).toHaveBeenCalledTimes(1);
+    expect(report).toHaveBeenCalledWith(
+      expect.objectContaining({ id: FAKE_WEB_ID, name: 'shop-web-1' }),
+      expect.objectContaining({
+        origin: 'docker',
+        message: 'Error: container scan',
+        frames: [expect.objectContaining({ line: 1, column: 2 })],
+      }),
+      expect.any(Date),
+    );
+  },
+);
+
+it('still streams logs when the Engine cannot provide a valid clock', async () => {
   const report = vi.fn();
-  const { service, docker } = await setup({ scanLogs: { cwd: process.cwd(), report } });
-  const first = collect();
-  const second = collect();
-  const one = await service.subscribeLogs(OWNER, FAKE_WEB_ID, first.emit);
-  const two = await service.subscribeLogs(OWNER + 1, FAKE_WEB_ID, second.emit);
-  if (typeof one === 'string' || typeof two === 'string') throw new Error('Expected both streams');
-  docker?.writeLogs(
-    FAKE_WEB_ID,
-    logFrame('stderr', timestampedLogs('Error: container scan\n    at main (/srv/app.js:1:2)\n')),
-  );
-  await until(() => first.updates.length === 1 && second.updates.length === 1);
+  const { service, docker } = await setup({
+    systemTime: 'unavailable',
+    scanLogs: { cwd: process.cwd(), report },
+  });
+  const view = collect();
+  const result = await service.subscribeLogs(OWNER, FAKE_WEB_ID, view.emit);
+  if (typeof result === 'string') throw new Error('Expected a log stream');
+  docker?.writeLogs(FAKE_WEB_ID, logFrame('stderr', timestampedLogs('Error: container scan\n')));
+  await until(() => view.updates.length === 1);
+  expect(view.updates[0]?.lines).toEqual([{ stream: 'stderr', text: 'Error: container scan' }]);
+  service.unsubscribeLogs(OWNER, result.subscription);
   expect(report).not.toHaveBeenCalled();
-  expect(first.updates[0]?.lines[0]).toEqual({ stream: 'stderr', text: 'Error: container scan' });
-  service.unsubscribeLogs(OWNER, one.subscription);
-  service.unsubscribeLogs(OWNER + 1, two.subscription);
-  expect(report).toHaveBeenCalledTimes(1);
-  expect(report).toHaveBeenCalledWith(
-    expect.objectContaining({ id: FAKE_WEB_ID, name: 'shop-web-1' }),
-    expect.objectContaining({ origin: 'docker', message: 'Error: container scan' }),
-    expect.any(Date),
-  );
 });
 
 describe('container list', () => {
@@ -239,6 +274,7 @@ describe('container actions', () => {
     let finish: (() => void) | undefined;
     const engine: DockerEngine = {
       list: async () => [],
+      systemTime: async () => null,
       inspect: async (id) => ({
         id,
         name: 'slow',
@@ -300,6 +336,7 @@ function stubEngine() {
   let act: () => Promise<void> = async () => undefined;
   const engine: DockerEngine = {
     list: () => new Promise((resolve) => lists.push(resolve)),
+    systemTime: async () => null,
     inspect: async (id) => {
       last = states.shift() ?? last;
       const [state, startedAt] = last;
@@ -614,6 +651,7 @@ function stubLogs() {
   const stream = new PassThrough();
   const engine: DockerEngine = {
     list: async () => [],
+    systemTime: async () => null,
     inspect: async (id) => ({
       id,
       name: 'web',

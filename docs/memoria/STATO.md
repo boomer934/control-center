@@ -179,7 +179,7 @@ Dal 2026-11-17 il lavoro va su due corsie parallele, Claude e Codex (ripartizion
 ### Corsia Codex
 
 - **6.1 Docker (2026-12-02):** Infra mostra container, stato, CPU e RAM. Il polling attende 5 s dal termine del ciclo con la vista visibile. Log a seguire e scanner per i soli errori nuovi, con fonte `docker:<nome> (<id breve>)`. Sola lettura di default. Azioni abilitate da Settings e sempre confermate dal main.
-- **Resta:** riesame Claude e CI della [PR #112](https://github.com/boomer934/control-center/pull/112) dopo le sei correzioni della revisione `high`. Segue 6.2 Porte (`gpt-6.2-sol` · medium, `feat/6-2-ports`).
+- **Resta:** riesame Claude e CI della [PR #112](https://github.com/boomer934/control-center/pull/112). Dopo i sei rilievi iniziali, corretti anche il confronto fra orologi diversi e le righe con timestamp identico. Segue 6.2 Porte (`gpt-6.2-sol` · medium, `feat/6-2-ports`).
 
 - **Revisione incrociata 5j.1 (2026-12-01):** [PR #104, commento Codex con seconda opinione Astra high](https://github.com/boomer934/control-center/pull/104#issuecomment-7317779692), **non unire** (2 P1, 3 P2, 2 P3). Il verdetto riguarda `64ef382`; `e37bdf1` aggiorna solo la memoria. I rilievi sono stati trattati in `b5aeef2` prima del merge della PR #104. `verify`: 739 passati e 7 saltati; E2E mirati: 35 passati e 2 saltati; 2 smoke con le CLI reali, sonda di compatibilità e 11 E2E del pacchetto verdi.
 

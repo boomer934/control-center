@@ -60,6 +60,8 @@ export async function startFakeDocker(
     actionStatus?: number;
     stats?: unknown;
     statsDelayMs?: number;
+    clockOffsetMs?: number;
+    systemTime?: string;
   } = {},
 ) {
   let containers = [...initial];
@@ -73,6 +75,13 @@ export async function startFakeDocker(
       res.writeHead(status, body === undefined ? {} : { 'Content-Type': 'application/json' });
       res.end(body === undefined ? undefined : JSON.stringify(body));
     };
+    if (req.method === 'GET' && url === '/info') {
+      return send(200, {
+        SystemTime:
+          options.systemTime ?? new Date(Date.now() + (options.clockOffsetMs ?? 0)).toISOString(),
+        Name: 'test-engine',
+      });
+    }
     if (req.method === 'GET' && url === '/containers/json?all=1') {
       send(
         200,

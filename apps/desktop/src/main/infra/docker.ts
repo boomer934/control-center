@@ -383,7 +383,7 @@ export function createDockerEngine(socketPath: string = DOCKER_PIPE): DockerEngi
     async logs(id, signal) {
       const response = await open(socketPath, {
         method: 'GET',
-        path: `${containerPath(id)}/logs?follow=1&stdout=1&stderr=1&tail=${LOG_TAIL}`,
+        path: `${containerPath(id)}/logs?follow=1&stdout=1&stderr=1&tail=${LOG_TAIL}&timestamps=1`,
         // the stream lives until aborted; the timeout covers only the answer's headers
         timeoutMs: READ_TIMEOUT_MS,
         headersOnly: true,
@@ -406,8 +406,17 @@ export function createDockerEngine(socketPath: string = DOCKER_PIPE): DockerEngi
  * reserved bytes or a size over `MAX_LOG_FRAME` throws, and so does `end()` in the middle of a
  * frame: the caller ends the subscription as `failed`.
  */
-export function createLogDecoder(tty: boolean) {
+export interface DecodedDockerLogLine extends DockerLogLine {
+  /** UTC RFC3339 with nine fractional digits, so lexical order preserves nanoseconds. */
+  timestamp?: string;
+}
+
+const LOG_TIMESTAMP = /^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)(?:\.(\d{1,9}))?Z /;
+const MAX_TIMESTAMP_PREFIX = 31;
+
+export function createLogDecoder(tty: boolean, timestamps = false) {
   type Stream = DockerLogLine['stream'];
+  const maxPartial = MAX_LOG_LINE + (timestamps ? MAX_TIMESTAMP_PREFIX : 0);
   const state = {
     stdout: { decoder: new StringDecoder('utf8'), partial: '', skipping: false },
     stderr: { decoder: new StringDecoder('utf8'), partial: '', skipping: false },
@@ -416,24 +425,31 @@ export function createLogDecoder(tty: boolean) {
   let remaining = 0;
   let current: Stream | null = null;
 
-  function text(stream: Stream, chunk: string, out: DockerLogLine[]): void {
+  function line(stream: Stream, raw: string): DecodedDockerLogLine {
+    const stamp = timestamps ? LOG_TIMESTAMP.exec(raw) : null;
+    if (!stamp) return { stream, text: cleanLogText(raw.replace(/\r$/, '')) };
+    const timestamp = `${stamp[1]}.${(stamp[2] ?? '').padEnd(9, '0')}Z`;
+    return { stream, text: cleanLogText(raw.slice(stamp[0].length).replace(/\r$/, '')), timestamp };
+  }
+
+  function text(stream: Stream, chunk: string, out: DecodedDockerLogLine[]): void {
     const s = state[stream];
     const parts = (s.partial + chunk).split('\n');
     s.partial = parts.pop() ?? '';
     for (const part of parts) {
       if (s.skipping) s.skipping = false;
-      else out.push({ stream, text: cleanLogText(part.replace(/\r$/, '')) });
+      else out.push(line(stream, part));
     }
-    if (s.partial.length > MAX_LOG_LINE) {
-      if (!s.skipping) out.push({ stream, text: cleanLogText(s.partial) });
+    if (s.partial.length > maxPartial) {
+      if (!s.skipping) out.push(line(stream, s.partial));
       s.partial = '';
       s.skipping = true;
     }
   }
 
   return {
-    push(chunk: Buffer): DockerLogLine[] {
-      const out: DockerLogLine[] = [];
+    push(chunk: Buffer): DecodedDockerLogLine[] {
+      const out: DecodedDockerLogLine[] = [];
       if (tty) {
         text('stdout', state.stdout.decoder.write(chunk), out);
         return out;
@@ -463,14 +479,14 @@ export function createLogDecoder(tty: boolean) {
       return out;
     },
     /** The last line without a newline, when the stream ends; throws in the middle of a frame. */
-    end(): DockerLogLine[] {
+    end(): DecodedDockerLogLine[] {
       if (header.length > 0 || remaining > 0)
         throw new DockerError('failed', 'Log stream cut inside a frame');
-      const out: DockerLogLine[] = [];
+      const out: DecodedDockerLogLine[] = [];
       for (const stream of ['stdout', 'stderr'] as const) {
         const s = state[stream];
         const rest = s.partial + s.decoder.end();
-        if (rest && !s.skipping) out.push({ stream, text: cleanLogText(rest.replace(/\r$/, '')) });
+        if (rest && !s.skipping) out.push(line(stream, rest));
         s.partial = '';
       }
       return out;

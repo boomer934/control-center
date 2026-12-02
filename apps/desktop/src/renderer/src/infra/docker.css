@@ -77,7 +77,7 @@
 }
 
 .docker-state[data-state='running'] {
-  color: var(--st-done);
+  color: var(--st-running);
 }
 
 .docker-metric {

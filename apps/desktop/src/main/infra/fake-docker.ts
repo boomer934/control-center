@@ -44,10 +44,23 @@ export function logFrame(stream: 'stdout' | 'stderr', text: string | Buffer): Bu
   return Buffer.concat([header, payload]);
 }
 
+export function timestampedLogs(text: string, start = Date.now()): string {
+  const seconds = new Date(start).toISOString().slice(0, -1);
+  return text
+    .split('\n')
+    .map((line, index) => (line ? `${seconds}${String(index + 1).padStart(6, '0')}Z ${line}` : ''))
+    .join('\n');
+}
+
 export async function startFakeDocker(
   path: string,
   initial: FakeContainer[],
-  options: { initialLogs?: Buffer; actionStatus?: number; stats?: unknown } = {},
+  options: {
+    initialLogs?: Buffer;
+    actionStatus?: number;
+    stats?: unknown;
+    statsDelayMs?: number;
+  } = {},
 ) {
   let containers = [...initial];
   const requests: FakeDockerRequest[] = [];
@@ -82,15 +95,21 @@ export async function startFakeDocker(
       });
     }
     if (req.method === 'GET' && verb === 'stats' && match[3] === '?stream=false') {
-      return send(
-        200,
-        options.stats ?? {
-          id,
-          cpu_stats: { cpu_usage: { total_usage: 150 }, system_cpu_usage: 2_000, online_cpus: 4 },
-          precpu_stats: { cpu_usage: { total_usage: 100 }, system_cpu_usage: 1_000 },
-          memory_stats: { usage: 80 * 1024 ** 2, stats: { inactive_file: 16 * 1024 ** 2 } },
-        },
-      );
+      const sample = () =>
+        send(
+          200,
+          options.stats ?? {
+            id,
+            cpu_stats: { cpu_usage: { total_usage: 150 }, system_cpu_usage: 2_000, online_cpus: 4 },
+            precpu_stats: { cpu_usage: { total_usage: 100 }, system_cpu_usage: 1_000 },
+            memory_stats: { usage: 80 * 1024 ** 2, stats: { inactive_file: 16 * 1024 ** 2 } },
+          },
+        );
+      if (options.statsDelayMs) {
+        const timer = setTimeout(sample, options.statsDelayMs);
+        res.once('close', () => clearTimeout(timer));
+      } else sample();
+      return;
     }
     if (req.method === 'POST' && (verb === 'start' || verb === 'stop' || verb === 'restart')) {
       const status = options.actionStatus ?? 204;

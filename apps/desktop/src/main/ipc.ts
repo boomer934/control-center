@@ -311,10 +311,10 @@ export function registerIpc(
     changed: (revision) => emit(contract.infra.changed, { revision }),
     scanLogs: {
       cwd: projectRoot,
-      report: (error, at) =>
+      report: (container, error, at) =>
         errors.store.record({
           origin: 'child',
-          source: error.origin,
+          source: `${error.origin}:${container.name.slice(0, 170)} (${container.id.slice(0, 12)})`,
           kind: 'child-stderr',
           name: 'ContainerLogError',
           message: error.message,

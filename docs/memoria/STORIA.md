@@ -1,5 +1,12 @@
 # Storia del progetto
 
+## 2026-12-02 — Correzioni della revisione 6.1 Docker
+
+- **Fatto.** Corretti i sei rilievi Claude sulla [PR #112](https://github.com/boomer934/control-center/pull/112#issuecomment-7352182708). Il pannello chiude i log se il container sparisce e recupera il focus sul titolo se viene perso. Running usa il token semantico previsto.
+- **Decisioni.** Il pannello mostra lo storico Docker. Lo scanner usa i timestamp dell'Engine per analizzare solo le righe nuove e condivide la posizione per stdout/stderr tra le finestre. All'ultima chiusura svuota i dati già ricevuti. La Console distingue i container con nome e id breve. I cicli ordinari di polling restano distanziati di 5 s anche con più gruppi di metriche.
+- **Verifiche.** 29 E2E Infra e sicurezza. Su Docker Desktop 29.7.2 lo storico è visibile, la Console registra un errore nuovo una sola volta e riaprire i log conserva conteggio e orario. Impeccable senza rilievi, colore Running verificato in tema chiaro e scuro.
+- **Problemi.** Restano riesame Claude e CI sul nuovo commit.
+
 ## 2026-12-02 — 6.1 Docker
 
 - **Fatto.** Pannello Docker in Infra su `feat/6-1-docker`, da `origin/main` `8db1a6d`. Elenco, stato, CPU, RAM e log in streaming. Azioni spente di default e, dopo l'abilitazione in Settings, confermate ogni volta dal main.

@@ -14,16 +14,14 @@ export function useDockerContainers() {
     const api = window.api.infra;
     let active = true;
     let busy = false;
-    let queued = false;
     let revision = 0;
     let generation = 0;
+    let timer: number | undefined;
 
     async function refresh() {
+      window.clearTimeout(timer);
       if (!active || document.hidden) return;
-      if (busy) {
-        queued = true;
-        return;
-      }
+      if (busy) return;
       busy = true;
       const current = generation;
       const canPublish = () => active && !document.hidden && generation === current;
@@ -58,10 +56,8 @@ export function useDockerContainers() {
         }
       } finally {
         busy = false;
-        if (queued) {
-          queued = false;
-          void refresh();
-        }
+        if (active && !document.hidden)
+          timer = window.setTimeout(() => void refresh(), generation === current ? REFRESH_MS : 0);
       }
     }
 
@@ -73,15 +69,14 @@ export function useDockerContainers() {
     });
     const visibilityChanged = () => {
       generation += 1;
-      if (!document.hidden) void refresh();
+      void refresh();
     };
     document.addEventListener('visibilitychange', visibilityChanged);
-    const timer = window.setInterval(() => void refresh(), REFRESH_MS);
     void refresh();
     return () => {
       active = false;
       stop();
-      window.clearInterval(timer);
+      window.clearTimeout(timer);
       document.removeEventListener('visibilitychange', visibilityChanged);
     };
   }, []);

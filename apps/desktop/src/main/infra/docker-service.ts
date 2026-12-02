@@ -16,8 +16,14 @@ import type {
   DockerLogsSubscribeResult,
   DockerLogsUpdate,
 } from '@control-center/ipc-contract';
-import { DockerError, createLogDecoder, type DockerEngine, type DockerInspect } from './docker';
-import { createTerminalErrorScanner } from '../terminal/errors';
+import {
+  DockerError,
+  createLogDecoder,
+  type DecodedDockerLogLine,
+  type DockerEngine,
+  type DockerInspect,
+} from './docker';
+import { createTerminalErrorScanner, type TerminalErrorScanner } from '../terminal/errors';
 import type { ErrorDraft } from '@control-center/event-schema';
 import type { InfraSettingsStore } from './settings';
 
@@ -38,7 +44,7 @@ export interface DockerServiceOptions {
   confirm(owner: number, request: ContainerActionRequest, signal: AbortSignal): Promise<boolean>;
   /** The container list changed (after an action): the renderer reloads it. */
   changed(revision: number): void;
-  scanLogs?: { cwd: string; report(error: ErrorDraft, at: Date): void };
+  scanLogs?: { cwd: string; report(container: DockerInspect, error: ErrorDraft, at: Date): void };
   /** Tests only: shorter waits than `ACTION_TIMING`. */
   timing?: Partial<typeof ACTION_TIMING>;
 }
@@ -68,6 +74,12 @@ export const LOG_LINES_PER_FLUSH = 200;
 interface Subscription {
   owner: number;
   controller: AbortController;
+}
+
+interface ContainerLogScanner {
+  scanner: TerminalErrorScanner;
+  seen: Partial<Record<DockerLogLine['stream'], string>>;
+  viewers: number;
 }
 
 const code = (error: unknown) => (error instanceof DockerError ? error.code : 'failed');
@@ -114,6 +126,29 @@ export function createDockerService(options: DockerServiceOptions) {
   let listing: { generation: number; result: Promise<DockerContainersResult> } | undefined;
   const listCalls = new Map<number, number>();
   const subscriptions = new Map<string, Subscription>();
+  const logScanners = new Map<string, ContainerLogScanner>();
+
+  function acquireLogScanner(container: DockerInspect): ContainerLogScanner | undefined {
+    const config = options.scanLogs;
+    if (!config) return undefined;
+    let entry = logScanners.get(container.id);
+    if (!entry) {
+      entry = {
+        scanner: createTerminalErrorScanner(
+          config.cwd,
+          (errors, at) => {
+            for (const error of errors) config.report(container, error, at);
+          },
+          { origin: 'docker' },
+        ),
+        seen: {},
+        viewers: 0,
+      };
+      logScanners.set(container.id, entry);
+    }
+    entry.viewers += 1;
+    return entry;
+  }
 
   const ownedBy = (owner: number) =>
     [...subscriptions.values()].filter((s) => s.owner === owner).length;
@@ -287,8 +322,10 @@ export function createDockerService(options: DockerServiceOptions) {
     subscriptions.set(subscription, { owner, controller });
     let target: DockerInspect;
     let stream: Awaited<ReturnType<DockerEngine['logs']>>;
+    let openedAt: string;
     try {
       target = await engine.inspect(id, controller.signal);
+      openedAt = new Date().toISOString().replace('Z', '000000Z');
       stream = await engine.logs(id, controller.signal);
     } catch (error) {
       subscriptions.delete(subscription);
@@ -301,18 +338,9 @@ export function createDockerService(options: DockerServiceOptions) {
       return 'unavailable';
     }
 
-    const decoder = createLogDecoder(target.tty);
-    const scanning = options.scanLogs;
-    const scanner =
-      scanning &&
-      createTerminalErrorScanner(
-        scanning.cwd,
-        (errors, at) => {
-          for (const error of errors) scanning.report(error, at);
-        },
-        { origin: 'docker' },
-      );
-    let pending: DockerLogLine[] = [];
+    const decoder = createLogDecoder(target.tty, true);
+    const scanning = acquireLogScanner(target);
+    let pending: DecodedDockerLogLine[] = [];
     let dropped = 0;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let lastPushAt: number | undefined;
@@ -324,20 +352,30 @@ export function createDockerService(options: DockerServiceOptions) {
       timer = undefined;
       const end = endReason ?? null;
       if (pending.length === 0 && dropped === 0 && end === null) return;
-      const update = { subscription, lines: pending, dropped, ended: end };
+      const lines = pending.map(({ stream, text }) => ({ stream, text }));
+      const update = { subscription, lines, dropped, ended: end };
+      if (scanning) {
+        let fresh = '';
+        for (const { stream, timestamp, text } of pending) {
+          // History is displayed, never scanned. Concurrent subscribers to the same container
+          // can deliver the same stdout/stderr records, so share a cursor for each stream.
+          const previous = scanning.seen[stream];
+          if (!timestamp || timestamp <= openedAt || (previous && timestamp <= previous)) continue;
+          scanning.seen[stream] = timestamp;
+          fresh += text + '\n';
+        }
+        if (fresh) scanning.scanner.push(fresh);
+      }
       pending = [];
       dropped = 0;
       lastPushAt = Date.now();
-      if (update.lines.length)
-        scanner?.push(update.lines.map(({ text }) => text).join('\n') + '\n');
       emit(update);
       if (end !== null) {
-        scanner?.flush();
         subscriptions.delete(subscription);
         controller.abort();
       }
     };
-    const add = (lines: DockerLogLine[]) => {
+    const add = (lines: DecodedDockerLogLine[]) => {
       for (const line of lines) {
         if (pending.length < LOG_LINES_PER_FLUSH) pending.push(line);
         else dropped += 1;
@@ -348,7 +386,11 @@ export function createDockerService(options: DockerServiceOptions) {
     const discard = () => {
       if (timer) clearTimeout(timer);
       timer = undefined;
-      scanner?.dispose();
+      if (scanning && --scanning.viewers === 0) {
+        scanning.scanner.flush();
+        scanning.scanner.dispose();
+        logScanners.delete(id);
+      }
       subscriptions.delete(subscription);
     };
     const finish = (reason: NonNullable<DockerLogsUpdate['ended']>) => {

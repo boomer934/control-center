@@ -23,6 +23,7 @@ import {
   fakeDockerPath,
   logFrame,
   startFakeDocker,
+  timestampedLogs,
   type FakeDocker,
 } from './fake-docker';
 
@@ -48,6 +49,7 @@ async function setup(
     ) => Promise<boolean>;
     running?: boolean;
     initialLogs?: Buffer;
+    scanLogs?: Parameters<typeof createDockerService>[0]['scanLogs'];
   } = {},
 ) {
   const { path } = fakeDockerPath();
@@ -60,6 +62,7 @@ async function setup(
     settings: { get: async () => settings },
     confirm,
     changed,
+    ...(options.scanLogs ? { scanLogs: options.scanLogs } : {}),
   });
   services.push(service);
   return { service, settings, confirm, changed, docker };
@@ -71,6 +74,31 @@ function collect() {
 }
 
 const until = (check: () => boolean) => vi.waitFor(() => expect(check()).toBe(true));
+
+it('scans a live log once across overlapping viewers and flushes it on the last close', async () => {
+  const report = vi.fn();
+  const { service, docker } = await setup({ scanLogs: { cwd: process.cwd(), report } });
+  const first = collect();
+  const second = collect();
+  const one = await service.subscribeLogs(OWNER, FAKE_WEB_ID, first.emit);
+  const two = await service.subscribeLogs(OWNER + 1, FAKE_WEB_ID, second.emit);
+  if (typeof one === 'string' || typeof two === 'string') throw new Error('Expected both streams');
+  docker?.writeLogs(
+    FAKE_WEB_ID,
+    logFrame('stderr', timestampedLogs('Error: container scan\n    at main (/srv/app.js:1:2)\n')),
+  );
+  await until(() => first.updates.length === 1 && second.updates.length === 1);
+  expect(report).not.toHaveBeenCalled();
+  expect(first.updates[0]?.lines[0]).toEqual({ stream: 'stderr', text: 'Error: container scan' });
+  service.unsubscribeLogs(OWNER, one.subscription);
+  service.unsubscribeLogs(OWNER + 1, two.subscription);
+  expect(report).toHaveBeenCalledTimes(1);
+  expect(report).toHaveBeenCalledWith(
+    expect.objectContaining({ id: FAKE_WEB_ID, name: 'shop-web-1' }),
+    expect.objectContaining({ origin: 'docker', message: 'Error: container scan' }),
+    expect.any(Date),
+  );
+});
 
 describe('container list', () => {
   it('answers unavailable, not an error, when no Engine is there', async () => {
@@ -506,7 +534,7 @@ describe('log subscriptions', () => {
     ]);
     expect(updates.every((u) => u.subscription === result.subscription)).toBe(true);
     expect(docker?.requests.at(-1)?.url).toBe(
-      `/containers/${FAKE_WEB_ID}/logs?follow=1&stdout=1&stderr=1&tail=200`,
+      `/containers/${FAKE_WEB_ID}/logs?follow=1&stdout=1&stderr=1&tail=200&timestamps=1`,
     );
     docker?.endLogs(FAKE_WEB_ID);
     await until(() => updates.at(-1)?.ended === 'stopped');

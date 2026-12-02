@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type {
   DockerAction,
   DockerActionResult,
@@ -44,6 +44,7 @@ export function DockerView() {
   const [notice, setNotice] = useState('');
   const [logId, setLogId] = useState<string>();
   const logTrigger = useRef<HTMLButtonElement>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
 
   useEffect(() => {
     let active = true;
@@ -71,10 +72,15 @@ export function DockerView() {
 
   const containers = list?.status === 'ok' ? list.containers : [];
   const logContainer = containers.find(({ id }) => id === logId);
+  useLayoutEffect(() => {
+    if (!logId || logContainer) return;
+    if (document.activeElement === document.body) heading.current?.focus();
+    setLogId(undefined);
+  }, [logContainer, logId]);
   return (
     <section className="docker-view" aria-labelledby="docker-title">
       <header className="docker-title">
-        <h1 className="shell-title" id="docker-title">
+        <h1 ref={heading} className="shell-title" id="docker-title" tabIndex={-1}>
           Docker
         </h1>
         <a href="#/settings">Container action settings</a>

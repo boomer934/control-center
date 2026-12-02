@@ -87,6 +87,14 @@ export const DockerContainersResultSchema = z.discriminatedUnion('status', [
 ]);
 export type DockerContainersResult = z.infer<typeof DockerContainersResultSchema>;
 
+export const DockerStatsRequestSchema = z.strictObject({ id: DockerContainerIdSchema });
+export const DockerStatsSchema = z.strictObject({
+  cpuPercent: z.number().nonnegative().nullable(),
+  memoryBytes: count.nullable(),
+});
+export const DockerStatsResultSchema = DockerStatsSchema.nullable();
+export type DockerStats = z.infer<typeof DockerStatsSchema>;
+
 export const DOCKER_ACTIONS = ['start', 'stop', 'restart'] as const;
 export type DockerAction = (typeof DOCKER_ACTIONS)[number];
 

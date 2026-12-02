@@ -10,6 +10,7 @@ import {
   type DockerAction,
   type DockerContainer,
   type DockerLogLine,
+  type DockerStats,
 } from '@control-center/ipc-contract';
 import { makeTextCleaner } from '@control-center/event-schema';
 import { z } from 'zod';
@@ -266,9 +267,81 @@ async function getJson(socketPath: string, path: string, signal?: AbortSignal): 
 
 const containerPath = (id: string) => `/containers/${DockerContainerIdSchema.parse(id)}`;
 
+const counter = z.int().nonnegative();
+// Linux CPU counters are nanoseconds and can exceed JS's safe-integer range on long uptimes.
+const cpuCounter = z.number().nonnegative();
+const cpuSample = z.object({
+  cpu_usage: z
+    .object({ total_usage: cpuCounter, percpu_usage: z.array(cpuCounter).optional() })
+    .optional(),
+  system_cpu_usage: cpuCounter.optional(),
+  online_cpus: counter.optional(),
+});
+const engineStats = z.object({
+  id: DockerContainerIdSchema,
+  read: z.string().optional(),
+  preread: z.string().optional(),
+  num_procs: counter.optional(),
+  cpu_stats: cpuSample,
+  precpu_stats: cpuSample,
+  memory_stats: z.object({
+    usage: counter.optional(),
+    privateworkingset: counter.optional(),
+    stats: z
+      .object({ total_inactive_file: counter.optional(), inactive_file: counter.optional() })
+      .optional(),
+  }),
+});
+
+export async function readDockerStats(
+  socketPath: string,
+  id: string,
+  signal: AbortSignal,
+): Promise<DockerStats | null> {
+  const parsed = engineStats.safeParse(
+    await getJson(socketPath, `${containerPath(id)}/stats?stream=false`, signal),
+  );
+  if (!parsed.success || parsed.data.id !== id) return null;
+  const {
+    cpu_stats: cpu,
+    precpu_stats: previous,
+    memory_stats: memory,
+    num_procs,
+    read,
+    preread,
+  } = parsed.data;
+  const used = cpu.cpu_usage?.total_usage;
+  const before = previous.cpu_usage?.total_usage;
+  const cpus = cpu.online_cpus || cpu.cpu_usage?.percpu_usage?.length || 0;
+  const system = cpu.system_cpu_usage;
+  const previousSystem = previous.system_cpu_usage;
+  let cpuPercent: number | null = null;
+  if (used !== undefined && before !== undefined && used >= before) {
+    if (system !== undefined && previousSystem && system > previousSystem && cpus > 0) {
+      cpuPercent = ((used - before) / (system - previousSystem)) * cpus * 100;
+    } else if (num_procs && read && preread && !preread.startsWith('0001-')) {
+      const intervals = (Date.parse(read) - Date.parse(preread)) * 10_000 * num_procs;
+      if (intervals > 0) cpuPercent = ((used - before) / intervals) * 100;
+    }
+  }
+  const inactive = memory.stats?.total_inactive_file ?? memory.stats?.inactive_file;
+  const memoryBytes =
+    memory.privateworkingset ??
+    (memory.usage === undefined
+      ? null
+      : inactive !== undefined && inactive < memory.usage
+        ? memory.usage - inactive
+        : memory.usage);
+  return {
+    cpuPercent: cpuPercent !== null && Number.isFinite(cpuPercent) ? cpuPercent : null,
+    memoryBytes,
+  };
+}
+
 export interface DockerEngine {
   list(signal?: AbortSignal): Promise<DockerContainer[]>;
   inspect(id: string, signal?: AbortSignal): Promise<DockerInspect>;
+  systemTime(signal: AbortSignal): Promise<string | null>;
   act(id: string, action: DockerAction): Promise<void>;
   /** The follow stream of a container's logs; the caller decodes it and aborts it. */
   logs(id: string, signal: AbortSignal): Promise<IncomingMessage>;
@@ -295,6 +368,11 @@ export function createDockerEngine(socketPath: string = DOCKER_PIPE): DockerEngi
         tty: Config.Tty,
       };
     },
+    async systemTime(signal) {
+      const deadline = AbortSignal.any([signal, AbortSignal.timeout(READ_TIMEOUT_MS)]);
+      const result = engineClock.safeParse(await getJson(socketPath, '/info', deadline));
+      return result.success ? normalizeDockerTime(result.data.SystemTime) : null;
+    },
     async act(id, action) {
       const query = action === 'start' ? '' : `?t=${STOP_GRACE_S}`;
       const response = await open(socketPath, {
@@ -311,7 +389,7 @@ export function createDockerEngine(socketPath: string = DOCKER_PIPE): DockerEngi
     async logs(id, signal) {
       const response = await open(socketPath, {
         method: 'GET',
-        path: `${containerPath(id)}/logs?follow=1&stdout=1&stderr=1&tail=${LOG_TAIL}`,
+        path: `${containerPath(id)}/logs?follow=1&stdout=1&stderr=1&tail=${LOG_TAIL}&timestamps=1`,
         // the stream lives until aborted; the timeout covers only the answer's headers
         timeoutMs: READ_TIMEOUT_MS,
         headersOnly: true,
@@ -334,8 +412,26 @@ export function createDockerEngine(socketPath: string = DOCKER_PIPE): DockerEngi
  * reserved bytes or a size over `MAX_LOG_FRAME` throws, and so does `end()` in the middle of a
  * frame: the caller ends the subscription as `failed`.
  */
-export function createLogDecoder(tty: boolean) {
+export interface DecodedDockerLogLine extends DockerLogLine {
+  /** UTC RFC3339 with nine fractional digits, so lexical order preserves nanoseconds. */
+  timestamp?: string;
+}
+
+const engineClock = z.object({ SystemTime: z.string().max(35) });
+const TIMESTAMP = /^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)(?:\.(\d{1,9}))?(Z|[+-]\d\d:\d\d)$/;
+const MAX_TIMESTAMP_PREFIX = 36;
+
+function normalizeDockerTime(value: string): string | null {
+  const stamp = TIMESTAMP.exec(value);
+  if (!stamp) return null;
+  const seconds = Date.parse(`${stamp[1]}${stamp[3]}`);
+  if (!Number.isFinite(seconds)) return null;
+  return `${new Date(seconds).toISOString().slice(0, -5)}.${(stamp[2] ?? '').padEnd(9, '0')}Z`;
+}
+
+export function createLogDecoder(tty: boolean, timestamps = false) {
   type Stream = DockerLogLine['stream'];
+  const maxPartial = MAX_LOG_LINE + (timestamps ? MAX_TIMESTAMP_PREFIX : 0);
   const state = {
     stdout: { decoder: new StringDecoder('utf8'), partial: '', skipping: false },
     stderr: { decoder: new StringDecoder('utf8'), partial: '', skipping: false },
@@ -344,24 +440,38 @@ export function createLogDecoder(tty: boolean) {
   let remaining = 0;
   let current: Stream | null = null;
 
-  function text(stream: Stream, chunk: string, out: DockerLogLine[]): void {
+  function line(stream: Stream, raw: string): DecodedDockerLogLine {
+    const separator = timestamps ? raw.indexOf(' ') : -1;
+    const timestamp =
+      separator > 0 && separator < MAX_TIMESTAMP_PREFIX
+        ? normalizeDockerTime(raw.slice(0, separator))
+        : null;
+    const text = timestamp ? raw.slice(separator + 1) : raw;
+    return {
+      stream,
+      text: cleanLogText(text.replace(/\r$/, '')),
+      ...(timestamp ? { timestamp } : {}),
+    };
+  }
+
+  function text(stream: Stream, chunk: string, out: DecodedDockerLogLine[]): void {
     const s = state[stream];
     const parts = (s.partial + chunk).split('\n');
     s.partial = parts.pop() ?? '';
     for (const part of parts) {
       if (s.skipping) s.skipping = false;
-      else out.push({ stream, text: cleanLogText(part.replace(/\r$/, '')) });
+      else out.push(line(stream, part));
     }
-    if (s.partial.length > MAX_LOG_LINE) {
-      if (!s.skipping) out.push({ stream, text: cleanLogText(s.partial) });
+    if (s.partial.length > maxPartial) {
+      if (!s.skipping) out.push(line(stream, s.partial));
       s.partial = '';
       s.skipping = true;
     }
   }
 
   return {
-    push(chunk: Buffer): DockerLogLine[] {
-      const out: DockerLogLine[] = [];
+    push(chunk: Buffer): DecodedDockerLogLine[] {
+      const out: DecodedDockerLogLine[] = [];
       if (tty) {
         text('stdout', state.stdout.decoder.write(chunk), out);
         return out;
@@ -391,14 +501,14 @@ export function createLogDecoder(tty: boolean) {
       return out;
     },
     /** The last line without a newline, when the stream ends; throws in the middle of a frame. */
-    end(): DockerLogLine[] {
+    end(): DecodedDockerLogLine[] {
       if (header.length > 0 || remaining > 0)
         throw new DockerError('failed', 'Log stream cut inside a frame');
-      const out: DockerLogLine[] = [];
+      const out: DecodedDockerLogLine[] = [];
       for (const stream of ['stdout', 'stderr'] as const) {
         const s = state[stream];
         const rest = s.partial + s.decoder.end();
-        if (rest && !s.skipping) out.push({ stream, text: cleanLogText(rest.replace(/\r$/, '')) });
+        if (rest && !s.skipping) out.push(line(stream, rest));
         s.partial = '';
       }
       return out;

@@ -16,6 +16,7 @@ import { FaultProbe } from './errors/faults';
 import { useErrorList } from './errors/useErrorList';
 import { CheckpointDialog } from './git/CheckpointDialog';
 import { GitView } from './git/GitView';
+import { DockerView } from './infra/DockerView';
 import { useWorktreeBusy } from './git/useWorktreeBusy';
 import { SECTIONS, shortcutFor, type SectionId } from './keys/registry';
 import { LiveMap, type DiffPreview } from './live/LiveMap';
@@ -54,7 +55,6 @@ const MapLab =
 type InfoState = { kind: 'loading' } | { kind: 'ready'; info: AppInfo } | { kind: 'error' };
 
 const PHASE_OF: Partial<Record<SectionId, string>> = {
-  infra: 'Phase 6',
   local: 'Phase 7',
   mcp: 'Phase 8',
   tele: 'Phase 9',
@@ -708,6 +708,8 @@ function AppShell({
               }
         }
       />
+    ) : route === 'infra' ? (
+      <DockerView />
     ) : route === 'settings' ? (
       <UpdateSettings
         status={update}

@@ -97,9 +97,10 @@ export type ClaudeEditable = z.infer<typeof ClaudeEditableSchema>;
 export const MAX_CLAUDE_EDIT_CONFIRM_CHARS = 4000;
 
 // Characters a dialog would not show as themselves: controls (a NUL ends the native dialog's
-// text early on Windows), format characters (bidirectional overrides, zero-width), line and
-// paragraph separators, lone surrogates, and the escape's own opening bracket.
-const HIDDEN = /[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}⟨]/gu;
+// text early on Windows), format characters (bidirectional overrides, zero-width), every
+// default-ignorable code point (combining grapheme joiner, variation selectors, fillers), line
+// and paragraph separators, lone surrogates, and the escape's own opening bracket.
+const HIDDEN = /[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}⟨]/gu;
 const escapeHidden = (text: string, keepNewlines: boolean) =>
   text.replace(HIDDEN, (char) =>
     keepNewlines && char === '\n'
@@ -129,7 +130,8 @@ export function claudeEditSummary(edit: ClaudeEditable): string {
       block(item.replaceAll ? 'Replace every match of' : 'Replace', item.oldString),
       block('With', item.newString),
     ].join('\n');
-  const file = `File: ${escapeHidden(edit.kind === 'bash' ? '' : edit.path, false)}`;
+  const path = edit.kind === 'bash' ? '' : edit.path;
+  const file = `File (${count(path)}): ${escapeHidden(path, false)}`;
   switch (edit.kind) {
     case 'bash':
       return block('Command', edit.command);
@@ -143,6 +145,29 @@ export function claudeEditSummary(edit: ClaudeEditable): string {
       );
   }
 }
+
+/**
+ * Whether `claudeEditSummary(edit)` fits `MAX_CLAUDE_EDIT_CONFIRM_CHARS`. The summary is never
+ * shorter than the text of the arguments, so arguments already longer are refused before it is
+ * built: an edit within the schema's limits could otherwise expand to millions of characters.
+ */
+export function claudeEditFitsConfirm(edit: ClaudeEditable): boolean {
+  const raw =
+    edit.kind === 'bash'
+      ? edit.command.length
+      : edit.path.length +
+        (edit.kind === 'write'
+          ? edit.content.length
+          : (edit.kind === 'edit' ? [edit] : edit.edits).reduce(
+              (sum, item) => sum + item.oldString.length + item.newString.length,
+              0,
+            ));
+  return (
+    raw <= MAX_CLAUDE_EDIT_CONFIRM_CHARS &&
+    claudeEditSummary(edit).length <= MAX_CLAUDE_EDIT_CONFIRM_CHARS
+  );
+}
+
 /**
  * Why the arguments of a pending request cannot be edited: `provider` (Codex: its app-server
  * takes no changed arguments), `redacted` (the preview hides secrets or personal paths, so the
@@ -163,12 +188,10 @@ export const ClaudeRespondSchema = RespondBaseSchema.extend({
     message: 'Edited arguments go only with approve',
     path: ['edit'],
   })
-  .refine(
-    (value) =>
-      value.edit === undefined ||
-      claudeEditSummary(value.edit).length <= MAX_CLAUDE_EDIT_CONFIRM_CHARS,
-    { message: 'Edited arguments too long to confirm', path: ['edit'] },
-  );
+  .refine((value) => value.edit === undefined || claudeEditFitsConfirm(value.edit), {
+    message: 'Edited arguments too long to confirm',
+    path: ['edit'],
+  });
 /** Codex: approve, deny or session; never changed arguments (a strict object refuses `edit`). */
 export const CodexRespondBaseSchema = RespondBaseSchema;
 /**

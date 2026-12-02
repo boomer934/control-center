@@ -1,5 +1,11 @@
 # Storia del progetto
 
+## 2026-12-02 — 5i.2: quarto riesame di Codex (PR #114)
+
+- **Fatto.** Corretti 1 P1, 4 P2 e 2 P3 del riesame di `d30bb3e`. L'escape del riepilogo comprende i caratteri senza glifo (`Default_Ignorable_Code_Point`) e il percorso ha la sua lunghezza. L'identità della destinazione firma la radice e ogni cartella attraversata, e il file con dimensione e date. `claudeEditFitsConfirm` rifiuta dalla lunghezza grezza prima di costruire il riepilogo. L'ispettore abbina solo la grafia esatta. Una patch Codex oltre 1000 cambiamenti non si scarta più: nomina i primi file e resta all'utente.
+- **Decisioni.** Tolto l'abbinamento per sole maiuscole introdotto al giro precedente: il numero di richieste non identifica un file. Le date delle cartelle restano fuori dall'identità, altrimenti ogni file creato accanto annullerebbe la conferma. Su FAT resta il caso di un indice riusato con metadati identici.
+- **Verifiche.** `pnpm verify` verde (944 passati); E2E con le CLI reali 41 passati.
+
 ## 2026-12-02 — 5i.2: terzo riesame di Codex (PR #114)
 
 - **Fatto.** Corretti 2 P1 e 3 P2 del riesame di `e39de02` (Astra conferma i P1). `claudeEditSummary` è univoco: lunghezza di ogni valore, righe dietro `│`, caratteri nascosti (NUL, controlli, bidirezionali, separatori) come `⟨U+XXXX⟩`; il limite di 4000 vale sul testo mostrato. Prima e dopo il dialog il main confronta anche l'identità della destinazione (`resolveEditableTarget`). `files` comprende `notebook_path` e tutti i file di una patch Codex (`MAX_CLAUDE_PERMISSION_FILES`, 2000), solo dentro la radice con le maiuscole esatte (`fileOfRoot`); l'ispettore accetta una grafia diversa solo nelle maiuscole se è unica. `fake-codex` ha `[patch-extra:n]`.

@@ -1,10 +1,10 @@
 import { createHash, randomUUID } from 'node:crypto';
 import path from 'node:path';
 import {
+  claudeEditFitsConfirm,
   claudeEditSummary,
   ClaudeEditableSchema,
   MAX_CLAUDE_EDIT_CHARS,
-  MAX_CLAUDE_EDIT_CONFIRM_CHARS,
   MAX_CLAUDE_EDIT_PATH_CHARS,
   MAX_CLAUDE_MULTI_EDITS,
   MAX_CLAUDE_PERMISSION_DETAILS,
@@ -177,8 +177,7 @@ export function editableView(
   const parsed = ClaudeEditableSchema.safeParse(candidate);
   if (!parsed.success) return undefined;
   // the main's dialog shows the arguments whole: longer ones cannot be confirmed, so not edited
-  if (claudeEditSummary(parsed.data).length > MAX_CLAUDE_EDIT_CONFIRM_CHARS)
-    return { locked: 'too-large' };
+  if (!claudeEditFitsConfirm(parsed.data)) return { locked: 'too-large' };
   return { editable: parsed.data };
 }
 
@@ -372,9 +371,9 @@ export function createClaudePermissions({
       if (edit) {
         if (choice !== 'approve') return 'invalid-edit';
         if (!confirm) return 'failed';
-        const summary = claudeEditSummary(edit);
         // shown whole in the dialog, or not sent: the IPC gate refuses longer ones already
-        if (summary.length > MAX_CLAUDE_EDIT_CONFIRM_CHARS) return 'invalid-edit';
+        if (!claudeEditFitsConfirm(edit)) return 'invalid-edit';
+        const summary = claudeEditSummary(edit);
         const checkedRoot = root as WorkspaceRoot;
         const edited = await editedInput(request, edit, checkedRoot, editableFs);
         if (pending.get(requestId) !== request) return 'stale';

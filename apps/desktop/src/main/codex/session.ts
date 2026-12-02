@@ -175,21 +175,25 @@ const fileItem = z.looseObject({
   item: z.looseObject({
     type: z.literal('fileChange'),
     id: z.string(),
-    changes: z
-      .array(
-        z.looseObject({
-          path: z.string(),
-          kind: z
-            .looseObject({
-              type: z.string().max(32).optional(),
-              move_path: z.string().nullable().optional(),
-            })
-            .optional(),
-        }),
-      )
-      .max(1000),
+    changes: z.array(
+      z.looseObject({
+        path: z.string(),
+        kind: z
+          .looseObject({
+            type: z.string().max(32).optional(),
+            move_path: z.string().nullable().optional(),
+          })
+          .optional(),
+      }),
+    ),
   }),
 });
+/**
+ * Changes of one patch the session reads: a larger patch is still announced (its first changes
+ * name files for the inspector) but never approved by Accept edits, which must see every path.
+ * The app-server's schema sets no limit, so a larger notification is not dropped whole.
+ */
+const MAX_PATCH_CHANGES = 1000;
 
 type PatchChange = z.infer<typeof fileItem>['item']['changes'][number];
 /** `add`, `delete` or `update`; only an `update` moves a file. */
@@ -485,11 +489,14 @@ export async function openCodexSession(options: CodexSessionOptions): Promise<Co
         );
         patchWritten.set(
           itemId,
-          changes.flatMap((c) => (c.kind?.move_path ? [c.path, c.kind.move_path] : [c.path])),
+          changes
+            .slice(0, MAX_PATCH_CHANGES)
+            .flatMap((c) => (c.kind?.move_path ? [c.path, c.kind.move_path] : [c.path])),
         );
         // Accept edits answers only the variants Codex 0.172.0 defines, each with what it needs:
-        // a change the app cannot fully read (a new variant, a missing kind) is left to the user.
-        if (changes.every(knownChange))
+        // a change the app cannot fully read (a new variant, a missing kind) is left to the user,
+        // and so is a patch too large to read whole.
+        if (changes.length <= MAX_PATCH_CHANGES && changes.every(knownChange))
           patchTargets.set(
             itemId,
             changes.flatMap((c) => (c.kind?.move_path ? [c.path, c.kind.move_path] : [c.path])),

@@ -503,6 +503,18 @@ describe('openCodexSession', () => {
         return result?.decision ? [result.decision] : [];
       });
 
+    it('a patch past 1000 changes still names its first files, and is never auto-approved', async () => {
+      const h = await open();
+      const prompt = h.prompt();
+      // Accept edits would approve a smaller patch inside the root by itself
+      h.session.send('[patch][patch-extra:1005] edit', at('auto-edit'));
+      const request = await prompt;
+      expect(request.files).toHaveLength(1000);
+      expect(request.files).toContain('src/app.ts');
+      expect(h.session.respond(request.requestId, 'deny')).toBe('resolved');
+      await h.idle();
+    });
+
     it('runs full turns without approvals or sandbox, then restates the thread policy', async () => {
       const h = await open();
       h.session.send('[approve] full', at('full'));

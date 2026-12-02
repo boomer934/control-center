@@ -7,7 +7,7 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { motion, useReducedMotion } from 'motion/react';
 import {
-  claudeEditSummary,
+  claudeEditFitsConfirm,
   MAX_CLAUDE_EDIT_CONFIRM_CHARS,
   type ClaudeEditable,
   type ClaudeEditLock,
@@ -242,8 +242,8 @@ export function PermissionRequest({
   }, [editing]);
   const changed = editing && JSON.stringify(draft) !== JSON.stringify(request.editable);
   // the main shows the edited arguments whole before sending them: past its limit, nothing goes
-  const length = editing ? claudeEditSummary(draft).length : 0;
-  const tooLong = length > MAX_CLAUDE_EDIT_CONFIRM_CHARS;
+  // (cheap past the limit: the text is not built for arguments already longer)
+  const tooLong = editing && !claudeEditFitsConfirm(draft);
   const canApprove = !editing || (valid(draft) && !tooLong);
 
   async function decide(choice: ClaudePermissionChoice) {
@@ -290,9 +290,9 @@ export function PermissionRequest({
       )}
       {tooLong && (
         <p className="permission-status">
-          Too long to confirm: keep the edited arguments under{' '}
-          {MAX_CLAUDE_EDIT_CONFIRM_CHARS.toLocaleString('en')} characters (now{' '}
-          {length.toLocaleString('en')}).
+          Too long to confirm: the edited arguments must fit in{' '}
+          {MAX_CLAUDE_EDIT_CONFIRM_CHARS.toLocaleString('en')} characters as the confirmation shows
+          them.
         </p>
       )}
       {/* right under the form: a refused edit shows next to the fields it is about */}

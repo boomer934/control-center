@@ -133,8 +133,9 @@ export async function resolveWorkspaceFile(
 
 /**
  * What `resolveEditablePath` reads of the file system: no write, no follow of a link. `dev`,
- * `ino` and `birthtimeMs` name the file itself (`resolveEditableTarget`): a file replaced at the
- * same path has others.
+ * `ino` and `birthtimeMs` name a file or folder itself (`resolveEditableTarget`): one replaced
+ * at the same path has others; `size`, `mtimeMs` and `ctimeMs` also tell a file whose index a
+ * file system reuses (FAT) from the one confirmed.
  */
 export interface EditableFs {
   lstat(path: string): Promise<{
@@ -145,6 +146,9 @@ export interface EditableFs {
     dev?: number | bigint;
     ino?: number | bigint;
     birthtimeMs?: number | bigint;
+    size?: number | bigint;
+    mtimeMs?: number | bigint;
+    ctimeMs?: number | bigint;
   }>;
   realpath(path: string): Promise<string>;
 }
@@ -189,11 +193,14 @@ export async function resolveEditablePath(
 }
 
 /**
- * `resolveEditablePath` with the identity of what the write will land on: the file when it
- * exists, otherwise its deepest existing folder, with whether it exists, its device and file
- * index and its creation time. Two calls on the same path give the same identity only if the
- * same file (or folder) is still there: one replaced, created or removed in between gives
- * another, so a confirmation cannot be reused for a different file (phase 5i.2, ADR 0026).
+ * `resolveEditablePath` with the identity of what the write will land on: the root and every
+ * existing folder down to the file (device, file index, creation time), then the file when it
+ * exists, with its size and its modification and change times too. Two calls on the same path
+ * give the same identity only if the same folders and the same, unchanged file are still there:
+ * a folder or file replaced, created or removed in between gives another, so a confirmation
+ * cannot be reused for a different file (phase 5i.2, ADR 0026). A folder's times are left out:
+ * they change whenever anything is added beside the file. Residual: a file system that reuses
+ * file indexes (FAT) and a file replaced with the same index, creation time, size and times.
  */
 export async function resolveEditableTarget(
   root: WorkspaceRoot,
@@ -211,8 +218,11 @@ export async function resolveEditableTarget(
   if (segments.some((segment) => PROTECTED_NAMES.has(segment.toLowerCase()))) return null;
   let current: string = root;
   let deepest: string = root;
-  let anchor = await fs.lstat(root).catch(() => null);
-  if (!anchor) return null;
+  const folder = (info: Awaited<ReturnType<EditableFs['lstat']>>) =>
+    [info.dev, info.ino, info.birthtimeMs].map(String).join(':');
+  const rootInfo = await fs.lstat(root).catch(() => null);
+  if (!rootInfo) return null;
+  const parts = [folder(rootInfo)];
   try {
     for (const [index, segment] of segments.entries()) {
       current = path.join(current, segment);
@@ -227,16 +237,15 @@ export async function resolveEditableTarget(
       const last = index === segments.length - 1;
       if (last ? !info.isFile() || info.nlink > 1 : !info.isDirectory()) return null;
       deepest = current;
-      anchor = info;
+      parts.push(
+        last
+          ? `file:${[folder(info), info.size, info.mtimeMs, info.ctimeMs].map(String).join(':')}`
+          : folder(info),
+      );
     }
     const canonical = await fs.realpath(deepest);
     if (canonical.toLowerCase() !== deepest.toLowerCase()) return null;
-    const kind = deepest === candidate ? 'file' : 'folder';
-    const { dev, ino, birthtimeMs } = anchor;
-    return {
-      path: candidate,
-      identity: [kind, deepest, String(dev), String(ino), String(birthtimeMs)].join('|'),
-    };
+    return { path: candidate, identity: [deepest, ...parts].join('|') };
   } catch {
     return null;
   }

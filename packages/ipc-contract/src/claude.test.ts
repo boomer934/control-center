@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  claudeEditFitsConfirm,
   claudeEditSummary,
   ClaudeRespondSchema,
   MAX_CLAUDE_EDIT_CHARS,
@@ -60,7 +61,9 @@ describe('permission decisions with edited arguments (phase 5i.2)', () => {
         newString: 'b',
         replaceAll: true,
       }),
-    ).toBe('File: a.ts\n\nReplace every match of (1 character):\n│ a\nWith (1 character):\n│ b');
+    ).toBe(
+      'File (4 characters): a.ts\n\nReplace every match of (1 character):\n│ a\nWith (1 character):\n│ b',
+    );
   });
 
   it('shows edited arguments so that two different edits never read the same', () => {
@@ -97,8 +100,31 @@ describe('permission decisions with edited arguments (phase 5i.2)', () => {
     expect(bidi).toBe('Command (17 characters):\n│ echo ⟨U+202E⟩evil⟨U+000D⟩⟨U+0009⟩ok ⟨U+27E8⟩x');
     // a path never spans lines
     expect(claudeEditSummary({ kind: 'write', path: 'a\nb.ts', content: '' })).toMatch(
-      /^File: a⟨U\+000A⟩b\.ts\n/,
+      /^File \(6 characters\): a⟨U\+000A⟩b\.ts\n/,
     );
+  });
+
+  it('makes visible the characters that have no glyph', () => {
+    // a combining grapheme joiner or a variation selector would make two paths look the same
+    for (const hidden of ['͏', '️', '\u{E0100}', 'ᅟ', 'ㅤ', '­']) {
+      const shown = claudeEditSummary({ kind: 'write', path: `a${hidden}.ts`, content: hidden });
+      expect(shown).not.toContain(hidden);
+      expect(shown).toMatch(/^File \(\d+ characters\): a⟨U\+[0-9A-F]{4,5}⟩\.ts\n/);
+    }
+  });
+
+  it('refuses arguments longer than the limit without building their summary', () => {
+    const huge = 'x'.repeat(100_000);
+    const edits = Array.from({ length: 64 }, () => ({
+      oldString: huge,
+      newString: huge,
+      replaceAll: false,
+    }));
+    // 12.8 million characters of arguments: refused from their length alone
+    expect(claudeEditFitsConfirm({ kind: 'multi-edit', path: 'a.ts', edits })).toBe(false);
+    expect(claudeEditFitsConfirm({ kind: 'bash', command: 'echo one' })).toBe(true);
+    // within the raw limit, the escaped text decides
+    expect(claudeEditFitsConfirm({ kind: 'bash', command: '\0'.repeat(1000) })).toBe(false);
   });
 
   it('never lets a Codex decision carry edited arguments', () => {

@@ -6,7 +6,7 @@ A desktop app (Electron, Windows first) that shows **in real time what your AI c
 
 - **Live view:** a map of your codebase where files light up as agents read and write them, a per-agent timeline with replay, and diffs one hover away.
 - **Claude Code integration:** drives the official `claude` CLI with your own `claude login`. No API keys are required.
-- **Local agents:** delegates repetitive work (log summaries, code search, test drafts) to local [Ollama](https://ollama.com) models, so your subscription limits are spent where they matter.
+- **Local agents:** delegates repetitive work (log summaries, code search, test drafts) to local models served by any OpenAI-compatible inference engine ([Ollama](https://ollama.com), llama.cpp, LM Studio…; planned), so your subscription limits are spent where they matter.
 - **Infrastructure:** Docker containers, listening ports, GPU/VRAM and loaded models at a glance.
 - **MCP & Skills:** see, toggle and edit MCP servers and Claude Code skills per session.
 - **Git & checkpoints:** automatic checkpoints before agents write, so you can compare and roll back from the timeline.
@@ -19,7 +19,7 @@ A desktop app (Electron, Windows first) that shows **in real time what your AI c
 - Windows 10/11 (macOS and Linux after v1)
 - Node.js ≥ 22 and pnpm 10, for development
 - [Claude Code](https://docs.claude.com/en/docs/claude-code) installed and logged in
-- Optional: Docker Desktop, Ollama, an NVIDIA GPU
+- Optional: Docker Desktop, a local inference engine (Ollama, llama.cpp…), an NVIDIA GPU
 
 ## Windows installation and updates
 

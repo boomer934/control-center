@@ -2,14 +2,14 @@
 
 ## Context
 
-Vuoi un'app desktop personale (Electron) che faccia da centro di controllo per lo sviluppo con l'AI. Deve mostrare in tempo reale cosa fanno gli agenti (Claude Code, Codex e modelli locali Ollama) sulla mappa del progetto, insieme all'infrastruttura locale (Docker, porte, GPU), agli MCP e alle skill.
+Vuoi un'app desktop personale (Electron) che faccia da centro di controllo per lo sviluppo con l'AI. Deve mostrare in tempo reale cosa fanno gli agenti (Claude Code, Codex, altri harness via ACP e modelli serviti da qualsiasi inference engine) sulla mappa del progetto, insieme all'infrastruttura locale (Docker, porte, GPU), agli MCP e alle skill.
 
 Le tue risposte hanno fissato questi vincoli:
 
 - **Uso personale ora, pronto per l'open source su GitHub dopo.** La repo nasce "pubblicabile": licenza, niente segreti nella cronologia, configurazione generica, ogni utente usa il proprio `claude login`.
 - **Solo Windows** nelle prime versioni (CI su `windows-latest`); macOS/Linux dopo la v1.
 - **La Vista Live è obbligatoria** ed è il cuore del progetto: riceve il maggior investimento di design e sviluppo.
-- **Gli agenti locali Ollama vanno introdotti di sicuro**, per spostare in locale il lavoro ripetitivo invece di consumare ogni volta l'abbonamento Claude. Diventano una fase obbligatoria, con un modo per misurare quanto si risparmia.
+- **Gli agenti locali vanno introdotti di sicuro** (su qualsiasi inference engine dal 2026-12-02, vedi Fase 7), per spostare in locale il lavoro ripetitivo invece di consumare ogni volta l'abbonamento Claude. Diventano una fase obbligatoria, con un modo per misurare quanto si risparmia.
 
 Questo è il piano approvato. In fondo al file c'è l'appendice con i dettagli operativi della prima stesura (task, DoD e rischi per fase): dove i due testi non coincidono vale il piano.
 
@@ -32,7 +32,7 @@ Questo è il piano approvato. In fondo al file c'è l'appendice con i dettagli o
 Struttura delle cartelle:
 
 - `apps/desktop/src/{main,preload,renderer}`, `apps/desktop/e2e`
-- `packages/{event-schema, ipc-contract, hooks-bridge, mcp-bridge, ollama-client, fixtures}`
+- `packages/{event-schema, ipc-contract, hooks-bridge, mcp-bridge, inference-client, fixtures}`
 - `docs/adr`, `design/`, `.github/`
 
 ## Fasi
@@ -49,10 +49,10 @@ Ogni fase ha deliverable, task e criterio di completamento (DoD). I dettagli com
 | 5   | **Vista Live** (modello progetto → mappa → timeline e replay → pannello agenti) | XL         |
 | 5j  | Identità degli agenti, livelli di accesso, barra Sessioni, movimento e stile    | L          |
 | 5i  | Controlli nella Vista Live: diff e test, intervento umano, replay e fork        | L          |
-| 6   | Monitor infrastruttura: Docker, porte, GPU/Ollama                               | M          |
-| 7   | **Agenti locali Ollama e ponte MCP** (anticipata, obbligatoria)                 | L          |
+| 6   | Monitor infrastruttura: Docker, porte, GPU                                      | M          |
+| 7   | **Harness e inference engine qualsiasi, agenti locali e ponte MCP**             | L          |
 | 8   | MCP e Skills: registry, toggle, editor, gateway e ricerca semantica dei tool    | L          |
-| 9   | Telemetria locale, risparmio Ollama compreso                                    | S          |
+| 9   | Telemetria locale, risparmio degli agenti locali compreso                       | S          |
 | 10  | Packaging Windows, auto-update, rilascio open source                            | M          |
 
 ### Priorità dopo la 5e — Codex e lavoro simultaneo
@@ -223,7 +223,7 @@ Dalla proposta di Codex (branch `codex/live-control-roadmap`, assorbito qui). Og
   - **fork nativo:**
     - Claude: `--resume <id> --fork-session`;
     - Codex: `thread/fork`. Se il passo 0 non lo trova, si apre un nuovo thread con il contesto esportato;
-  - **cambio di provider:** il contesto si esporta in Markdown ripulito (prompt, risposte, riassunto degli strumenti, `redactSecrets`). L'utente lo rivede in un dialog prima dell'invio. Ollama è disponibile dopo la Fase 7;
+  - **cambio di provider:** il contesto si esporta in Markdown ripulito (prompt, risposte, riassunto degli strumenti, `redactSecrets`). L'utente lo rivede in un dialog prima dell'invio. Harness ACP e agenti locali sono disponibili dopo la Fase 7;
   - gli effetti esterni restano nella cronologia e il replay non li rilancia;
   - **conservazione:** il formato resta JSONL. Gli artefatti restano 30 giorni o fino a 500 MB per workspace. SQLite si riconsidera solo se il replay supera i 2 s o la cronologia di un workspace supera i 200 MB.
 - **5i.3b · Replay e fork (UI):**
@@ -244,42 +244,37 @@ Dalla proposta di Codex (branch `codex/live-control-roadmap`, assorbito qui). Og
 - **6.2 · Porte (Codex):**
   - `Get-NetTCPConnection -State Listen` più `Get-Process`, con `ConvertTo-Json`, in un PowerShell figlio. Ogni 5 s, solo con la vista visibile;
   - avviso per le porte su `0.0.0.0` e `::`;
-  - servizi noti per porta e processo: 5432 Postgres, 5173 Vite, 3000 Next/Node, 6379 Redis, 11434 Ollama, 8000 uvicorn, 8080 generico;
+  - servizi noti per porta e processo: 5432 Postgres, 5173 Vite, 3000 Next/Node, 6379 Redis, 8000 uvicorn, 8080 generico; le porte degli inference engine le riconosce la 7.2;
   - "Open" solo per `http://127.0.0.1:<porta>`, con `shell.openExternal`;
   - i dev server si riconoscono dai banner e dalle porte;
   - nessuna scansione di altre macchine.
-- **6.3 · GPU e Ollama (Codex):**
+- **6.3 · GPU (Codex):**
   - `nvidia-smi --query-gpu=name,memory.used,memory.total,utilization.gpu --format=csv,noheader,nounits` ogni 5 s;
-  - Ollama solo su loopback: `127.0.0.1:11434`; `OLLAMA_HOST` si accetta solo se è loopback;
-  - `/api/ps` e `/api/tags`; caricamento con `keep_alive` e scaricamento con `keep_alive: 0`, sempre con conferma.
+  - la parte Ollama (modelli caricati, carica/scarica con conferma) passa alla 7.2 come profilo di un engine qualsiasi (decisione del 2026-12-02).
 - **6.4 · Servizi sulla mappa (Codex):** un servizio usato da un agente (un comando con `localhost:<porta>` o un dev server avviato dall'agente) compare come nodo in un contenitore "Services" della mappa.
-- **Assenze:** tutto funziona senza Docker, GPU e Ollama, con stati neutri e tratteggiati.
-- **Verifica:** test d'integrazione con servizi simulati (named pipe, PowerShell, `nvidia-smi` e Ollama finti) ed E2E degli stati vuoti.
+- **Assenze:** tutto funziona senza Docker, GPU e inference engine, con stati neutri e tratteggiati.
+- **Verifica:** test d'integrazione con servizi simulati (named pipe, PowerShell e `nvidia-smi` finti) ed E2E degli stati vuoti.
 
-### Fase 7 — Agenti locali Ollama (anticipata e obbligatoria)
+### Fase 7 — Harness e inference engine qualsiasi
 
-**Obiettivo:** spostare in locale il lavoro ripetitivo, per non consumare ogni volta l'abbonamento Claude.
+Riscritta il 2026-12-02 su richiesta dell'utente: non più solo Ollama, ma qualsiasi harness e qualsiasi inference engine. Specifica completa, decisioni D1–D4 e criterio di completamento in [FASE_7.md](FASE_7.md).
 
-- **7.1 · `packages/ollama-client` (Codex):** nessuna dipendenza. `fetch` in streaming su `/api/chat`, annullamento con `AbortController`, tok/s da `eval_count`/`eval_duration`.
-- **7.2 · `packages/mcp-bridge` (Claude, ADR 0026):**
-  - server MCP stdio con l'SDK ufficiale `@modelcontextprotocol/sdk`;
-  - tool `delegate_to_local_agent(task, files[], model?)` e `list_local_models`;
-  - legge file solo dentro il worktree, al massimo 200 KB in tutto;
-  - restituisce testo o una proposta di diff, **mai una scrittura**;
-  - manda gli eventi sulla pipe autenticata degli hooks come agente `local`, così compare nella Vista Live con la sua identità;
-  - **registrazione per sessione:**
-    - Claude: `--mcp-config` inline **senza** `--strict-mcp-config`, così restano gli MCP dell'utente;
-    - Codex: override `config` di `thread/start`, se il passo 0 li accetta; altrimenti solo Claude, con una nota in `PROBLEMI_NOTI.md`.
-- **7.3 · Politica di delega (Claude):**
-  - quando il bridge è attivo, la politica arriva con `--append-system-prompt`: riassunti di log, ricerca e classificazione nel codice, bozze di test, documentazione, spiegazione di un file;
-  - un pulsante esporta la skill `delegate-local` in `~/.claude/skills/`, solo con conferma e backup (regola 8).
-- **7.4 · Comandi rapidi (Codex):**
-  - "Summarize log", "Draft tests for file" ed "Explain file", dalla palette e dai menu, vanno a Ollama **senza passare da Claude**;
-  - i risultati compaiono in un pannello "Local";
-  - "Apply as diff" scrive tramite il main dopo un dialog di conferma, con i controlli dei percorsi;
-  - il modello per tipo di compito si sceglie in Settings › Local agents;
-  - avviso se il modello non entra in VRAM, da `nvidia-smi` (6.3) e dalla dimensione in `/api/show`.
-- **Onestà sul risparmio:** con un abbonamento Pro/Max non si risparmiano soldi a chiamata, ma si consumano meno i limiti d'uso. La Fase 9 lo misura.
+**Obiettivo:** invariato (spostare il lavoro ripetitivo fuori dall'abbonamento), su due assi separati:
+
+- **inference engine** (Ollama, llama.cpp, LM Studio, vLLM, gateway): nucleo sull'API OpenAI-compatibile, funzioni specifiche come profili opzionali; endpoint remoti solo aggiunti a mano, con avviso e chiave cifrata;
+- **harness** (Gemini CLI, OpenCode, Qwen Code…): solo via ACP; Claude Code e Codex restano con gli adapter nativi.
+
+Sotto-fasi:
+
+- **7.0 · Contratto (Claude):** ADR "Harness e inference engine", schema v5 (`provider: claude | codex | acp | local`, campi `harness` ed `engine`), namespace IPC `engines` e `harness`.
+- **7.1 · `packages/inference-client` (Codex):** al posto di `ollama-client`; streaming OpenAI-compatibile con tool call, profili Ollama, llama.cpp, LM Studio e vLLM.
+- **7.2 · Scoperta e monitor degli engine (Codex):** sonda su loopback delle porte note, "Machine now" per engine, "Spiegalo in locale" su `inference-client`.
+- **7.3 · `packages/mcp-bridge` (Claude, ADR):** `delegate_to_local_agent(task, files[], engine?, model?)` e `list_local_models`; legge solo nel worktree (200 KB), restituisce testo o una proposta di diff, **mai una scrittura**; eventi sulla pipe degli hooks come agente `local`; registrazione per sessione come prima (Claude `--mcp-config` senza `--strict-mcp-config`; Codex override di `thread/start` se il passo 0 lo accetta).
+- **7.4 · Politica di delega (Claude):** `--append-system-prompt` e skill `delegate-local` esportabile con conferma e backup (regola 8).
+- **7.5 · Comandi rapidi (Codex):** "Summarize log", "Draft tests for file", "Explain file" su qualsiasi engine, pannello "Local", "Apply as diff" dal main con conferma; avviso VRAM quando il profilo la conosce.
+- **7.6 · Harness ACP (Claude main, Codex UI):** client ACP, permessi nella stessa UI di Claude e Codex, `fs/*` e `terminal/*` serviti dal main nel worktree; passo 0 con Gemini CLI, OpenCode, Qwen Code, Strata e Colibri.
+- **7.7 · Harness su engine (Claude):** avviare un harness scegliendo l'engine, con env e flag per sessione.
+- **Onestà sul risparmio:** con un abbonamento Pro/Max non si risparmiano soldi a chiamata, ma si consumano meno i limiti d'uso; un endpoint remoto a pagamento invece costa. La Fase 9 misura entrambi.
 
 ### Fase 8 — MCP e Skills
 
@@ -301,7 +296,7 @@ Dalla proposta di Codex (branch `codex/live-control-roadmap`, assorbito qui). Og
   - ogni decisione diventa `permission.resolved` con `by: 'policy'` nella Vista Live;
   - le chiamate che non passano dal gateway mantengono le protezioni del provider.
 - **8.4 · Ricerca semantica dei tool (Codex):**
-  - embedding con Ollama `/api/embed` e il modello `nomic-embed-text`, scaricato solo dopo la conferma dell'utente nella UI;
+  - embedding da `/v1/embeddings` dell'engine scelto (7.1), con `nomic-embed-text` proposto di default, scaricato solo dopo la conferma dell'utente nella UI;
   - per gli agenti locali, i 5 tool più vicini per coseno, dopo il filtro dei permessi;
   - `scripts/bench/tool-search.mjs`: 10 compiti fissi, 2 senza un tool pertinente. Misura token in ingresso, latenza e riuscita, a confronto con il catalogo completo, separatamente per Claude e Codex.
 
@@ -311,7 +306,7 @@ Confermata: misura il risparmio della Fase 7.
 
 - **Aggregazione:** il main legge dalla cronologia JSONL `usage.updated`, tool, MCP e durate, e scrive `userData/telemetry/YYYY-MM.json`.
 - **Vista `Ctrl+6`:** per sessione turni, tool, MCP, token in/out/cache e durata; grafici in SVG fatti a mano, senza dipendenze.
-- **Pannello "Done locally":** compiti e token gestiti da Ollama, con tok/s.
+- **Pannello "Done locally":** compiti e token gestiti dagli agenti locali, per engine e modello, con tok/s; gli endpoint remoti a parte.
 - **Limiti dell'abbonamento:** si mostrano solo se la CLI li riporta nello stream. Altrimenti si stima rispetto a un tetto scritto dall'utente, con l'etichetta "approx.".
 - Nessun dato esce dal PC.
 
@@ -522,20 +517,22 @@ Per corsia, modello, effort e revisione di ogni fase o sotto-fase, consulta [COR
 
 - **Fase 6**
 
-  > I pannelli Docker (sola lettura di default, Engine API sulla named pipe senza dipendenze nuove), porte locali e GPU/Ollama funzionano. Le azioni sui container sono spente di default e confermate ogni volta. Mostrano stati vuoti corretti quando Docker, GPU o Ollama mancano. I log Docker arrivano allo scanner degli errori e i servizi usati dagli agenti compaiono sulla mappa. Test d'integrazione con servizi simulati verdi; memoria aggiornata.
+  > I pannelli Docker (sola lettura di default, Engine API sulla named pipe senza dipendenze nuove), porte locali e GPU funzionano. Le azioni sui container sono spente di default e confermate ogni volta. Mostrano stati vuoti corretti quando Docker o GPU mancano. I log Docker arrivano allo scanner degli errori e i servizi usati dagli agenti compaiono sulla mappa. Test d'integrazione con servizi simulati verdi; memoria aggiornata.
 
 - **Fase 7**
 
-  > Il server MCP `delegate_to_local_agent` è registrato nella sessione Claude (e in quella Codex, se il passo 0 lo consente). Un compito delegato compare come agente Ollama nella Vista Live con token e tok/s. Gli agenti locali producono solo proposte di diff. I comandi rapidi locali funzionano senza passare da Claude. La politica di delega arriva con `--append-system-prompt`. Test con Ollama simulato verdi; memoria aggiornata.
+  - 7.0–7.2 > Lo schema v5 ha la sua migrazione e i vecchi eventi `ollama` si leggono come `local`. Un modello servito da `llama-server` e uno da Ollama compaiono in "Machine now" e rispondono a "Explain file". Un endpoint remoto si aggiunge solo a mano, con avviso e chiave cifrata. Test con engine simulati verdi; memoria aggiornata.
+  - 7.3–7.5 > Il server MCP `delegate_to_local_agent` è registrato nella sessione Claude (e in quella Codex, se il passo 0 lo consente). Un compito delegato a llama.cpp compare come agente locale nella Vista Live con token e tok/s. Gli agenti locali producono solo proposte di diff. I comandi rapidi locali funzionano senza passare da Claude su qualsiasi engine. Memoria aggiornata.
+  - 7.6–7.7 > Una sessione di un harness ACP (Gemini CLI o OpenCode) chiede un permesso, scrive un file nel worktree e si rivede nel replay dopo il riavvio. Un harness parte su un engine scelto senza toccare i file di configurazione dell'utente. E2E con un harness ACP finto verdi; memoria aggiornata.
 
 - **Fase 8**
   - 8.1–8.2 > Il registry MCP legge le config di progetto, utente e Codex con i segreti mascherati. Il toggle per sessione cambia i tool disponibili (E2E con un server MCP finto). La skill library e l'editor salvano solo dopo un diff di conferma e con backup. Memoria aggiornata.
   - 8.3 > Con server MCP simulati, una regola automatica lascia passare la chiamata prevista, un push attende conferma e un percorso fuori radice viene rifiutato. Il budget esaurito ferma le nuove chiamate e quattro chiamate equivalenti sospendono la sola sessione interessata. Le decisioni sono visibili nella Vista Live. Memoria aggiornata.
-  - 8.4 > Con Ollama ogni passo riceve fino a cinque schemi pertinenti e consentiti. Il confronto ripetibile con il catalogo completo riporta token in ingresso, latenza e riuscita sugli stessi 10 compiti, compresi quelli senza un tool pertinente. Memoria aggiornata.
+  - 8.4 > Con un agente locale ogni passo riceve fino a cinque schemi pertinenti e consentiti. Il confronto ripetibile con il catalogo completo riporta token in ingresso, latenza e riuscita sugli stessi 10 compiti, compresi quelli senza un tool pertinente. Memoria aggiornata.
 
 - **Fase 9**
 
-  > La telemetria mostra per sessione turni, tool, MCP, token e durata, e per Ollama token e tok/s, con il pannello "Done locally". I limiti dell'abbonamento compaiono solo se misurati, altrimenti come stima "approx.". I dati restano locali; test verdi; memoria aggiornata.
+  > La telemetria mostra per sessione turni, tool, MCP, token e durata, e per gli agenti locali token e tok/s per engine, con il pannello "Done locally". I limiti dell'abbonamento compaiono solo se misurati, altrimenti come stima "approx.". I dati restano locali; test verdi; memoria aggiornata.
 
 - **Fase 10**
   > `pnpm dist` produce l'installer NSIS con lo script degli hooks, i font e l'icona inclusi. L'auto-update funziona tra due versioni di prova sul canale beta. gitleaks su tutta la cronologia è pulito e la verifica dei termini Anthropic è annotata. Il README ha le istruzioni d'installazione e l'avviso di SmartScreen. CHANGELOG e tag v1.0.0 sono generati da release-please. Memoria aggiornata.
@@ -557,7 +554,7 @@ Per corsia, modello, effort e revisione di ogni fase o sotto-fase, consulta [COR
 
 - Ogni fase ha un DoD verificabile: CI verde, E2E Playwright sulle fixture, budget di prestazioni, revisione impeccable.
 - Fine Fase 1: revisione insieme del prototipo della Vista Live prima di scrivere codice di prodotto.
-- Fine Fase 7: verifica che un compito delegato compaia come agente Ollama nella Vista Live e che la telemetria lo conti come "fatto in locale".
+- Fine Fase 7: verifica che un compito delegato compaia come agente locale (anche su llama.cpp) nella Vista Live, che un harness ACP lavori con permessi e replay, e che la telemetria lo conti come "fatto in locale".
 
 ---
 

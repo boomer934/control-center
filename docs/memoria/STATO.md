@@ -51,6 +51,7 @@ Dal 2026-11-17 il lavoro va su due corsie parallele, Claude e Codex (ripartizion
 
 ### Corsia Claude
 
+- **Fase 7 riscritta (2026-12-02, Opus 5.5 · high, solo documentazione):** harness e inference engine qualsiasi, decisioni D1–D4 dell'utente, specifica in [FASE_7.md](FASE_7.md). Branch `docs/fase-7-harness-engine` nel worktree `control-center-fase7`. Prossimo passo Claude per la Fase 7: 7.0 (contratto, schema v5, ADR) quando arriva l'onda G6a.
 - **5i.1 diff e test (2026-12-01, Opus 5.5 · high, unita con la [PR #109](https://github.com/boomer934/control-center/pull/109) (`9282793`) il 2026-12-02, ADR 0025):**
   - schema v4: `test.started`, `test.finished`, `file.diffAvailable`, migrazione 3 → 4 (solo il numero di versione); `appEvents` nei normalizzatori Claude e Codex;
   - Git: base a ogni turno (il checkpoint per il primo, `refs/control-center/turns/<ws>/<id>` per gli altri, al più 60); `gitService.turnDiff` dalla base al file attuale con un indice privato;
